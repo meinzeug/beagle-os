@@ -3624,6 +3624,16 @@ def selftest() -> int:
 # --------------------------------------------------------------------------- #
 # Tray UI (PyQt5)
 # --------------------------------------------------------------------------- #
+def clear_menu(menu) -> None:
+    # QMenu.clear() removes menu actions but does not destroy the QMenu
+    # instances owned by their parent. Delete detached submenu trees later,
+    # when no Qt menu callback is using them.
+    submenus = [action.menu() for action in menu.actions() if action.menu() is not None]
+    menu.clear()
+    for submenu in submenus:
+        submenu.deleteLater()
+
+
 def wait_for_system_tray(app, tray_class) -> bool:
     deadline = time.monotonic() + max(0.0, TRAY_WAIT_TIMEOUT_SECONDS)
     logged = False
@@ -3835,7 +3845,7 @@ def run_tray() -> int:
             threading.Thread(target=work, daemon=True).start()
 
         def _rebuild_menu(self) -> None:
-            self.menu.clear()
+            clear_menu(self.menu)
             header = self.menu.addAction(APP_NAME)
             header.setEnabled(False)
 
