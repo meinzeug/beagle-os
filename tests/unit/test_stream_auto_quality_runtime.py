@@ -195,3 +195,34 @@ def test_reachable_control_port_with_filtered_ping_starts_conservatively(tmp_pat
     assert "bitrate=8000" in result.stdout
     assert "AUTO_QUALITY_BUCKET=unmeasured" in state.read_text()
     assert "AUTO_QUALITY_PACKET_LOSS=100" in state.read_text()
+
+
+def test_receiver_loss_transitions_and_explicit_profiles(tmp_path: Path) -> None:
+    script = r"""
+set -eu
+source "$RUNTIME_SCRIPT_DIR/beagle_stream_client_runtime_exec.sh"
+log="$TEST_DIR/stream.log"
+echo 'Connection terminated' > "$log"
+exec {fd}<"$log"
+python3 -c 'import os; os.lseek(0, 0, os.SEEK_END)' <&"$fd"
+poor_since=-1
+restart_reason=""
+echo '00:01 - SDL Info (0): Connection status update: 1' >> "$log"
+beagle_stream_read_status "$fd" 12
+beagle_stream_read_status "$fd" 20
+[[ $poor_since == 12 && -z $restart_reason ]]
+echo '00:02 - SDL Info (0): Connection status update: 0' >> "$log"
+beagle_stream_read_status "$fd" 22
+[[ $poor_since == -1 ]]
+echo 'Qt Critical: Connection terminated' >> "$log"
+beagle_stream_read_status "$fd" 25
+[[ $restart_reason == connection-terminated ]]
+[[ $(beagle_stream_congestion_bitrate 16000) == 6000 ]]
+[[ $(beagle_stream_congestion_bitrate 6000) == 2500 ]]
+! beagle_stream_congestion_bitrate 2500
+PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE=16000
+! beagle_stream_congestion_bitrate 16000
+"""
+    env = dict(os.environ, RUNTIME_SCRIPT_DIR=str(PROFILE_SCRIPT.parent), TEST_DIR=str(tmp_path),
+               BEAGLE_STREAM_PROFILE_OVERRIDE_ENV="/dev/null")
+    subprocess.run(["bash", "-ec", script], env=env, check=True)
