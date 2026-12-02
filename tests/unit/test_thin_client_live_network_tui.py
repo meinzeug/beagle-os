@@ -27,6 +27,8 @@ def test_live_usb_runtime_network_menu_is_gated_to_live_usb_boots() -> None:
 
     assert "ConditionKernelCommandLine=pve_thin_client.mode=runtime" in unit
     assert "ConditionKernelCommandLine=pve_thin_client.network_tui=1" in unit
+    assert "Conflicts=getty@tty1.service" not in unit
+    assert "getty@tty1.service" in next(line for line in unit.splitlines() if line.startswith("Before="))
     assert "Before=beagle-thin-client-prepare.service pve-thin-client-runtime.service" in unit
     assert "pve_thin_client.mode=installer pve_thin_client.installer_ui=text" in writer
     assert writer.count("pve_thin_client.mode=runtime pve_thin_client.network_tui=1") == 4
@@ -266,6 +268,7 @@ def test_runtime_getty_override_uses_systemd_safe_user_escape() -> None:
     assert '"$systemctl_bin" stop pve-thin-client-runtime.service' not in runtime_case
     assert '"$systemctl_bin" disable pve-thin-client-runtime.service' not in runtime_case
     assert '"$systemctl_bin" restart --no-block getty@tty1.service' not in runtime_case
+    assert '"$systemctl_bin" start --no-block getty@tty1.service' in runtime_case
 
 
 def test_live_ssh_hostkey_prepare_degrades_when_state_dir_is_read_only() -> None:
