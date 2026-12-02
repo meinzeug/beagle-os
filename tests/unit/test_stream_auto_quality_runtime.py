@@ -81,14 +81,14 @@ def test_auto_quality_bucket_degrades_on_loss_and_latency() -> None:
     assert result.stdout.strip() == "low"
 
 
-def test_auto_quality_limits_100mbit_link_to_survival() -> None:
+def test_clean_fast_ethernet_keeps_full_hd() -> None:
     cmd = (
         f"source {PROFILE_SCRIPT}\n"
         "beagle_stream_auto_quality_bucket 0 10 20 100\n"
     )
     result = subprocess.run(["bash", "-lc", cmd], cwd=str(ROOT_DIR), text=True, capture_output=True, check=True)
 
-    assert result.stdout.strip() == "survival"
+    assert result.stdout.strip() == "fast-ethernet"
 
 
 def test_link_safety_clamps_unsafe_explicit_100mbit_profile() -> None:
@@ -109,7 +109,7 @@ def test_link_safety_clamps_unsafe_explicit_100mbit_profile() -> None:
     )
     result = subprocess.run(["bash", "-lc", cmd], cwd=str(ROOT_DIR), text=True, capture_output=True, check=True)
 
-    assert result.stdout.strip() == "24 3000 1100 1 0"
+    assert result.stdout.strip() == "30 16000 1152 1 0"
 
 
 def test_link_safety_leaves_safe_explicit_profile_unchanged() -> None:
@@ -127,3 +127,71 @@ def test_link_safety_leaves_safe_explicit_profile_unchanged() -> None:
     result = subprocess.run(["bash", "-lc", cmd], cwd=str(ROOT_DIR), text=True, capture_output=True, check=True)
 
     assert result.stdout.strip() == "24 3000"
+
+def test_constrained_links_and_packet_loss_still_reduce_quality() -> None:
+    result = subprocess.run(
+        ["bash", "-ec", f"source {PROFILE_SCRIPT}; beagle_stream_auto_quality_bucket 0 15 20 10; "
+         "beagle_stream_auto_quality_bucket 20 30 40 100; "
+         "beagle_stream_auto_quality_bucket 7 30 40 100"],
+        text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.splitlines() == ["survival", "survival", "low"]
+
+
+def test_reconnect_remeasures_once_and_keeps_requested_limits(tmp_path: Path) -> None:
+    script = r"""
+set -eu
+source "$RUNTIME_SCRIPT_DIR/beagle_stream_client_runtime_exec.sh"
+beagle_stream_client_host() { echo 127.0.0.1; }
+beagle_stream_client_connect_host() { echo 127.0.0.1; }
+beagle_stream_client_port() { echo 50000; }
+beagle_stream_client_app() { echo Desktop; }
+beagle_stream_hostless_enabled() { return 1; }
+format_beagle_stream_client_target() { echo "$1:$2"; }
+beagle_stream_ping_stats() { echo probe >> "$PROBES"; echo "$STATS"; }
+PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE=32000
+PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS=60
+PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE=1000
+PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LINK_MBPS=100
+PVE_THIN_CLIENT_BEAGLE_STREAM_AUTO_QUALITY_REUSE_SECONDS=0
+STATS='3 3 0 25 28'
+build_stream_args args
+echo "${args[*]}"
+STATS='3 2 33 25 38'
+build_stream_args args
+echo "${args[*]}"
+echo "$PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE"
+"""
+    env = dict(os.environ, RUNTIME_SCRIPT_DIR=str(PROFILE_SCRIPT.parent),
+               PROBES=str(tmp_path / "probes"), BEAGLE_STREAM_PROFILE_OVERRIDE_ENV="/dev/null",
+               BEAGLE_STREAM_AUTO_PROFILE_ENV=str(tmp_path / "state"))
+    result = subprocess.run(["bash", "-ec", script], text=True, capture_output=True, check=True, env=env)
+    good, loss, config = result.stdout.splitlines()
+    assert "--fps 30 --bitrate 16000 --packet-size 1000" in good
+    assert "--frame-pacing" in good
+    assert "--fps 24 --bitrate 3000 --packet-size 1000" in loss
+    assert config == "32000"
+    assert (tmp_path / "probes").read_text().splitlines() == ["probe", "probe"]
+
+
+def test_reachable_control_port_with_filtered_ping_starts_conservatively(tmp_path: Path) -> None:
+    import socket
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        cmd = f"""
+            source "{PROFILE_SCRIPT}"
+            beagle_stream_client_port() {{ echo {listener.getsockname()[1]}; }}
+            beagle_stream_ping_stats() {{ echo '3 0 100 999 999'; }}
+            beagle_stream_detect_auto_profile 127.0.0.1
+        """
+        state = tmp_path / "state"
+        result = subprocess.run(
+            ["bash", "-ec", cmd], text=True, capture_output=True, check=True,
+            env=dict(os.environ, BEAGLE_STREAM_PROFILE_OVERRIDE_ENV="/dev/null",
+                     BEAGLE_STREAM_AUTO_PROFILE_ENV=str(state), PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LINK_MBPS="100"),
+        )
+    assert "bitrate=8000" in result.stdout
+    assert "AUTO_QUALITY_BUCKET=unmeasured" in state.read_text()
+    assert "AUTO_QUALITY_PACKET_LOSS=100" in state.read_text()

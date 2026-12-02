@@ -135,22 +135,43 @@ beagle_stream_ping_stats() {
   printf '%s %s %s %s %s\n' "$transmitted" "$received" "$loss" "$avg" "$max"
 }
 
+beagle_stream_service_reachable() {
+  local target="$1" port
+  port="$(beagle_stream_client_port 2>/dev/null)" || return 1
+  [[ "$port" =~ ^[0-9]+$ && "$port" -gt 0 && "$port" -le 65535 ]] || return 1
+  # The configured control port can be available even when ICMP is filtered.
+  # A successful connection only establishes reachability, not video bandwidth.
+  timeout 2 python3 - "$target" "$port" <<'PYTHON'
+import socket
+import sys
+
+try:
+    with socket.create_connection((sys.argv[1].strip("[]"), int(sys.argv[2])), timeout=1):
+        pass
+except OSError:
+    sys.exit(1)
+PYTHON
+}
+
 beagle_stream_auto_quality_bucket() {
-  local loss avg max link_mbps
+  local loss avg max link_mbps jitter
   loss="${1:-100}"
   avg="${2:-999}"
   max="${3:-999}"
   link_mbps="${4:-0}"
 
-  if [[ "$loss" -ge 15 || "$avg" -ge 100 || "$max" -ge 180 ]]; then
+  # Distance raises the baseline RTT without necessarily reducing throughput.
+  # Use delay variation and loss for the stronger quality reductions.
+  jitter=$((max > avg ? max - avg : 0))
+  if (( loss >= 15 || jitter >= 100 || (link_mbps > 0 && link_mbps < 15) )); then
     printf '%s\n' "survival"
-  elif [[ "$loss" -ge 5 || "$avg" -ge 70 || "$max" -ge 130 ]]; then
+  elif (( loss >= 5 || jitter >= 50 || (link_mbps > 0 && link_mbps < 40) )); then
     printf '%s\n' "low"
-  elif [[ "$link_mbps" -gt 0 && "$link_mbps" -lt 120 ]]; then
-    printf '%s\n' "survival"
-  elif [[ "$loss" -ge 2 || "$avg" -ge 45 || "$max" -ge 90 ]]; then
+  elif (( link_mbps >= 40 && link_mbps < 120 )); then
+    printf '%s\n' "fast-ethernet"
+  elif (( loss >= 2 || avg >= 80 || jitter >= 30 )); then
     printf '%s\n' "medium"
-  elif [[ "$loss" -ge 1 || "$avg" -ge 28 || "$max" -ge 60 ]]; then
+  elif (( loss >= 1 || avg >= 28 || jitter >= 15 )); then
     printf '%s\n' "high"
   else
     printf '%s\n' "ultra"
@@ -171,6 +192,12 @@ beagle_stream_auto_profile_for_bucket() {
     medium)
       printf 'resolution=1920x1080\nfps=45\nbitrate=22000\npacket_size=1280\nframe_pacing=1\nvsync=0\n'
       ;;
+    unmeasured)
+      printf 'resolution=1920x1080\nfps=30\nbitrate=8000\npacket_size=1152\nframe_pacing=1\nvsync=0\n'
+      ;;
+    fast-ethernet)
+      printf 'resolution=1920x1080\nfps=30\nbitrate=16000\npacket_size=1152\nframe_pacing=1\nvsync=0\n'
+      ;;
     low)
       printf 'resolution=1280x720\nfps=30\nbitrate=10000\npacket_size=1200\nframe_pacing=1\nvsync=0\n'
       ;;
@@ -189,6 +216,9 @@ beagle_stream_detect_auto_profile() {
   read -r transmitted received loss avg max <<<"${stats:-0 0 100 999 999}"
   link_mbps="$(beagle_stream_effective_link_mbps "$target" 2>/dev/null || printf '0')"
   bucket="$(beagle_stream_auto_quality_bucket "$loss" "$avg" "$max" "$link_mbps")"
+  if (( received == 0 && (link_mbps == 0 || link_mbps >= 15) )) && beagle_stream_service_reachable "$target" 2>/dev/null; then
+    bucket=unmeasured
+  fi
   now="$(date -Iseconds 2>/dev/null || date)"
 
   PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_BUCKET="$bucket"
@@ -263,13 +293,19 @@ beagle_stream_apply_auto_profile() {
         [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RESOLUTION:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RESOLUTION:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RESOLUTION="$value"
         ;;
       fps)
-        [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS="$value"
+        if [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS:-auto}" == auto ]] || [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS:-}" =~ ^[0-9]+$ && "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS}" -gt "$value" ]]; then
+          PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS="$value"
+        fi
         ;;
       bitrate)
-        [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE="$value"
+        if [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-auto}" == auto ]] || [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-}" =~ ^[0-9]+$ && "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE}" -gt "$value" ]]; then
+          PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE="$value"
+        fi
         ;;
       packet_size)
-        [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE="$value"
+        if [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE:-auto}" == auto ]] || [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE:-}" =~ ^[0-9]+$ && "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE}" -gt "$value" ]]; then
+          PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE="$value"
+        fi
         ;;
       frame_pacing)
         [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING="$value"
@@ -286,7 +322,7 @@ beagle_stream_apply_auto_profile() {
 }
 
 beagle_stream_apply_link_safety_profile() {
-  local target link_mbps fps bitrate packet_size
+  local target link_mbps fps bitrate packet_size max_fps max_bitrate max_packet_size
   [[ "${BEAGLE_STREAM_LINK_SAFETY_APPLIED:-0}" == "1" ]] && return 0
   BEAGLE_STREAM_LINK_SAFETY_APPLIED=1
 
@@ -303,12 +339,30 @@ beagle_stream_apply_link_safety_profile() {
   bitrate="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-32000}"
   packet_size="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE:-auto}"
 
-  [[ "$fps" =~ ^[0-9]+$ && "$bitrate" =~ ^[0-9]+$ ]] || return 0
-  [[ "$fps" -gt 24 || "$bitrate" -gt 3000 ]] || return 0
-
-  PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS=24
-  PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE=3000
-  [[ "$packet_size" == "auto" || -z "$packet_size" || ( "$packet_size" =~ ^[0-9]+$ && "$packet_size" -le 1024 ) ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE=1100
+  # A negotiated 100 Mbit/s Ethernet link can carry the Full HD desktop
+  # profile. Keep headroom for the tunnel, audio and other household traffic.
+  if (( link_mbps >= 40 )); then
+    max_fps=30
+    max_bitrate=16000
+    max_packet_size=1152
+  elif (( link_mbps >= 15 )); then
+    max_fps=30
+    max_bitrate=10000
+    max_packet_size=1152
+  else
+    max_fps=24
+    max_bitrate=3000
+    max_packet_size=1100
+  fi
+  if [[ "$fps" == auto ]] || [[ "$fps" =~ ^[0-9]+$ && "$fps" -gt "$max_fps" ]]; then
+    PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS="$max_fps"
+  fi
+  if [[ "$bitrate" == auto ]] || [[ "$bitrate" =~ ^[0-9]+$ && "$bitrate" -gt "$max_bitrate" ]]; then
+    PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE="$max_bitrate"
+  fi
+  if [[ "$packet_size" == "auto" || -z "$packet_size" || ( "$packet_size" =~ ^[0-9]+$ && "$packet_size" -gt "$max_packet_size" ) ]]; then
+    PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE="$max_packet_size"
+  fi
   [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING=1
   [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VSYNC:-auto}" == "auto" || -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VSYNC:-}" ]] && PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VSYNC=0
 

@@ -73,10 +73,21 @@ build_stream_args() {
   local resolution fps bitrate packet_size codec decoder audio_config app host connect_host port target frame_pacing vsync
   local -n out_ref="$1"
 
+  # All arguments in this attempt use the same measurement. Keep the requested
+  # settings intact so a reconnect can measure again after the cache expires.
+  local BEAGLE_STREAM_AUTO_PROFILE_APPLIED=0 BEAGLE_STREAM_LINK_SAFETY_APPLIED=0
+  local PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RESOLUTION="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RESOLUTION:-}"
+  local PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS:-}"
+  local PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-}"
+  local PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE:-}"
+  local PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING:-}"
+  local PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VSYNC="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VSYNC:-}"
+
   host="$(beagle_stream_client_host)"
   connect_host="$(beagle_stream_client_connect_host)"
   port="$(beagle_stream_client_port)"
   app="$(beagle_stream_client_app)"
+  beagle_stream_ensure_auto_profile
   resolution="$(beagle_stream_client_resolution)"
   fps="$(beagle_stream_client_fps)"
   bitrate="$(beagle_stream_client_bitrate)"
