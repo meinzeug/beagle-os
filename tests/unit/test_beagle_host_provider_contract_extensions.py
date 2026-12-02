@@ -29,6 +29,20 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_rental_network_must_be_applied_before_defining_the_domain(self):
+        self.provider.set_vm_options(101, {"tags": "beagle-rental"})
+        with mock.patch.object(self.provider, "_run_virsh", return_value=""), \
+             mock.patch.object(self.provider, "_reserve_rental_ip", return_value="192.168.123.12"), \
+             mock.patch("beagle_host_provider.subprocess.run", side_effect=PermissionError) as run, \
+             mock.patch.object(self.provider, "_ensure_libvirt_disk") as disk:
+            with self.assertRaises(PermissionError):
+                self.provider._provision_libvirt_vm(101)
+        run.assert_called_once_with(
+            ["/usr/bin/systemctl", "--no-ask-password", "start", "beagle-rental-network.service"],
+            check=True, timeout=30,
+        )
+        disk.assert_not_called()
+
     def test_snapshot_vm_records_snapshot_metadata(self):
         msg = self.provider.snapshot_vm(101, "pre-update", description="before package update")
         self.assertIn("created snapshot pre-update", msg)

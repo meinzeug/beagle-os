@@ -1108,7 +1108,7 @@ class BeagleHostProvider:
         if "beagle-rental" in str(config.get("tags", "")).split(";"):
             config["beagle-rental-ip"] = self._reserve_rental_ip(vmid, config)
             self._write_vm_config(node, vmid, config)
-            subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "start", "beagle-rental-network.service"],
+            subprocess.run(["/usr/bin/systemctl", "--no-ask-password", "start", "beagle-rental-network.service"],
                            check=True, timeout=30)
         self._ensure_libvirt_disk(vmid, config)
         existing_uuid = self._libvirt_domain_uuid(vmid) if self._libvirt_domain_exists(vmid) else ""

@@ -1060,7 +1060,6 @@ restart_unit_if_active "$BEAGLE_NOVNC_PROXY_SERVICE"
 
 cat > /etc/sudoers.d/beagle-artifacts-refresh <<'SUDOERS'
 # Managed by install-beagle-host-services.sh — do not edit by hand.
-beagle-manager ALL=(root) NOPASSWD: /usr/bin/systemctl start beagle-rental-network.service
 beagle-manager ALL=(root) NOPASSWD: /bin/systemctl start beagle-artifacts-refresh.service, /bin/systemctl show -p Id beagle-artifacts-refresh.service
 beagle-manager ALL=(root) NOPASSWD: /bin/systemctl start beagle-artifacts-watchdog.service, /bin/systemctl show -p Id beagle-artifacts-watchdog.service
 beagle-manager ALL=(root) NOPASSWD: /bin/systemctl start beagle-repo-auto-update.service, /bin/systemctl show -p Id beagle-repo-auto-update.service
