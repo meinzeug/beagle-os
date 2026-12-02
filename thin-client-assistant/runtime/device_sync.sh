@@ -404,18 +404,17 @@ PY
     fi
   fi
   profile_override_env="${BEAGLE_STREAM_PROFILE_OVERRIDE_ENV:-$(beagle_state_dir)/stream-profile.env}"
-  if [[ -r "$profile_override_env" ]]; then
-    # shellcheck disable=SC1090
-    case "$-" in
-      *a*) allexport_was_enabled=1 ;;
-      *) allexport_was_enabled=0 ;;
-    esac
-    set -a
-    source "$profile_override_env"
-    if [[ "$allexport_was_enabled" != "1" ]]; then
-      set +a
+  local local_profile_dir="/run/live/medium/pve-thin-client/state" selected_file
+  [[ -d "$local_profile_dir" ]] || local_profile_dir="$(dirname "$profile_override_env")"
+  case "$-" in *a*) allexport_was_enabled=1 ;; *) allexport_was_enabled=0 ;; esac
+  set -a
+  for selected_file in "$profile_override_env" "${BEAGLE_NETBRIDGE_STREAM_PROFILE_FILE:-$local_profile_dir/stream-local-profile.env}"; do
+    if [[ -r "$selected_file" ]]; then
+      # shellcheck disable=SC1090
+      source "$selected_file"
     fi
-  fi
+  done
+  [[ "$allexport_was_enabled" == 1 ]] || set +a
   if pgrep -x beagle-stream >/dev/null 2>&1 || pgrep -x beagle-stream-client >/dev/null 2>&1; then
     stream_active=1
     stream_pid="$(pgrep -xo beagle-stream 2>/dev/null || pgrep -xo beagle-stream-client 2>/dev/null || true)"

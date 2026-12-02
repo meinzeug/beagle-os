@@ -30,4 +30,12 @@ run_case stable-fast-ethernet fast-ethernet 100 delay 12ms rate 100mbit
 run_case stable-distant medium 1000 delay 60ms rate 100mbit
 run_case limited-link survival 10 delay 5ms rate 10mbit
 run_case no-icmp-replies survival 100 loss 100%
+# User-selected motion quality is available on stable 100 Mbit Ethernet.
+beagle_stream_client_connect_host() { echo 127.0.0.1; }
+export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LINK_MBPS=100
+export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PRESET=smooth
+export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS=60
+export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE=32000
+beagle_stream_apply_link_safety_profile
+[[ "$PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS" == 60 && "$PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE" == 32000 ]]
 CASES

@@ -33,6 +33,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -58,9 +59,11 @@ DISCOVERY_WINDOW = float(os.environ.get("BEAGLE_NETBRIDGE_DISCOVERY_WINDOW", "3.
 # survive restarts and are bridged alongside the auto-discovered ones.
 STATE_DIR = os.environ.get("BEAGLE_NETBRIDGE_STATE_DIR", "/var/lib/beagle/netbridge")
 STATIC_FILE = os.path.join(STATE_DIR, "static-devices.json")
+MANAGED_STREAM_PROFILE = "/var/lib/beagle-os/stream-profile.env"
+LIVE_PROFILE_DIR = "/run/live/medium/pve-thin-client/state"
 STREAM_PROFILE_FILE = os.environ.get(
     "BEAGLE_NETBRIDGE_STREAM_PROFILE_FILE",
-    "/var/lib/beagle-os/stream-profile.env",
+    os.path.join(LIVE_PROFILE_DIR if os.path.isdir(LIVE_PROFILE_DIR) else "/var/lib/beagle-os", "stream-local-profile.env"),
 )
 USBCTL = os.environ.get(
     "BEAGLE_NETBRIDGE_USBCTL",
@@ -362,7 +365,8 @@ def _runtime_stream_measurement() -> dict[str, str]:
 
 
 def _stream_profile_status() -> dict:
-    raw = _parse_env_file(STREAM_PROFILE_FILE)
+    raw = _parse_env_file(MANAGED_STREAM_PROFILE)
+    raw.update(_parse_env_file(STREAM_PROFILE_FILE))
     values = {name: raw.get(env_key, "") for name, env_key in STREAM_PROFILE_KEYS.items()
               if raw.get(env_key, "") != ""}
     profile = "custom" if values else "auto"
@@ -415,14 +419,17 @@ def _write_stream_profile(request: dict) -> dict:
 
     directory = os.path.dirname(STREAM_PROFILE_FILE)
     os.makedirs(directory, exist_ok=True)
-    tmp = STREAM_PROFILE_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
+    with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False, encoding="utf-8") as handle:
+        tmp = handle.name
         handle.write("# Managed by Beagle NetBridge.\n")
         handle.write(f"# Updated at {time.strftime('%Y-%m-%dT%H:%M:%S%z')}.\n")
         handle.write(f"export BEAGLE_NETBRIDGE_STREAM_PROFILE={shlex.quote(profile)}\n")
         for name, env_key in STREAM_PROFILE_KEYS.items():
             if name in cleaned:
                 handle.write(f"export {env_key}={shlex.quote(cleaned[name])}\n")
+        os.fchmod(handle.fileno(), 0o644)
+        handle.flush()
+        os.fsync(handle.fileno())
     os.replace(tmp, STREAM_PROFILE_FILE)
     log(f"stream profile set to {profile}")
     return {"ok": True, "stream": _stream_profile_status()}
