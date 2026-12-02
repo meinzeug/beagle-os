@@ -30,7 +30,7 @@ class EndpointEnrollmentService:
         self,
         *,
         build_profile: Callable[[Any], dict[str, Any]],
-        ensure_vm_secret: Callable[[Any], dict[str, Any]],
+        ensure_vm_secret: Callable[..., dict[str, Any]],
         enrollment_token_ttl_seconds: int,
         find_vm: Callable[[int], Any | None],
         load_enrollment_token: Callable[[str], dict[str, Any] | None],
@@ -38,8 +38,6 @@ class EndpointEnrollmentService:
         mark_enrollment_token_used: Callable[[str, dict[str, Any], str], None],
         public_manager_url: str,
         public_server_name: str,
-        resolve_vm_beagle_stream_server_pinned_pubkey: Callable[[Any], str],
-        save_vm_secret: Callable[[str, int, dict[str, Any]], dict[str, Any]],
         service_name: str,
         store_endpoint_token: Callable[[str, dict[str, Any]], dict[str, Any]],
         store_enrollment_token: Callable[[str, dict[str, Any]], dict[str, Any]],
@@ -61,8 +59,6 @@ class EndpointEnrollmentService:
         self._mark_enrollment_token_used = mark_enrollment_token_used
         self._public_manager_url = str(public_manager_url or "")
         self._public_server_name = str(public_server_name or "")
-        self._resolve_vm_beagle_stream_server_pinned_pubkey = resolve_vm_beagle_stream_server_pinned_pubkey
-        self._save_vm_secret = save_vm_secret
         self._service_name = str(service_name or "")
         self._store_endpoint_token = store_endpoint_token
         self._store_enrollment_token = store_enrollment_token
@@ -120,13 +116,9 @@ class EndpointEnrollmentService:
         if vm is None or vm.node != str((enrollment or {}).get("node", "")).strip():
             raise LookupError("vm not found")
 
-        secret = self._ensure_vm_secret(vm)
-        beagle_stream_server_pinned_pubkey = str(self._resolve_vm_beagle_stream_server_pinned_pubkey(vm) or "").strip()
-        if beagle_stream_server_pinned_pubkey and beagle_stream_server_pinned_pubkey != str(secret.get("beagle_stream_server_pinned_pubkey", "")):
-            updated_secret = dict(secret)
-            updated_secret["beagle_stream_server_pinned_pubkey"] = beagle_stream_server_pinned_pubkey
-            secret = self._save_vm_secret(vm.node, vm.vmid, updated_secret)
-
+        # A firstboot guest may need the full certificate probe timeout. A
+        # second probe would outlast the thin client's enrollment request.
+        secret = self._ensure_vm_secret(vm, refresh_stream_pin=True)
         profile = dict(self._build_profile(vm) or {})
         profile.setdefault("stream_allocation_id", f"vm-{int(vm.vmid)}")
         endpoint_token = self._token_urlsafe(32)

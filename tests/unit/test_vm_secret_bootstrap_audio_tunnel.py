@@ -113,3 +113,22 @@ def test_usb_tunnel_sync_keeps_primary_authorized_keys_service_owned(tmp_path, m
     assert primary_authorized_keys.read_text(encoding="utf-8") == mirror_authorized_keys.read_text(encoding="utf-8")
     assert primary_authorized_keys.stat().st_mode & 0o777 == 0o600
     assert all(call[0] != primary_authorized_keys for call in chown_calls)
+
+
+def test_enrollment_refresh_keeps_the_trusted_pin_if_guest_is_offline(monkeypatch) -> None:
+    service = _service()
+    vm = SimpleNamespace(node="beagle-0", vmid=100)
+    previous = {"beagle_stream_server_pinned_pubkey": "original"}
+    responses = iter(("", "rotated"))
+    calls = []
+
+    def resolve(candidate):
+        calls.append(candidate)
+        return next(responses)
+
+    monkeypatch.setattr(service, "_resolve_beagle_stream_server_pinned_pubkey", resolve)
+    assert service.ensure_vm_beagle_stream_server_pinned_pubkey(vm, previous) is previous
+    assert service.ensure_vm_beagle_stream_server_pinned_pubkey(vm, previous, refresh=True) is previous
+    updated = service.ensure_vm_beagle_stream_server_pinned_pubkey(vm, previous, refresh=True)
+    assert updated["beagle_stream_server_pinned_pubkey"] == "rotated"
+    assert calls == [vm, vm]

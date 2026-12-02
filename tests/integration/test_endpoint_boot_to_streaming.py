@@ -140,7 +140,7 @@ def _make_enrollment_service(
             "egress_interface": "wg-beagle",
         }
 
-    def _ensure_vm_secret(vm):
+    def _ensure_vm_secret(vm, *, refresh_stream_pin=False):
         key = (vm.node, vm.vmid)
         if key not in vm_secrets:
             vm_secrets[key] = {
@@ -163,13 +163,6 @@ def _make_enrollment_service(
     def _mark_enrollment_token_used(token, payload, endpoint_id):
         enrollment_store.mark_used(token, payload, endpoint_id=endpoint_id)
 
-    def _resolve_vm_beagle_stream_server_pinned_pubkey(vm):
-        return ""
-
-    def _save_vm_secret(node, vmid, secret):
-        vm_secrets[(node, vmid)] = secret
-        return secret
-
     def _store_endpoint_token(token, payload):
         return endpoint_store.store(token, payload)
 
@@ -189,8 +182,6 @@ def _make_enrollment_service(
         mark_enrollment_token_used=_mark_enrollment_token_used,
         public_manager_url="https://beagle.internal",
         public_server_name="srv1",
-        resolve_vm_beagle_stream_server_pinned_pubkey=_resolve_vm_beagle_stream_server_pinned_pubkey,
-        save_vm_secret=_save_vm_secret,
         service_name="beagle-host",
         store_endpoint_token=_store_endpoint_token,
         store_enrollment_token=_store_enrollment_token,

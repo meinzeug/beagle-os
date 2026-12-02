@@ -1848,8 +1848,6 @@ def endpoint_enrollment_service() -> EndpointEnrollmentService:
             ),
             public_manager_url=PUBLIC_MANAGER_URL,
             public_server_name=PUBLIC_SERVER_NAME,
-            resolve_vm_beagle_stream_server_pinned_pubkey=resolve_vm_beagle_stream_server_pinned_pubkey,
-            save_vm_secret=save_vm_secret,
             service_name="beagle-control-plane",
             store_endpoint_token=endpoint_token_store_service().store,
             store_enrollment_token=enrollment_token_store_service().store,
@@ -2414,8 +2412,8 @@ def sync_usb_tunnel_authorized_key_for_endpoint(identity: dict[str, Any], public
     return True
 
 
-def ensure_vm_secret(vm: VmSummary) -> dict[str, Any]:
-    return vm_secret_bootstrap_service().ensure_vm_secret(vm)
+def ensure_vm_secret(vm: VmSummary, *, refresh_stream_pin: bool = False) -> dict[str, Any]:
+    return vm_secret_bootstrap_service().ensure_vm_secret(vm, refresh_stream_pin=refresh_stream_pin)
 
 
 def manager_pinned_pubkey() -> str:

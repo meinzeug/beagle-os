@@ -308,11 +308,14 @@ class VmSecretBootstrapService:
         except (KeyError, OSError):
             pass
 
-    def ensure_vm_beagle_stream_server_pinned_pubkey(self, vm: Any, secret: dict[str, Any]) -> dict[str, Any]:
-        if str(secret.get("beagle_stream_server_pinned_pubkey", "") or "").strip():
+    def ensure_vm_beagle_stream_server_pinned_pubkey(
+        self, vm: Any, secret: dict[str, Any], *, refresh: bool = False,
+    ) -> dict[str, Any]:
+        cached = str(secret.get("beagle_stream_server_pinned_pubkey", "") or "").strip()
+        if cached and not refresh:
             return secret
         pin = str(self._resolve_beagle_stream_server_pinned_pubkey(vm) or "").strip()
-        if not pin:
+        if not pin or pin == cached:
             return secret
         updated = dict(secret)
         updated["beagle_stream_server_pinned_pubkey"] = pin
@@ -337,7 +340,7 @@ class VmSecretBootstrapService:
         )
         return secret
 
-    def ensure_vm_secret(self, vm: Any) -> dict[str, Any]:
+    def ensure_vm_secret(self, vm: Any, *, refresh_stream_pin: bool = False) -> dict[str, Any]:
         existing = self._load_vm_secret(vm.node, vm.vmid)
         if existing:
             changed = False
@@ -377,7 +380,7 @@ class VmSecretBootstrapService:
                 )
                 changed = True
             secret = self._save_vm_secret(vm.node, vm.vmid, existing) if changed else existing
-            secret = self.ensure_vm_beagle_stream_server_pinned_pubkey(vm, secret)
+            secret = self.ensure_vm_beagle_stream_server_pinned_pubkey(vm, secret, refresh=refresh_stream_pin)
             secret = self.ensure_vm_beagle_stream_server_token(vm, secret)
             self.sync_usb_tunnel_authorized_key(vm, secret)
             return secret
@@ -400,7 +403,7 @@ class VmSecretBootstrapService:
                 "usb_tunnel_public_key": public_key,
             },
         )
-        secret = self.ensure_vm_beagle_stream_server_pinned_pubkey(vm, secret)
+        secret = self.ensure_vm_beagle_stream_server_pinned_pubkey(vm, secret, refresh=refresh_stream_pin)
         secret = self.ensure_vm_beagle_stream_server_token(vm, secret)
         self.sync_usb_tunnel_authorized_key(vm, secret)
         return secret
