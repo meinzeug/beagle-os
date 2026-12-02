@@ -217,6 +217,13 @@ beagle_stream_read_status "$fd" 22
 echo 'Qt Critical: Connection terminated' >> "$log"
 beagle_stream_read_status "$fd" 25
 [[ $restart_reason == connection-terminated ]]
+restart_reason=""
+echo 'Qt Warning: "serverinfo" request failed with error: QNetworkReply::OperationCanceledError' >> "$log"
+beagle_stream_read_status "$fd" 30
+[[ -z $restart_reason ]]
+echo '00:00:30 - Qt Critical: Failed to connect to 192.0.2.1:50000' >> "$log"
+beagle_stream_read_status "$fd" 55
+[[ $restart_reason == stream-host-unreachable ]]
 [[ $(beagle_stream_congestion_bitrate 16000) == 6000 ]]
 [[ $(beagle_stream_congestion_bitrate 6000) == 2500 ]]
 ! beagle_stream_congestion_bitrate 2500

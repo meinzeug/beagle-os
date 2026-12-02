@@ -77,6 +77,7 @@ beagle_stream_read_status() {
   while IFS= read -r line <&"$fd"; do
     case "${line,,}" in
       *"connection terminated"*|*"error code: -1"*) restart_reason="connection-terminated" ;;
+      *"qt critical: failed to connect to "*) restart_reason="stream-host-unreachable" ;;
       *"server certificate mismatch"*|*'"applist" request failed'*|*"failed to find application"*|*"failed to load application"*|*"not been paired"*|*"open moonlight to pair"*|*"unauthorized"*|*"not paired"*) restart_reason="applist-or-pairing" ;;
       *"failed to initialize video capture/encoding"*|*"host returned error:"*"error 503"*) restart_reason="server-capture-unavailable" ;;
       *"connection status update: 1"*) (( poor_since >= 0 )) || poor_since="$now" ;;
