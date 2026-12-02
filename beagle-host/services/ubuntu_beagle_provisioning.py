@@ -512,7 +512,7 @@ class UbuntuBeagleProvisioningService:
         except OSError:
             pass
 
-    def ensure_iso_in_storage_pool(self, storage_id: str, iso_path: Path) -> Path:
+    def ensure_iso_in_storage_pool(self, storage_id: str, iso_path: Path, *, per_vm_seed: bool = False) -> Path:
         """Ensure an ISO exists in the selected storage path when a provider exposes one.
 
         Some providers (for example libvirt-backed test providers) resolve
@@ -533,25 +533,26 @@ class UbuntuBeagleProvisioningService:
             if not pool_path:
                 return source
             pool_dir = Path(pool_path)
-            try:
-                pool_dir.mkdir(parents=True, exist_ok=True)
-            except OSError:
-                return source
             target = pool_dir / source.name
             if target.resolve() == source.resolve():
                 return source
-            needs_copy = True
-            if target.exists():
+            try:
+                pool_dir.mkdir(parents=True, exist_ok=True)
+                if not per_vm_seed and target.is_file() and target.stat().st_size == source.stat().st_size:
+                    return target
+                # Two allocations can produce different cloud-init data of identical size.
+                with tempfile.NamedTemporaryFile(dir=pool_dir, prefix=".beagle-iso-", delete=False) as staged:
+                    staged_path = Path(staged.name)
                 try:
-                    needs_copy = target.stat().st_size != source.stat().st_size
-                except OSError:
-                    needs_copy = True
-            if needs_copy:
-                try:
-                    shutil.copy2(source, target)
-                    target.chmod(0o644)
-                except OSError:
-                    return source
+                    shutil.copyfile(source, staged_path)
+                    staged_path.chmod(0o644)
+                    staged_path.replace(target)
+                finally:
+                    staged_path.unlink(missing_ok=True)
+            except OSError:
+                if per_vm_seed:
+                    raise
+                return source
             return target
         return source
 
@@ -1221,7 +1222,7 @@ class UbuntuBeagleProvisioningService:
         # both the bootable autoinstall ISO and generated seed ISO are present
         # in iso_storage.
         self.ensure_iso_in_storage_pool(iso_storage, Path(iso_assets["boot_iso_path"]))
-        self.ensure_iso_in_storage_pool(iso_storage, seed_path)
+        storage_seed = self.ensure_iso_in_storage_pool(iso_storage, seed_path, per_vm_seed=True)
         description = self.build_ubuntu_beagle_description(
             hostname,
             guest_user,
@@ -1261,6 +1262,7 @@ class UbuntuBeagleProvisioningService:
                 "disk_storage": disk_storage,
                 "iso_storage": iso_storage,
                 "seed_iso": str(seed_path),
+                "storage_seed_iso": str(storage_seed),
                 "iso_filename": iso_assets["iso_filename"],
                 "callback_url": callback_url,
                 "public_stream": public_stream,

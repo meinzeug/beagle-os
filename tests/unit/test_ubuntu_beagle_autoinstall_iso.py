@@ -17,6 +17,26 @@ from ubuntu_beagle_provisioning import UbuntuBeagleProvisioningService
 
 
 class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
+    def test_selected_pool_replaces_same_size_seed_only_after_successful_copy(self) -> None:
+        service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
+        service._provider = mock.Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pool = root / "pool"
+            pool.mkdir()
+            source = root / "beagle-ubuntu-autoinstall-vm100.iso"
+            target = pool / source.name
+            target.write_bytes(b"old")
+            source.write_bytes(b"new")
+            service._provider.list_storage_inventory.return_value = [{"storage": "iso", "path": str(pool)}]
+            with mock.patch("ubuntu_beagle_provisioning.shutil.copyfile", side_effect=OSError("quota")):
+                with self.assertRaises(OSError):
+                    service.ensure_iso_in_storage_pool("iso", source, per_vm_seed=True)
+            self.assertEqual(list(pool.iterdir()), [target])
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertEqual(service.ensure_iso_in_storage_pool("iso", source, per_vm_seed=True), target)
+            self.assertEqual(target.read_bytes(), b"new")
+
     def test_autoinstall_boot_iso_filename_is_versioned_from_base_iso(self) -> None:
         service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
 

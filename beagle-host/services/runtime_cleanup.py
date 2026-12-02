@@ -83,9 +83,10 @@ def cleanup_vm_runtime_artifacts(
             payload = load_json_file(path, None)
             if isinstance(payload, dict) and int(payload.get("vmid", 0) or 0) == target_vmid and (not node or payload.get("node") in (None, node)):
                 expected_seed_iso = f"beagle-ubuntu-autoinstall-vm{target_vmid}.iso"
-                seed_iso = Path(str(payload.get("seed_iso") or ""))
-                if seed_iso.name == expected_seed_iso:
-                    _unlink_if_present(seed_iso, removed)
+                for key in ("seed_iso", "storage_seed_iso"):
+                    seed_iso = Path(str(payload.get(key) or ""))
+                    if seed_iso.name == expected_seed_iso:
+                        _unlink_if_present(seed_iso, removed)
                 _unlink_if_present(path, removed)
                 # also remove the companion lock file if it exists
                 _unlink_if_present(Path(str(path) + ".lock"), removed)
