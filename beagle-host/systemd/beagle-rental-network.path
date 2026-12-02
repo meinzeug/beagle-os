@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh rental peripheral routes when a desktop allocation changes
+
+[Path]
+PathChanged=/var/lib/beagle/beagle-manager/vm-secrets
+Unit=beagle-rental-network.service
+
+[Install]
+WantedBy=multi-user.target

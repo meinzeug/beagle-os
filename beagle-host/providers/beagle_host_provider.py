@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -877,7 +879,7 @@ class BeagleHostProvider:
         else:
             pool_name = "local"
         pool_path = self._libvirt_pool_path(pool_name)
-        disk_path = f"{pool_path}/{domain_name}-disk.qcow2"
+        disk_path = f"{pool_path}/{self._disk_volume_name(vmid, config)}"
 
         # CDROM helper
         def _iso_path(ide_spec: str) -> str:
@@ -979,6 +981,18 @@ class BeagleHostProvider:
             lines += [
                 f"      <mac address='{mac_address}'/>",
             ]
+        rental_ip = config.get("beagle-rental-ip")
+        if "beagle-rental" in str(config.get("tags", "")).split(";"):
+            if not rental_ip or network_name != "beagle":
+                raise RuntimeError("rental desktop requires a reserved address on the Beagle network")
+            lines += [
+                f"      <target dev='bgr{int(vmid)}'/>",
+                "      <port isolated='yes'/>",
+                "      <filterref filter='clean-traffic'>",
+                f"        <parameter name='IP' value='{rental_ip}'/>",
+                "      </filterref>",
+            ]
+        spice_listen = "127.0.0.1" if rental_ip else "0.0.0.0"
         lines += [
             f"      <model type='{net_model}'/>",
             "    </interface>",
@@ -994,8 +1008,8 @@ class BeagleHostProvider:
             "    <graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'>",
             "      <listen type='address' address='127.0.0.1'/>",
             "    </graphics>",
-            "    <graphics type='spice' port='-1' autoport='yes' listen='0.0.0.0'>",
-            "      <listen type='address' address='0.0.0.0'/>",
+            f"    <graphics type='spice' port='-1' autoport='yes' listen='{spice_listen}'>",
+            f"      <listen type='address' address='{spice_listen}'/>",
             "    </graphics>",
             "    <video><model type='virtio' vram='65536' heads='1' primary='yes'/></video>",
             "    <sound model='ich9'><audio id='1'/></sound>",
@@ -1021,9 +1035,17 @@ class BeagleHostProvider:
 
         # libvirt AppArmor profiles do not include qemu:commandline kernel/initrd
         # paths; disable LSM labeling for this transient install domain only.
-        lines.append("  <seclabel type='none'/>")
+        if (kernel_path and initrd_path) or not config.get("beagle-rental-ip"):
+            lines.append("  <seclabel type='none'/>")
         lines.append("</domain>")
         return "\n".join(lines)
+
+    def _disk_volume_name(self, vmid: int, config: dict[str, Any]) -> str:
+        allocation = str(config.get("beagle-rental-disk-id") or "")
+        if allocation and not re.fullmatch(r"[a-f0-9]{32}", allocation):
+            raise ValueError("invalid rental disk allocation")
+        suffix = f"-{allocation}" if allocation else ""
+        return f"{self._libvirt_domain_name(vmid)}{suffix}-disk.qcow2"
 
     def _ensure_libvirt_disk(self, vmid: int, config: dict[str, Any]) -> None:
         scsi0 = str(config.get("scsi0", "") or "")
@@ -1036,8 +1058,7 @@ class BeagleHostProvider:
             except (ValueError, TypeError):
                 size_gb = 32
         pool_name = self._resolve_disk_pool_name(pool_name)
-        domain_name = self._libvirt_domain_name(vmid)
-        vol_name = f"{domain_name}-disk.qcow2"
+        vol_name = self._disk_volume_name(vmid, config)
         try:
             self._run_virsh("vol-info", "--pool", pool_name, vol_name)
             return
@@ -1045,12 +1066,50 @@ class BeagleHostProvider:
             pass
         self._run_virsh("vol-create-as", pool_name, vol_name, f"{size_gb}G", "--format", "qcow2")
 
+    def _reserve_rental_ip(self, vmid: int, config: dict[str, Any]) -> str:
+        # Only the hypervisor's DHCP reservation is authoritative. A guest with
+        # root access cannot select a different tenant's source address.
+        if self._resolve_network_name("beagle") != "beagle":
+            raise RuntimeError("rental networking requires the Beagle libvirt network")
+        mac = self._beagle_network_mac(vmid, config)
+        first = vmid % 98
+        for offset in range(98):
+            network = ET.fromstring(self._run_virsh("net-dumpxml", "beagle"))
+            if network.find("bridge[@name='virbr10']") is None:
+                raise RuntimeError("rental networking requires the Beagle virbr10 bridge")
+            subnet = network.find("ip[@address='192.168.123.1']")
+            if subnet is None:
+                raise RuntimeError("rental networking requires the Beagle IPv4 subnet")
+            reservations = {h.get("ip"): h.get("mac", "").lower() for h in subnet.findall("dhcp/host")}
+            existing = next((address for address, owner in reservations.items() if owner == mac), "")
+            if existing:
+                return existing
+            address = f"192.168.123.{2 + ((first + offset) % 98)}"
+            if address in reservations:
+                continue
+            host = ET.Element("host", mac=mac, name=self._libvirt_domain_name(vmid), ip=address)
+            try:
+                self._run_virsh("net-update", "beagle", "add-last", "ip-dhcp-host",
+                                ET.tostring(host, encoding="unicode"), "--live", "--config")
+                return address
+            except RuntimeError:
+                # A concurrent provisioning call may have reserved this address.
+                refreshed = ET.fromstring(self._run_virsh("net-dumpxml", "beagle"))
+                if not any(h.get("ip") == address for h in refreshed.findall("ip/dhcp/host")):
+                    raise
+        raise RuntimeError("Beagle rental address pool is full")
+
     def _provision_libvirt_vm(self, vmid: int) -> None:
         record = self._find_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
         config = self.get_vm_config(node, vmid)
+        if "beagle-rental" in str(config.get("tags", "")).split(";"):
+            config["beagle-rental-ip"] = self._reserve_rental_ip(vmid, config)
+            self._write_vm_config(node, vmid, config)
+            subprocess.run(["sudo", "-n", "/usr/bin/systemctl", "start", "beagle-rental-network.service"],
+                           check=True, timeout=30)
         self._ensure_libvirt_disk(vmid, config)
         existing_uuid = self._libvirt_domain_uuid(vmid) if self._libvirt_domain_exists(vmid) else ""
         xml = self._generate_domain_xml(vmid, config, domain_uuid=existing_uuid)
@@ -1185,6 +1244,8 @@ class BeagleHostProvider:
             "tags": tags,
             "description": str(normalized.get("description") or ""),
         }
+        if "beagle-rental" in tags.split(";"):
+            config["beagle-rental-disk-id"] = uuid.uuid4().hex
         self._write_vm_config(node, vmid, config)
         guest_interfaces = normalized.get("guest_interfaces")
         if isinstance(guest_interfaces, list):
@@ -1281,6 +1342,17 @@ class BeagleHostProvider:
                 if not undefined and self._libvirt_domain_exists(target_vmid):
                     raise RuntimeError(f"failed to undefine libvirt domain {domain_name}")
 
+        node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
+        config = self.get_vm_config(node, target_vmid)
+        if self._libvirt_enabled() and config.get("beagle-rental-ip"):
+            network = ET.fromstring(self._run_virsh("net-dumpxml", "beagle"))
+            mac = self._beagle_network_mac(target_vmid, config)
+            for entry in network.findall("ip/dhcp/host"):
+                if entry.get("mac", "").lower() == mac and entry.get("ip") == config["beagle-rental-ip"]:
+                    self._run_virsh("net-update", "beagle", "delete", "ip-dhcp-host",
+                                    ET.tostring(entry, encoding="unicode"), "--live", "--config")
+                    break
+
         remaining = [
             item
             for item in self._load_vms()
@@ -1288,7 +1360,6 @@ class BeagleHostProvider:
         ]
         self._write_vms(remaining)
 
-        node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
         self._vm_config_path(node, target_vmid).unlink(missing_ok=True)
         self._guest_interfaces_path(target_vmid).unlink(missing_ok=True)
         self._scheduled_restart_path(target_vmid).unlink(missing_ok=True)
@@ -1832,6 +1903,8 @@ class BeagleHostProvider:
 
         node = str(source_record.get("node") or self._default_node_name).strip() or self._default_node_name
         source_config = self.get_vm_config(node, src_vmid)
+        if "beagle-rental" in str(source_config.get("tags", "")).split(";"):
+            raise ValueError("a new rental requires provisioning with its own desktop and device credentials")
         clone_config = dict(source_config)
         clone_config["vmid"] = dst_vmid
         clone_config["node"] = node

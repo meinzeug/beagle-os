@@ -89,6 +89,9 @@ class EndpointLifecycleSurfaceService:
 
             payload["vmid"] = vmid
             payload["node"] = node
+            payload["reporter_role"] = endpoint_role(identity)
+            if identity.get("endpoint_id"):
+                payload["endpoint_id"] = identity["endpoint_id"]
             payload["received_at"] = self._utcnow()
             payload["remote_addr"] = remote_addr
             path_obj = self._store_endpoint_report(node, vmid, payload)

@@ -9,12 +9,18 @@ pubkey through an injected resolver.
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import pwd
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
+
+
+TUNNEL_PORT_FIELDS = ("usb_tunnel_port", "usb_tunnel_audio_input_port", "usb_tunnel_camera_port")
 
 
 class VmSecretBootstrapService:
@@ -90,6 +96,49 @@ class VmSecretBootstrapService:
             return candidate
         return 54000 + (int(vmid) % 1000)
 
+    def _port_quarantine(self):
+        # An already authenticated SSH connection can reclaim its permitted
+        # ports until it closes. A host reboot closes every such connection.
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        return self._data_dir() / f"retired-tunnel-ports-{boot_id}.json"
+
+    def retire_tunnel_ports(self, secret: dict[str, Any]) -> None:
+        from core.persistence.json_state_store import JsonStateStore
+
+        ports = {int(secret.get(key) or 0) for key in TUNNEL_PORT_FIELDS} - {0}
+        if ports:
+            def retire(records):
+                records[:] = sorted(ports.union(records))
+            JsonStateStore(self._port_quarantine(), default_factory=list).update(retire)
+
+    def allocate_tunnel_ports(self, vmid: int) -> dict[str, int]:
+        # The provisioning lifecycle lock covers allocation, seed and secret publication.
+        occupied = set()
+        quarantine = self._port_quarantine()
+        if quarantine.exists():
+            occupied.update(json.loads(quarantine.read_text()))
+        for path in (self._data_dir() / "vm-secrets").glob("*.json"):
+            record = json.loads(path.read_text())
+            occupied.update(int(record.get(k) or 0) for k in TUNNEL_PORT_FIELDS)
+        for table in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+            if table.exists():
+                for row in table.read_text().splitlines()[1:]:
+                    columns = row.split()
+                    if columns[3] == "0A":
+                        occupied.add(int(columns[1].split(":")[1], 16))
+        ports = {}
+        preferred = (self.default_usb_tunnel_port(vmid), self.default_usb_audio_input_port(vmid),
+                     self.default_usb_camera_stream_port(vmid))
+        fallback = (port for port in range(36000, 43000) if port not in occupied)
+        for field, port in zip(TUNNEL_PORT_FIELDS, preferred):
+            if port in occupied:
+                port = next(fallback, 0)
+            if not port:
+                raise ValueError("no available peripheral tunnel port")
+            ports[field] = port
+            occupied.add(port)
+        return ports
+
     def generate_ssh_keypair(self, comment: str) -> tuple[str, str]:
         if self._keypair_factory is not None:
             return self._keypair_factory(comment)
@@ -155,8 +204,11 @@ class VmSecretBootstrapService:
         if camera_port > 0 and camera_port != port:
             permitlisten.append(f'permitlisten="{self._usb_tunnel_attach_host}:{camera_port}"')
         permitlisten_clause = ",".join(permitlisten)
+        allowed_ports = " ".join(str(p) for p in (port, audio_input_port, camera_port) if 1024 <= p <= 65535)
+        if not allowed_ports:
+            raise ValueError("missing peripheral tunnel ports")
         base_options = (
-            f'command="{self._session_script_path.as_posix()}",'
+            f'command="{self._session_script_path.as_posix()} {allowed_ports}",'
             "no-agent-forwarding,no-pty,no-user-rc,no-X11-forwarding"
         )
         if permitlisten_clause:
@@ -177,7 +229,26 @@ class VmSecretBootstrapService:
         auth_dir.mkdir(parents=True, exist_ok=True)
         key_line = self.usb_tunnel_authorized_key_line(vm, secret) + "\n"
         snippet_path = auth_dir / f"{self._safe_slug(vm.node, 'node')}-{int(vm.vmid)}.pub"
-        snippet_path.write_text(key_line, encoding="utf-8")
+        with self._usb_authorization_lock():
+            snippet_path.write_text(key_line, encoding="utf-8")
+            os.chmod(snippet_path, 0o600)
+            self._refresh_usb_authorized_keys()
+
+    @contextmanager
+    def _usb_authorization_lock(self):
+        with (self.usb_tunnel_auth_dir() / ".sync.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def remove_usb_tunnel_authorized_key(self, node: str, vmid: int) -> None:
+        snippet = self.usb_tunnel_auth_dir() / f"{self._safe_slug(node, 'node')}-{int(vmid)}.pub"
+        if snippet.exists():
+            with self._usb_authorization_lock():
+                snippet.unlink(missing_ok=True)
+                self._refresh_usb_authorized_keys()
+
+    def _refresh_usb_authorized_keys(self) -> None:
+        auth_dir = self.usb_tunnel_auth_dir()
         authorized_keys = self.usb_tunnel_authorized_keys_path()
         managed_lines: list[str] = []
         for item in sorted(auth_dir.glob("*.pub")):
@@ -216,7 +287,6 @@ class VmSecretBootstrapService:
         # (root:beagle-manager 0710 / beagle-manager 0600). Keep the primary
         # managed file writable by the API service user; SSH compatibility for
         # the tunnel account is provided by the mirrored ~/.ssh/authorized_keys.
-        os.chmod(snippet_path, 0o600)
         os.chmod(authorized_keys, 0o600)
         # Mirror the managed content into the tunnel user's ~/.ssh so that the
         # standard fallback path in the sshd AuthorizedKeysFile directive always

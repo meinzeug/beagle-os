@@ -163,6 +163,7 @@ class WireguardMeshService:
             {
                 "device_id": did,
                 "assigned_ip": info["assigned_ip"],
+                "vmid": info.get("vmid"),
                 "endpoint": info.get("endpoint"),
                 "public_key": info["public_key"],
             }

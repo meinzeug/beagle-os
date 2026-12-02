@@ -112,7 +112,7 @@ def _make_surface(
 
     return EndpointHttpSurfaceService(
         build_vm_profile=lambda item: {},
-        dequeue_vm_actions=lambda node, vmid: [],
+        dequeue_vm_actions=lambda node, vmid, role, endpoint_id: [],
         device_registry_service=_DeviceRegistry(),
         device_log_service=None,
         mdm_policy_service=type("Mdm", (), {"resolve_policy": staticmethod(lambda device_id, group="": _Policy())})(),

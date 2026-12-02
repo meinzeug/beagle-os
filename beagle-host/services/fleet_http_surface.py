@@ -46,7 +46,7 @@ class FleetHttpSurfaceService:
         fleet_telemetry_service: Any | None = None,
         alert_service: Any | None = None,
         list_endpoint_reports: Callable[[], list[dict[str, Any]]] | None = None,
-        queue_vm_action: Callable[[Any, str, str, dict[str, Any] | None], dict[str, Any]] | None = None,
+        queue_vm_action: Callable[[Any, str, str, dict[str, Any] | None, str], dict[str, Any]] | None = None,
         audit_event: Callable[..., None] | None = None,
         requester_identity: Callable[[], str] | None = None,
         remediation_state_file: Path | None = None,
@@ -392,7 +392,8 @@ class FleetHttpSurfaceService:
         vm = self._find_vm(vmid)
         if vm is None:
             raise LookupError(f"VM {vmid} not found")
-        return self._queue_vm_action(vm, action_name, requested_by, params)
+        endpoint_id = str(report.get("endpoint_id") or device.device_id)
+        return self._queue_vm_action(vm, action_name, requested_by, params, endpoint_id)
 
     def _queue_endpoint_action_for_device(self, *, device: Any, action: str, requester: str) -> dict[str, Any]:
         return self._queue_endpoint_action(device=device, action_name=action, requested_by=requester or self._requester_identity())

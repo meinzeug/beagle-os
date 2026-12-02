@@ -208,7 +208,7 @@ def _service(
 
     return EndpointHttpSurfaceService(
         build_vm_profile=lambda found_vm: profiles.get(int(found_vm.vmid), {}),
-        dequeue_vm_actions=lambda node, vmid: [],
+        dequeue_vm_actions=lambda node, vmid, role, endpoint_id: [],
         device_registry_service=_DeviceRegistry(),
         device_log_service=device_log_service,
         mdm_policy_service=type("Mdm", (), {"resolve_policy": staticmethod(lambda device_id, group="": _Policy())})(),

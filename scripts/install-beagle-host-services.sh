@@ -652,6 +652,8 @@ install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_CONTROL_SERVICE" "$SYSTEMD_D
 install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE" "$SYSTEMD_DIR/$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE"
 install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_PUBLIC_STREAM_SERVICE" "$SYSTEMD_DIR/$BEAGLE_PUBLIC_STREAM_SERVICE"
 install -m 0644 "$ROOT_DIR/beagle-host/systemd/$BEAGLE_PUBLIC_STREAM_TIMER" "$SYSTEMD_DIR/$BEAGLE_PUBLIC_STREAM_TIMER"
+install -m 0644 "$ROOT_DIR/beagle-host/systemd/beagle-rental-network.path" "$SYSTEMD_DIR/beagle-rental-network.path"
+install_unit "$ROOT_DIR/beagle-host/systemd/beagle-rental-network.service" "$SYSTEMD_DIR/beagle-rental-network.service"
 install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_WIREGUARD_RECONCILE_SERVICE" "$SYSTEMD_DIR/$BEAGLE_WIREGUARD_RECONCILE_SERVICE"
 install -m 0644 "$ROOT_DIR/beagle-host/systemd/$BEAGLE_WIREGUARD_RECONCILE_PATH" "$SYSTEMD_DIR/$BEAGLE_WIREGUARD_RECONCILE_PATH"
 install -m 0644 "$ROOT_DIR/beagle-host/systemd/$BEAGLE_NOVNC_PROXY_SERVICE" "$SYSTEMD_DIR/$BEAGLE_NOVNC_PROXY_SERVICE"
@@ -1058,6 +1060,7 @@ restart_unit_if_active "$BEAGLE_NOVNC_PROXY_SERVICE"
 
 cat > /etc/sudoers.d/beagle-artifacts-refresh <<'SUDOERS'
 # Managed by install-beagle-host-services.sh — do not edit by hand.
+beagle-manager ALL=(root) NOPASSWD: /usr/bin/systemctl start beagle-rental-network.service
 beagle-manager ALL=(root) NOPASSWD: /bin/systemctl start beagle-artifacts-refresh.service, /bin/systemctl show -p Id beagle-artifacts-refresh.service
 beagle-manager ALL=(root) NOPASSWD: /bin/systemctl start beagle-artifacts-watchdog.service, /bin/systemctl show -p Id beagle-artifacts-watchdog.service
 beagle-manager ALL=(root) NOPASSWD: /bin/systemctl start beagle-repo-auto-update.service, /bin/systemctl show -p Id beagle-repo-auto-update.service
@@ -1180,6 +1183,10 @@ if has_ui_reapply_units; then
   systemctl start "${start_units[@]}" 2>/dev/null || true
 else
   systemctl start "${start_units[@]}" 2>/dev/null || true
+fi
+
+if can_manage_libvirt_system; then
+  systemctl enable --now beagle-rental-network.service beagle-rental-network.path
 fi
 
 if [[ -x "$INSTALL_DIR/scripts/apply-beagle-wireguard.sh" ]]; then

@@ -258,7 +258,7 @@ def test_post_endpoint_actions_queue_runtime_commands(tmp_path: Path) -> None:
         vmid = 101
         node = "beagle-0"
 
-    def queue_runtime_action(vm, action_name: str, requested_by: str, params=None) -> dict[str, object]:
+    def queue_runtime_action(vm, action_name: str, requested_by: str, params=None, device_id="") -> dict[str, object]:
         payload = {
             "action_id": f"{vm.node}-{vm.vmid}-1",
             "action": action_name,
@@ -334,7 +334,7 @@ def test_post_device_usb_actions_queue_runtime_commands(tmp_path: Path) -> None:
         vmid = 101
         node = "beagle-0"
 
-    def queue_runtime_action(vm, action_name: str, requested_by: str, params=None) -> dict[str, object]:
+    def queue_runtime_action(vm, action_name: str, requested_by: str, params=None, device_id="") -> dict[str, object]:
         payload = {
             "action_id": f"{vm.node}-{vm.vmid}-{len(queued) + 1}",
             "action": action_name,

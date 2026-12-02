@@ -37,6 +37,8 @@ class UbuntuBeagleProvisioningService:
         default_usb_tunnel_port: Callable[[int], int],
         usb_tunnel_attach_host: str = "192.168.123.1",
         default_usb_audio_input_port: Callable[[int], int] | None = None,
+        prepare_vm_allocation: Callable[[str, int], None] | None = None,
+        allocate_tunnel_ports: Callable[[int], dict[str, int]] | None = None,
         ensure_vm_secret: Callable[[Any], dict[str, Any]],
         expand_software_packages: Callable[[list[str], list[str]], list[str]],
         find_vm: Callable[..., Any | None],
@@ -114,6 +116,8 @@ class UbuntuBeagleProvisioningService:
         self._default_usb_tunnel_port = default_usb_tunnel_port
         self._usb_tunnel_attach_host = usb_tunnel_attach_host
         self._default_usb_audio_input_port = default_usb_audio_input_port
+        self._prepare_vm_allocation = prepare_vm_allocation
+        self._allocate_tunnel_ports = allocate_tunnel_ports
         self._ensure_vm_secret = ensure_vm_secret
         self._expand_software_packages = expand_software_packages
         self._find_vm = find_vm
@@ -863,6 +867,7 @@ class UbuntuBeagleProvisioningService:
         guest_user: str,
         guest_password_hash: str,
         guest_access: str = "managed",
+        tunnel_ports: dict[str, int] | None = None,
         identity_locale: str,
         identity_keymap: str,
         desktop_id: str,
@@ -895,6 +900,9 @@ class UbuntuBeagleProvisioningService:
         lib_dir = self._configure_beagle_stream_server_guest_script.parent / "lib"
         usb_port = self._default_usb_tunnel_port(vmid)
         mic_port = self._default_usb_audio_input_port(vmid) if self._default_usb_audio_input_port else usb_port + 100
+        if tunnel_ports:
+            usb_port = tunnel_ports["usb_tunnel_port"]
+            mic_port = tunnel_ports["usb_tunnel_audio_input_port"]
         firstboot_script = self.render_template_file(
             self._template_dir / "firstboot-provision.sh.tpl",
             {
@@ -1153,6 +1161,11 @@ class UbuntuBeagleProvisioningService:
         identity_locale = self._normalize_locale(payload.get("identity_locale", ""))
         identity_keymap = self._normalize_keymap(payload.get("identity_keymap", ""))
         guest_password_hash = self.openssl_password_hash(guest_password)
+        if self._prepare_vm_allocation:
+            self._prepare_vm_allocation(node, vmid)
+        tunnel_ports = self._allocate_tunnel_ports(vmid) if self._allocate_tunnel_ports else {
+            "usb_tunnel_port": self._default_usb_tunnel_port(vmid),
+        }
         completion_token = secrets.token_urlsafe(24)
         endpoint_token = secrets.token_urlsafe(32)
         self._store_endpoint_token(
@@ -1187,6 +1200,7 @@ class UbuntuBeagleProvisioningService:
             guest_user=guest_user,
             guest_password_hash=guest_password_hash,
             guest_access=guest_access,
+            tunnel_ports=tunnel_ports if self._allocate_tunnel_ports else None,
             identity_locale=identity_locale,
             identity_keymap=identity_keymap,
             desktop_id=str(desktop["id"]),
@@ -1219,7 +1233,7 @@ class UbuntuBeagleProvisioningService:
             package_presets=package_presets,
             extra_packages=extra_packages,
         )
-        tags = "beagle;desktop;ubuntu"
+        tags = "beagle;desktop;ubuntu;beagle-rental"
         state = self._save_ubuntu_beagle_state(
             completion_token,
             {
@@ -1323,7 +1337,7 @@ class UbuntuBeagleProvisioningService:
                 "beagle_stream_server_token_generation": 1,
                 "thinclient_password": self._random_secret(22),
                 "beagle_stream_server_pinned_pubkey": "",
-                "usb_tunnel_port": self._default_usb_tunnel_port(vmid),
+                **tunnel_ports,
                 "node": node,
                 "vmid": vmid,
                 "updated_at": self._utcnow(),

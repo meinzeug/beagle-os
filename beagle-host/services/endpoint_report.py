@@ -29,6 +29,8 @@ class EndpointReportService:
 
     def store(self, node: str, vmid: int, payload: dict[str, Any]) -> Path:
         path = self.report_path(node, vmid)
+        if payload.get("reporter_role") == "desktop-guest":
+            path = path.parent / "guests" / path.name
         JsonStateStore(path, default_factory=dict).save(payload)
         return path
 

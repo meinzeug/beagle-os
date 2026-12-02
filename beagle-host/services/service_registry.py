@@ -99,7 +99,7 @@ from recording_service import RecordingService
 from request_support import RequestSupportService
 from registry import create_provider, list_providers, normalize_provider_kind
 from runtime_environment import RuntimeEnvironmentService
-from runtime_cleanup import cleanup_vm_runtime_artifacts
+from runtime_cleanup import cleanup_vm_runtime_artifacts, revoke_vm_tokens, vm_lifecycle_lock
 from runtime_exec import RuntimeExecService
 from runtime_paths import RuntimePathsService
 from runtime_support import RuntimeSupportService
@@ -2958,8 +2958,8 @@ def queue_bulk_actions(vmids: list[int], action_name: str, requested_by: str) ->
     return action_queue_service().queue_bulk_actions(vmids, action_name, requested_by)
 
 
-def dequeue_vm_actions(node: str, vmid: int) -> list[dict[str, Any]]:
-    return action_queue_service().dequeue_actions(node, vmid)
+def dequeue_vm_actions(node: str, vmid: int, role: str, endpoint_id: str) -> list[dict[str, Any]]:
+    return action_queue_service().dequeue_actions(node, vmid, role, endpoint_id)
 
 
 def summarize_action_result(payload: dict[str, Any] | None) -> dict[str, Any]:
@@ -3058,6 +3058,8 @@ def ubuntu_beagle_provisioning_service() -> UbuntuBeagleProvisioningService:
             default_usb_tunnel_port=default_usb_tunnel_port,
             usb_tunnel_attach_host=USB_TUNNEL_ATTACH_HOST,
             default_usb_audio_input_port=vm_secret_bootstrap_service().default_usb_audio_input_port,
+            prepare_vm_allocation=cleanup_vm_allocation,
+            allocate_tunnel_ports=vm_secret_bootstrap_service().allocate_tunnel_ports,
             ensure_vm_secret=ensure_vm_secret,
             expand_software_packages=ubuntu_beagle_inputs_service().expand_software_packages,
             find_vm=find_vm,
@@ -3130,25 +3132,49 @@ def build_provisioning_catalog() -> dict[str, Any]:
     return ubuntu_beagle_provisioning_service().build_provisioning_catalog()
 
 
-def create_provisioned_vm(payload: dict[str, Any]) -> dict[str, Any]:
-    return ubuntu_beagle_provisioning_service().create_provisioned_vm(payload)
-
-
-def delete_provisioned_vm(vmid: int) -> dict[str, Any]:
-    vm = find_vm(vmid, refresh=True)
-    if vm is None:
-        raise ValueError(f"vm not found: {int(vmid)}")
-    provider_result = HOST_PROVIDER.delete_vm(int(vmid), timeout=None)
+def cleanup_vm_allocation(node: str, vmid: int) -> None:
+    bootstrap = vm_secret_bootstrap_service()
+    old_secret = load_vm_secret(node, vmid)
+    if old_secret:
+        bootstrap.retire_tunnel_ports(old_secret)
+    legacy_devices = revoke_vm_tokens(
+        vmid, node, (endpoint_tokens_dir(), enrollment_tokens_dir(), beagle_stream_server_access_tokens_dir()), load_json_file
+    )
+    mesh = wireguard_mesh_service()
+    for peer in mesh.list_peers():
+        if peer.get("vmid") == vmid or (peer.get("vmid") is None and peer["device_id"] in legacy_devices):
+            mesh.remove_peer(peer["device_id"])
+    bootstrap.remove_usb_tunnel_authorized_key(node, vmid)
     cleanup_vm_runtime_artifacts(
-        vmid=int(vmid),
+        vmid=vmid,
+        node=node,
+        node_slug=safe_slug(node, "node"),
         actions_dir=actions_dir(),
         endpoints_dir=endpoints_dir(),
         installer_prep_dir=installer_prep_dir(),
         load_json_file=load_json_file,
         ubuntu_beagle_tokens_dir=ubuntu_beagle_state_service().tokens_dir(),
-        usb_tunnel_auth_dir=vm_secret_bootstrap_service().usb_tunnel_auth_dir(),
+        usb_tunnel_auth_dir=bootstrap.usb_tunnel_auth_dir(),
         vm_secrets_dir=vm_secrets_dir(),
     )
+
+
+def create_provisioned_vm(payload: dict[str, Any]) -> dict[str, Any]:
+    with vm_lifecycle_lock(ensure_data_dir()):
+        return ubuntu_beagle_provisioning_service().create_provisioned_vm(payload)
+
+
+def delete_provisioned_vm(vmid: int) -> dict[str, Any]:
+    with vm_lifecycle_lock(ensure_data_dir()):
+        return _delete_provisioned_vm(vmid)
+
+
+def _delete_provisioned_vm(vmid: int) -> dict[str, Any]:
+    vm = find_vm(vmid, refresh=True)
+    if vm is None:
+        raise ValueError(f"vm not found: {int(vmid)}")
+    provider_result = HOST_PROVIDER.delete_vm(int(vmid), timeout=None)
+    cleanup_vm_allocation(vm.node, int(vmid))
     deallocate_public_stream_base_port(vm.node, int(vmid))
     invalidate_vm_cache(int(vmid), vm.node)
     return {
@@ -3169,19 +3195,8 @@ def prepare_ubuntu_beagle_firstboot(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def create_ubuntu_beagle_vm(payload: dict[str, Any]) -> dict[str, Any]:
-    vmid_value = payload.get("vmid") if isinstance(payload, dict) else None
-    if str(vmid_value or "").strip():
-        cleanup_vm_runtime_artifacts(
-            vmid=int(vmid_value),
-            actions_dir=actions_dir(),
-            endpoints_dir=endpoints_dir(),
-            installer_prep_dir=installer_prep_dir(),
-            load_json_file=load_json_file,
-            ubuntu_beagle_tokens_dir=ubuntu_beagle_state_service().tokens_dir(),
-            usb_tunnel_auth_dir=vm_secret_bootstrap_service().usb_tunnel_auth_dir(),
-            vm_secrets_dir=vm_secrets_dir(),
-        )
-    return ubuntu_beagle_provisioning_service().create_ubuntu_beagle_vm(payload)
+    with vm_lifecycle_lock(ensure_data_dir()):
+        return ubuntu_beagle_provisioning_service().create_ubuntu_beagle_vm(payload)
 
 
 def first_guest_ipv4(vmid: int) -> str:
@@ -5401,7 +5416,9 @@ def fleet_http_surface_service() -> FleetHttpSurfaceService:
             fleet_telemetry_service=fleet_telemetry_service(),
             alert_service=alert_service(),
             list_endpoint_reports=list_endpoint_reports,
-            queue_vm_action=queue_vm_action,
+            queue_vm_action=lambda vm, action, by, params, device_id: action_queue_service().queue_action(
+                vm, action, by, params, target_role="thin-client", target_id=device_id,
+            ),
             audit_event=audit_log_service().write_event,
             requester_identity=lambda: "",
             service_name="beagle-control-plane",
