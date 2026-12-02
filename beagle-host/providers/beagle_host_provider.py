@@ -1343,7 +1343,8 @@ class BeagleHostProvider:
                 pool, _ = self._parse_storage_spec(str(config.get("scsi0") or "local:32"))
                 pool = self._resolve_disk_pool_name(pool)
                 volume = self._disk_volume_name(target_vmid, config)
-                if volume in self._run_virsh("vol-list", "--pool", pool, "--name").splitlines():
+                listing = self._run_virsh("vol-list", "--pool", pool)
+                if any(row.split(maxsplit=1)[:1] == [volume] for row in listing.splitlines()):
                     self._run_virsh("vol-delete", "--pool", pool, volume)
 
         if self._libvirt_enabled() and config.get("beagle-rental-ip"):

@@ -119,7 +119,8 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
 
         def virsh(*args):
             if args[0] == "vol-list":
-                return "\n".join(volumes)
+                self.assertEqual(args, ("vol-list", "--pool", "local"))
+                return " Name  Path\n------\n" + "\n".join(f" {name}  /pool/{name}" for name in volumes)
             if args[0] == "vol-delete":
                 self.assertEqual(args, ("vol-delete", "--pool", "local", volume))
                 attempts.append(args)
