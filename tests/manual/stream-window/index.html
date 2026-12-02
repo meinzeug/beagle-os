@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Beagle · Fensterwechsel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f7f7f3; color: #20242c; font: 22px system-ui; }
+    header {
+      height: 88px;
+      padding: 20px 70px;
+      background: #1f303e;
+      color: white;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header b { font-size: 30px; }
+    main { padding: 42px 70px; }
+    h1 { font-size: 48px; margin: 0 0 24px; }
+    table { border-collapse: collapse; width: 100%; font-size: 20px; }
+    th, td { text-align: left; padding: 9px 16px; border-bottom: 1px solid #c1cbd2; }
+    th { background: #dce4e4; }
+    tr:nth-child(even) { background: white; }
+    #foto { display: none; background: #142028; color: white; }
+    #foto img { width: 100%; height: 760px; object-fit: cover; }
+    body.foto #foto { display: block; }
+    body.foto #liste { display: none; }
+  </style>
+</head>
+<body>
+  <header><b>Beagle OS</b><span>Fensterwechsel mit der Taste B</span></header>
+  <main id="liste">
+    <h1>Auftragsübersicht</h1>
+    <table>
+      <thead><tr><th>Auftrag</th><th>Beschreibung</th><th>Lieferort</th><th>Stückzahl</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </main>
+  <main id="foto">
+    <h1>Bildbetrachter</h1>
+    <img src="file:///usr/local/share/beagle/wallpapers/beagle-cyberpunk-wallpaper.png" alt="Beagle OS Hintergrundbild">
+  </main>
+  <script>
+    const cities = ['München', 'Berlin', 'Köln', 'Hannover', 'Dresden', 'Lübeck'];
+    const items = ['Dockingstation', 'Monitor', 'Netzwerkkabel', 'USB-Adapter', 'Tastatur'];
+    const rows = document.querySelector('tbody');
+    const image = document.querySelector('#foto img');
+
+    for (let i = 0; i < 18; i++) {
+      const row = rows.insertRow();
+      const values = ['BE-' + (8714 + i), items[i % items.length], cities[i % cities.length],
+        (i * 17) % 47 + 1, i % 3 ? 'Versandbereit' : 'In Bearbeitung'];
+      for (const value of values) row.insertCell().textContent = value;
+    }
+
+    function show(photo) {
+      document.body.classList.toggle('foto', photo);
+      const photoTitle = image.complete && image.naturalWidth > 0 ? 'Bild' : 'Hintergrund fehlt';
+      document.title = 'Beagle · Fensterwechsel · ' + (photo ? photoTitle : 'Tabelle');
+    }
+
+    image.addEventListener('load', () => show(document.body.classList.contains('foto')));
+    window.addEventListener('keydown', event => {
+      if (event.repeat) return;
+      if (event.code === 'KeyB') show(!document.body.classList.contains('foto'));
+      if (event.code === 'Digit1') show(false);
+      if (event.code === 'Digit2') show(true);
+    });
+    show(false);
+  </script>
+</body>
+</html>

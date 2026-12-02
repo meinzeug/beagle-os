@@ -1,12 +1,41 @@
-# Beagle OS E2E Streaming Verification
-**Date**: 2026-04-19
-**Status**: ✓ **STREAMING INFRASTRUCTURE READY**
+# Desktop-Streaming prüfen
 
----
+## Physischer Thin Client und Ubuntu-Desktop, 2. Dezember 2026
 
-## Executive Summary
+Die Messstrecke führt vom X11-Desktop der VM über H.264 und WireGuard zum digitalen Bildausgang des Thin Clients. Der Stream hatte 1920 × 1080 Pixel. Auf dem 1920 × 1200 großen Ausgabegerät lag oben und unten ein Rand von jeweils 60 Pixeln. Der Empfänger dekodierte mit VAAPI auf einer Radeon Vega 3.
 
-The Beagle OS streaming infrastructure is **fully operational** for end-to-end desktop streaming from host VM to thin client:
+| Prüfung | Beobachtung |
+| --- | --- |
+| Flüssiges Profil über den 100-Mbit/s-Anschluss | Bei angeforderten 60 FPS und 32 Mbit/s meldete der native Empfänger 59,27 eingehende und 59,26 dargestellte Bilder/s, 0,00 % netzbedingte Bildverluste und 0,51 ms mittlere Dekodierzeit. |
+| Wechsel zwischen Tabelle und detailreichem Foto | Bei sechs Wechseln erreichte die Tabelle einen stabilen SSIM von mindestens 0,95 nach 127–169 ms und das Foto nach 488–568 ms. Nach rund 1,25 s lag der Wert bei 0,994 für die Tabelle und 0,953 für das Foto. |
+| Auf 7 Mbit/s begrenzter Videopfad | Beim Film senkte das adaptive Profil die Videobitrate von 16 auf 6 Mbit/s und verband sich neu. Die Tabelle erreichte danach rund 0,994. Das Foto erreichte mit dem Software-Preset `veryfast` nach 1,25 s 0,931–0,935 und verfehlte das Ziel von 0,95. |
+| Eingabe bis sichtbare Reaktion | Im 60-FPS-Lauf kamen 24 von 24 Eingaben an. Der Median betrug 71 ms, das 95. Perzentil 397 ms und der höchste Wert 1,74 s. Gemessen wurde ab Einspeisung in X11 bis zur Änderung am digitalen Clientausgang. |
+| Neuverbindung aus der VM | Ein Tastendruck vom Thin Client auf **Stream neu verbinden** löste die Neuverbindung aus. Nach 17 s meldete ein neuer Empfängerprozess den laufenden Stream. Das Verwaltungsfenster blieb in der VM geöffnet. |
+| Ton und angeschlossene Geräte | Zwei getrennte Testfrequenzen erreichten links und rechts den Wiedergabemonitor am Thin Client. Die VM empfing Mikrofon-Samples und sah einen Prolific-USB-Serielladapter. Der HP DeskJet im WLAN des Thin Clients beantwortete IPP über NetBridge. |
+| Öffentliche Videodienste | Chrome spielte auf der TikTok-Erkundenseite Video ab. Bei YouTube forderte der Dienst für den geprüften Clip eine Anmeldung. Für wiederholte Überlasttests lief zusätzlich ein lokal gespeicherter Film in derselben VM. |
+
+Die Werte gelten für diese Hardware und diesen Anschluss. Eine erneute Verbindung misst das Netz wieder. Nach Aufhebung der 7-Mbit/s-Begrenzung führte die Schaltfläche das adaptive Profil von 6 auf 16 Mbit/s zurück. Bei drei weiteren Wechseln im 30-FPS-Profil erreichte das Foto die Schwelle nach 933–1015 ms. Beim Wechsel der Bitrate kann das Bild kurz aussetzen. Die Stichproben erfassen einen Ausschnitt des digitalen Bilds und schließen die Latenz eines physischen Monitors oder Lautsprechers aus.
+
+### Fensterwechsel wiederholen
+
+1. In der VM Chrome mit der mitgelieferten Testseite im Vollbild öffnen. Den Desktop auf 1920 × 1080 und den Browserzoom auf 100 % stellen. Die Seite verwendet das mit Beagle OS installierte Hintergrundbild. [Testseite](tests/manual/stream-window/index.html)
+2. In einem Terminal als angemeldeter grafischer Benutzer den folgenden Referenzlauf mit dem X11-Display der VM starten. Das Zeitfenster vor der Messung dient dazu, den Fokus wieder auf die Testseite zu legen. Der Test wechselt zwischen beiden Ansichten und prüft das geladene Bild. [Messprogramm](tests/manual/stream-window/measure.py)
+
+   ```bash
+   sleep 5 && python3 tests/manual/stream-window/measure.py reference /tmp/beagle-window-reference.json
+   ```
+
+3. Referenzdatei und Messprogramm auf den Thin Client kopieren. Dort als grafischer Benutzer mit Zugriff auf das aktive X11-Display ausführen. Die native Sitzung muss den Fokus haben. Auf einer 1080p-Ausgabe entfällt der vertikale Versatz.
+
+   ```bash
+   DISPLAY=:0 python3 measure.py measure /tmp/beagle-window-reference.json --y-offset 60 --count 8 --require-stable
+   ```
+
+Jeder Wechsel wird alle 40 ms über rund 1,25 s abgetastet. Das Programm vergleicht den Grünkanal auf einem festen Raster in 8 × 8 Blöcken. `first_stable_95_ms` bezeichnet die erste Probe, ab der alle weiteren Proben mindestens 0,95 erreichen. Mit `--require-stable` liefert eine verfehlte Schwelle den Exitcode 1. Für einen Lasttest ohne erzwungenes Qualitätsziel lässt sich die Option weglassen. Mit `--duration-ms 4000` werden langsamer scharf werdende Bilder vier Sekunden lang gemessen. Die tatsächlichen Einzelwerte stehen in der JSON-Ausgabe.
+
+## Historischer Infrastrukturtest vom 19. April 2026
+
+The April checks recorded the following host and guest prerequisites on VM 192.
 
 - ✓ Desktop VM (beagle-192) running Ubuntu 24.04 + XFCE + Beagle Stream Server
 - ✓ Network verified: VM reachable (192.168.123.192 ARP REACHABLE)
@@ -128,7 +157,7 @@ beagle-stream-client stream -1080 60 192.168.122.131:50064 Desktop
 
 ---
 
-## Verification Test (Latest Session)
+## Verification Test (April 2026)
 
 ```
 [Run Time: 2026-04-19T20:50:44 UTC]
@@ -200,7 +229,7 @@ Thin Client (192.168.x.y)
 
 ---
 
-## Success Criteria ✓ MET
+## April infrastructure criteria
 
 - [x] VM boots and remains stable
 - [x] Network connectivity verified
