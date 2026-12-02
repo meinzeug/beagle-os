@@ -96,6 +96,38 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
         self.assertIsNone(self.provider._find_vm(101))
         self.assertFalse((Path(self._tmp.name) / "vm-configs" / "beagle-0" / "101.json").exists())
 
+    def test_rental_volume_delete_can_be_retried_without_touching_shared_media(self):
+        allocation = "a" * 32
+        self.provider.set_vm_options(101, {"beagle-rental-disk-id": allocation})
+        volume = f"beagle-101-{allocation}-disk.qcow2"
+        volumes = ["ubuntu.iso", "beagle-101-disk.qcow2", volume]
+        attempts = []
+
+        def virsh(*args):
+            if args[0] == "vol-list":
+                return "\n".join(volumes)
+            if args[0] == "vol-delete":
+                self.assertEqual(args, ("vol-delete", "--pool", "local", volume))
+                attempts.append(args)
+                if len(attempts) == 1:
+                    raise RuntimeError("volume temporarily in use")
+                volumes.remove(volume)
+            return ""
+
+        with mock.patch.object(self.provider, "_libvirt_enabled", return_value=True), mock.patch.object(
+            self.provider, "_libvirt_domain_exists", side_effect=[True, False]
+        ), mock.patch.object(self.provider, "_resolve_disk_pool_name", return_value="local"), mock.patch.object(
+            self.provider, "_run_virsh", side_effect=virsh
+        ) as commands:
+            with self.assertRaisesRegex(RuntimeError, "temporarily in use"):
+                self.provider.delete_vm(101)
+            self.assertIsNotNone(self.provider._find_vm(101))
+            self.provider.delete_vm(101)
+        self.assertIn(mock.call("undefine", "beagle-101", "--nvram"), commands.mock_calls)
+        self.assertFalse(any("--remove-all-storage" in call.args for call in commands.mock_calls))
+        self.assertEqual(volumes, ["ubuntu.iso", "beagle-101-disk.qcow2"])
+        self.assertIsNone(self.provider._find_vm(101))
+
     def test_guest_exec_bash_uses_libvirt_qemu_agent_when_available(self):
         with mock.patch.object(BeagleHostProvider, "_find_vm", return_value={"vmid": 101, "node": "beagle-0"}), mock.patch.object(
             BeagleHostProvider,

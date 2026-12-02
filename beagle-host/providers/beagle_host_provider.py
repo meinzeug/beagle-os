@@ -1321,29 +1321,31 @@ class BeagleHostProvider:
         record = self._find_vm(target_vmid)
         if record is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
+        node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
+        config = self.get_vm_config(node, target_vmid)
+        rental = bool(config.get("beagle-rental-disk-id"))
         if self._libvirt_enabled():
             domain_name = self._libvirt_domain_name(target_vmid)
             if self._libvirt_domain_exists(target_vmid):
                 try:
                     self._run_virsh("destroy", domain_name)
-                except Exception:
-                    pass
-                undefined = False
-                for args in (
-                    ("undefine", domain_name, "--nvram", "--remove-all-storage"),
-                    ("undefine", domain_name),
-                ):
-                    try:
-                        self._run_virsh(*args)
-                        undefined = True
-                        break
-                    except Exception:
-                        pass
-                if not undefined and self._libvirt_domain_exists(target_vmid):
-                    raise RuntimeError(f"failed to undefine libvirt domain {domain_name}")
+                except RuntimeError:
+                    if rental and self._libvirt_domain_running(target_vmid) is not False:
+                        raise
+                options = ("--nvram",) if rental else ("--nvram", "--remove-all-storage")
+                try:
+                    self._run_virsh("undefine", domain_name, *options)
+                except RuntimeError:
+                    if self._libvirt_domain_exists(target_vmid):
+                        self._run_virsh("undefine", domain_name)
+            if rental:
+                # The installation CD may be shared. Remove only this allocation's volume.
+                pool, _ = self._parse_storage_spec(str(config.get("scsi0") or "local:32"))
+                pool = self._resolve_disk_pool_name(pool)
+                volume = self._disk_volume_name(target_vmid, config)
+                if volume in self._run_virsh("vol-list", "--pool", pool, "--name").splitlines():
+                    self._run_virsh("vol-delete", "--pool", pool, volume)
 
-        node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
-        config = self.get_vm_config(node, target_vmid)
         if self._libvirt_enabled() and config.get("beagle-rental-ip"):
             network = ET.fromstring(self._run_virsh("net-dumpxml", "beagle"))
             mac = self._beagle_network_mac(target_vmid, config)
