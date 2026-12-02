@@ -369,8 +369,9 @@ def test_hostless_beagle_stream_runtime_uses_enrollment_without_static_host() ->
     assert 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_STARTUP_STATUS_PACE_SEC:-0.5' in launcher_text
     assert "if (p+0 < 0.5) print 0.5; else print p+0" in launcher_text
     assert "window.location.replace(current.toString())" in launcher_text
-    assert launcher_text.count('beagle_stream_startup_status_step "10"') == 1
-    assert launcher_text.index('beagle_stream_startup_status_step "10"') < launcher_text.index('beagle_stream_startup_status_stop\n\n  # GTK hint')
+    startup, session = launcher_text.split('beagle_stream_startup_status_stop\n\n  # GTK hint')
+    assert startup.count('beagle_stream_startup_status_step "10"') == 1
+    assert 'beagle_stream_startup_status_step "10" "Verbindung unterbrochen"' in session
     assert "initial_state = json.dumps(state, ensure_ascii=True)" in launcher_text
     assert "initial_state = html.escape(json.dumps(state, ensure_ascii=True))" not in launcher_text
     assert 'if [[ "$method" == "broker" && -r /etc/beagle/enrollment.conf ]]; then' in launch_session_text

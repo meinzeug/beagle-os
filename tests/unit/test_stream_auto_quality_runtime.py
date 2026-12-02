@@ -233,3 +233,30 @@ PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE=16000
     env = dict(os.environ, RUNTIME_SCRIPT_DIR=str(PROFILE_SCRIPT.parent), TEST_DIR=str(tmp_path),
                BEAGLE_STREAM_PROFILE_OVERRIDE_ENV="/dev/null")
     subprocess.run(["bash", "-ec", script], env=env, check=True)
+
+
+def test_stream_readiness_deadline_includes_connection_attempts() -> None:
+    script = r"""
+source "$RUNTIME_SCRIPT_DIR/beagle_stream_client_runtime_exec.sh"
+SECONDS=0
+attempts=0
+curl() {
+  ((attempts+=1))
+  if (( attempts == success_at )); then return 0; fi
+  # curl spends up to --max-time seconds in the connection attempt.
+  while [[ $1 != --max-time ]]; do shift; done
+  SECONDS=$((SECONDS + $2))
+  return 1
+}
+sleep() { SECONDS=$((SECONDS + $1)); }
+beagle_log_event() { echo "$*"; }
+success_at=0
+! wait_for_stream_server_ready 192.0.2.1 50000 7
+[[ $SECONDS == 7 && $attempts == 2 ]]
+success_at=4
+wait_for_stream_server_ready 192.0.2.1 50000 90
+[[ $SECONDS == 12 && $attempts == 4 ]]
+"""
+    env = dict(os.environ, RUNTIME_SCRIPT_DIR=str(PROFILE_SCRIPT.parent),
+               BEAGLE_STREAM_PROFILE_OVERRIDE_ENV="/dev/null")
+    subprocess.run(["bash", "-ec", script], env=env, check=True)

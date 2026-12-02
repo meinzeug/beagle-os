@@ -87,6 +87,37 @@ beagle_stream_read_status() {
   return 0
 }
 
+# After a forced restart (ENet/control-channel disconnect), poll the Sunshine HTTP
+# endpoint until it accepts connections or the timeout expires. This prevents
+# "Connection refused (Error 1)" on restart attempt 2 caused by Sunshine briefly
+# being unavailable while cleaning up the previous session or restarting.
+wait_for_stream_server_ready() {
+  local host port target max_wait started remaining timeout
+  host="${1:-}"
+  port="${2:-}"
+  max_wait="${3:-15}"
+  if [[ -z "$host" ]]; then
+    host="$(beagle_stream_client_connect_host 2>/dev/null || true)"
+  fi
+  if [[ -z "$port" ]]; then
+    port="$(beagle_stream_client_port 2>/dev/null || true)"
+  fi
+  [[ -n "$host" && -n "$port" ]] || return 0
+  target="http://${host}:${port}/serverinfo"
+  started=$SECONDS
+  while (( (remaining = max_wait - (SECONDS - started)) > 0 )); do
+    timeout=$((remaining < 3 ? remaining : 3))
+    if curl -fsS --connect-timeout 2 --max-time "$timeout" "$target" >/dev/null 2>&1; then
+      beagle_log_event "beagle-stream-client.server-ready" "host=${host} port=${port} wait=$((SECONDS - started))s"
+      return 0
+    fi
+    remaining=$((max_wait - (SECONDS - started)))
+    (( remaining > 0 )) && sleep "$((remaining < 2 ? remaining : 2))"
+  done
+  beagle_log_event "beagle-stream-client.server-ready-timeout" "host=${host} port=${port} wait=$((SECONDS - started))s"
+  return 1
+}
+
 beagle_stream_congestion_bitrate() {
   local current="$1" reduced
   [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY:-1}" == 1 ]] || return 1

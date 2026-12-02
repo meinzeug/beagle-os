@@ -474,36 +474,6 @@ wireguard_conf_value() {
   ' "$conf_file"
 }
 
-# After a forced restart (ENet/control-channel disconnect), poll the Sunshine HTTP
-# endpoint until it accepts connections or the timeout expires. This prevents
-# "Connection refused (Error 1)" on restart attempt 2 caused by Sunshine briefly
-# being unavailable while cleaning up the previous session or restarting.
-wait_for_stream_server_ready() {
-  local host port target max_wait elapsed
-  host="${1:-}"
-  port="${2:-}"
-  max_wait="${3:-15}"
-  if [[ -z "$host" ]]; then
-    host="$(beagle_stream_client_connect_host 2>/dev/null || true)"
-  fi
-  if [[ -z "$port" ]]; then
-    port="$(beagle_stream_client_port 2>/dev/null || true)"
-  fi
-  [[ -n "$host" && -n "$port" ]] || return 0
-  target="http://${host}:${port}/serverinfo"
-  elapsed=0
-  while [[ "$elapsed" -lt "$max_wait" ]]; do
-    if curl -fsS --connect-timeout 2 --max-time 3 "$target" >/dev/null 2>&1; then
-      beagle_log_event "beagle-stream-client.server-ready" "host=${host} port=${port} wait=${elapsed}s"
-      return 0
-    fi
-    sleep 2
-    elapsed=$((elapsed + 2))
-  done
-  beagle_log_event "beagle-stream-client.server-ready-timeout" "host=${host} port=${port} wait=${elapsed}s"
-  return 1
-}
-
 # Workaround: beagle-stream skips activatePeer() when wg-beagle interface exists,
 # even if the peer was removed by a previous deactivatePeer() call.
 # Ensure the peer is always configured before launching beagle-stream.
@@ -1322,7 +1292,17 @@ main() {
     # cleanup before retrying — avoids "Connection refused (Error 1)" on attempt 2+.
     if [[ "$stream_forced_restart" -eq 1 ]]; then
       ensure_wg_peer
-      wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15 || true
+      case "$restart_reason" in
+        connection-terminated|stream-host-unreachable)
+          if ! wait_for_stream_server_ready "${connect_host:-$host}" "$port" 4; then
+            beagle_stream_startup_status_start
+            beagle_stream_startup_status_step "10" "Verbindung unterbrochen" "Ihr Desktop wird automatisch wieder verbunden, sobald er erreichbar ist."
+            wait_for_stream_server_ready "${connect_host:-$host}" "$port" 90 || true
+            beagle_stream_startup_status_stop
+          fi
+          ;;
+        *) wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15 || true ;;
+      esac
     fi
     sleep "$retry_delay"
     stream_attempt=$((stream_attempt + 1))
