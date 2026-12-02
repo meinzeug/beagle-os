@@ -811,6 +811,17 @@ ensure_current_packaged_artifacts() {
 ensure_bootstrap_from_deployed_iso
 ensure_current_packaged_artifacts
 
+# Publish the installer from the same verified live assets as this host's OTA.
+# A mirror-only deployment without a local build still uses its public release.
+host_live_dir="$DIST_DIR/pve-thin-client-installer/live"
+host_installer="$DIST_DIR/beagle-os-installer-amd64.iso"
+if [[ -s "$host_live_dir/SHA256SUMS" ]]; then
+  if [[ ! -s "$host_installer" ]] || ! cmp -s "$host_live_dir/SHA256SUMS" "$host_installer.live.sha256"; then
+    "$ROOT_DIR/scripts/build-thin-client-installer.sh" --iso-from-live "$host_live_dir" "$host_installer"
+  fi
+  INSTALLER_ISO_URL="$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "beagle-os-installer-amd64.iso")"
+fi
+
 cleanup_stale_versioned_thin_client_artifacts() {
   local path name
   while IFS= read -r path; do
@@ -928,6 +939,10 @@ checksum_entries=(
   "pve-thin-client-live-usb-host-v${VERSION}.ps1"
   "pve-thin-client-live-usb-host-latest.ps1"
 )
+
+if [[ -s "$host_installer.live.sha256" && -s "$host_installer" ]]; then
+  checksum_entries+=("beagle-os-installer-amd64.iso")
+fi
 
 while IFS= read -r installer_name; do
   checksum_entries+=("$installer_name")

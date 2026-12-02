@@ -24,6 +24,95 @@ ROOTFS_STAGE_DIR="$BUILD_DIR/rootfs-stage"
 THINCLIENT_USER="thinclient"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
+build_manual_iso() (
+  set -e
+  local live_dir="${1:-$DIST_DIR/live}" iso_output="${2:-$DIST_DIR/beagle-os-installer-${THINCLIENT_ARCH}.iso}"
+  local staging iso_root grub_cfg name
+  staging="$(mktemp -d "$(dirname "$iso_output")/.beagle-iso.XXXXXXXX")"
+  trap 'rm -rf "$staging"' EXIT
+  iso_root="$staging/root"
+  grub_cfg="$iso_root/boot/grub/grub.cfg"
+  mkdir -p "$iso_root/boot/grub" "$iso_root/live"
+  for name in vmlinuz initrd.img filesystem.squashfs SHA256SUMS; do
+    cp --reflink=auto "$live_dir/$name" "$iso_root/live/$name"
+  done
+  (
+    cd "$iso_root/live"
+    for name in vmlinuz initrd.img filesystem.squashfs; do
+      grep -Eq "^[0-9a-f]{64}  ${name//./\.}$" SHA256SUMS
+    done
+    [[ "$(wc -l < SHA256SUMS)" -eq 3 ]]
+    sha256sum --strict -c SHA256SUMS
+  )
+  if [[ -f "$GRUB_BACKGROUND_SRC" ]]; then
+    install -m 0644 "$GRUB_BACKGROUND_SRC" "$iso_root/boot/grub/background.jpg"
+  fi
+
+cat > "$grub_cfg" <<'EOF'
+if [ "$grub_platform" = "pc" ]; then
+  insmod biosdisk
+fi
+insmod part_msdos
+insmod part_gpt
+insmod iso9660
+insmod fat
+insmod jpeg
+insmod gfxterm
+terminal_output gfxterm
+if [ -f /boot/grub/background.jpg ]; then
+  background_image /boot/grub/background.jpg
+fi
+set color_normal=white/black
+set color_highlight=cyan/black
+set default=0
+set timeout_style=menu
+set timeout=5
+set gfxpayload=text
+set beagle_usb_args='live-media=removable live-media-timeout=10 ignore_uuid ip=dhcp usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1'
+set beagle_visible_args='console=tty0 console=ttyS0,115200n8 loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=1 consoleblank=0 plymouth.enable=0'
+set beagle_safe_args='console=tty0 console=ttyS0,115200n8 loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 plymouth.enable=0 nomodeset irqpoll pci=nomsi noapic amd_iommu=off module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi'
+set beagle_legacy_args='console=tty0 console=ttyS0,115200n8 loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 plymouth.enable=0 nomodeset irqpoll noapic nolapic amd_iommu=off idle=poll module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi'
+
+menuentry 'Beagle OS Installer' {
+  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_visible_args systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
+  initrd /live/initrd.img
+}
+
+menuentry 'Beagle OS Installer (compatibility mode)' {
+  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_safe_args systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
+  initrd /live/initrd.img
+}
+
+menuentry 'Beagle OS Installer (legacy IRQ mode)' {
+  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_legacy_args systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
+  initrd /live/initrd.img
+}
+
+menuentry 'Beagle OS Installer (copy to RAM compatibility mode)' {
+  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_safe_args toram systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
+  initrd /live/initrd.img
+}
+EOF
+
+  grub-mkrescue -o "$staging/image.iso" "$iso_root" -- -volid "BEAGLE_OS" >/dev/null
+  chmod 0644 "$staging/image.iso" "$iso_root/live/SHA256SUMS"
+  sync -f "$staging/image.iso"
+  mv -fT "$staging/image.iso" "$iso_output"
+  mv -fT "$iso_root/live/SHA256SUMS" "$iso_output.live.sha256"
+  if [[ "$#" -eq 0 ]]; then
+    for name in "beagle-os-installer.iso" "pve-thin-client-installer-$THINCLIENT_ARCH.iso" "pve-thin-client-installer.iso"; do
+      ln "$iso_output" "$staging/alias"
+      mv -fT "$staging/alias" "$DIST_DIR/$name"
+    done
+  fi
+)
+
+if [[ "${1:-}" == "--iso-from-live" ]]; then
+  [[ "$#" -eq 3 ]] || { echo "usage: $0 --iso-from-live LIVE_DIR DESTINATION.iso" >&2; exit 2; }
+  build_manual_iso "$2" "$3"
+  exit 0
+fi
+
 lock_rc=0
 beagle_artifact_lock_acquire "build-thin-client-installer" || lock_rc=$?
 if [[ "$lock_rc" -ne 0 ]]; then
@@ -194,82 +283,6 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   libegl1 \
   libopengl0 \
   patchelf
-
-build_manual_iso() {
-  local iso_root grub_cfg iso_output iso_output_short legacy_output legacy_output_short
-
-  iso_root="$(mktemp -d)"
-  iso_output="$DIST_DIR/beagle-os-installer-${THINCLIENT_ARCH}.iso"
-  iso_output_short="$DIST_DIR/beagle-os-installer.iso"
-  legacy_output="$DIST_DIR/pve-thin-client-installer-${THINCLIENT_ARCH}.iso"
-  legacy_output_short="$DIST_DIR/pve-thin-client-installer.iso"
-  grub_cfg="$iso_root/boot/grub/grub.cfg"
-
-  cleanup_iso_root() {
-    rm -rf "$iso_root"
-  }
-  trap cleanup_iso_root RETURN
-
-  install -d -m 0755 "$iso_root/boot/grub" "$iso_root/live"
-  install -m 0644 "$DIST_DIR/live/vmlinuz" "$iso_root/live/vmlinuz"
-  install -m 0644 "$DIST_DIR/live/initrd.img" "$iso_root/live/initrd.img"
-  install -m 0644 "$DIST_DIR/live/filesystem.squashfs" "$iso_root/live/filesystem.squashfs"
-  install -m 0644 "$DIST_DIR/live/SHA256SUMS" "$iso_root/live/SHA256SUMS"
-  if [[ -f "$GRUB_BACKGROUND_SRC" ]]; then
-    install -m 0644 "$GRUB_BACKGROUND_SRC" "$iso_root/boot/grub/background.jpg"
-  fi
-
-cat > "$grub_cfg" <<'EOF'
-if [ "$grub_platform" = "pc" ]; then
-  insmod biosdisk
-fi
-insmod part_msdos
-insmod part_gpt
-insmod iso9660
-insmod fat
-insmod jpeg
-insmod gfxterm
-terminal_output gfxterm
-if [ -f /boot/grub/background.jpg ]; then
-  background_image /boot/grub/background.jpg
-fi
-set color_normal=white/black
-set color_highlight=cyan/black
-set default=0
-set timeout_style=menu
-set timeout=5
-set gfxpayload=text
-set beagle_usb_args='live-media=removable live-media-timeout=10 ignore_uuid ip=dhcp usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1'
-set beagle_visible_args='console=tty0 console=ttyS0,115200n8 loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=1 consoleblank=0 plymouth.enable=0'
-set beagle_safe_args='console=tty0 console=ttyS0,115200n8 loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 plymouth.enable=0 nomodeset irqpoll pci=nomsi noapic amd_iommu=off module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi'
-set beagle_legacy_args='console=tty0 console=ttyS0,115200n8 loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 plymouth.enable=0 nomodeset irqpoll noapic nolapic amd_iommu=off idle=poll module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi'
-
-menuentry 'Beagle OS Installer' {
-  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_visible_args systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
-  initrd /live/initrd.img
-}
-
-menuentry 'Beagle OS Installer (compatibility mode)' {
-  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_safe_args systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
-  initrd /live/initrd.img
-}
-
-menuentry 'Beagle OS Installer (legacy IRQ mode)' {
-  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_legacy_args systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
-  initrd /live/initrd.img
-}
-
-menuentry 'Beagle OS Installer (copy to RAM compatibility mode)' {
-  linux /live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $beagle_usb_args $beagle_safe_args toram systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
-  initrd /live/initrd.img
-}
-EOF
-
-  grub-mkrescue -o "$iso_output" "$iso_root" -- -volid "BEAGLE_OS" >/dev/null
-  install -m 0644 "$iso_output" "$iso_output_short"
-  install -m 0644 "$iso_output" "$legacy_output"
-  install -m 0644 "$iso_output" "$legacy_output_short"
-}
 
 prepare_rootfs_stage() {
   local script_path unit_path

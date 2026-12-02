@@ -15,11 +15,11 @@ if str(SERVICES_DIR) not in sys.path:
 from download_metadata import DownloadMetadataService
 
 
-def make_service(*, port: int) -> DownloadMetadataService:
+def make_service(*, port: int, dist: Path = ROOT_DIR / "dist") -> DownloadMetadataService:
     return DownloadMetadataService(
         cache_get=None,
         cache_put=None,
-        dist_sha256sums_file=ROOT_DIR / "dist" / "SHA256SUMS",
+        dist_sha256sums_file=dist / "SHA256SUMS",
         downloads_status_file=ROOT_DIR / "dist" / "beagle-downloads-status.json",
         load_json_file=lambda _path, default: default,
         manager_pinned_pubkey="",
@@ -96,3 +96,15 @@ def test_update_payload_metadata_ignores_external_url_and_serves_connected_host(
     assert payload['payload_sha256'] == 'a' * 64
     assert payload['payload_size'] == 1432246878
     assert not service.update_payload_metadata('../untrusted')['payload_url']
+
+def test_installer_follows_current_verified_local_live_assets(tmp_path: Path) -> None:
+    service = make_service(port=443, dist=tmp_path)
+    live = tmp_path / "pve-thin-client-installer/live"
+    live.mkdir(parents=True)
+    (live / "SHA256SUMS").write_bytes(b"first manifest")
+    iso = tmp_path / "beagle-os-installer-amd64.iso"
+    iso.write_bytes(b"published image")
+    (tmp_path / (iso.name + ".live.sha256")).write_bytes(b"first manifest")
+    assert "/beagle-downloads/" in service.public_installer_iso_url()
+    (live / "SHA256SUMS").write_bytes(b"new manifest")
+    assert "/beagle-updates/" in service.public_installer_iso_url()

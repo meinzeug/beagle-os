@@ -54,7 +54,15 @@ class DownloadMetadataService:
         return self._cache_put(key, value)
 
     def public_installer_iso_url(self) -> str:
-        return f"{self._public_update_base_url}/beagle-os-installer-amd64.iso"
+        filename = "beagle-os-installer-amd64.iso"
+        dist = self._dist_sha256sums_file.parent
+        try:
+            manifest = (dist / f"{filename}.live.sha256").read_bytes()
+            if manifest and manifest == (dist / "pve-thin-client-installer/live/SHA256SUMS").read_bytes() and (dist / filename).stat().st_size:
+                return self._hosted_download_url(filename)
+        except OSError:
+            pass
+        return f"{self._public_update_base_url}/{filename}"
 
     def public_windows_installer_url(self) -> str:
         return self._hosted_download_url("pve-thin-client-usb-installer-host-latest.ps1")
