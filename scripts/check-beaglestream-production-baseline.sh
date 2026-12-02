@@ -179,7 +179,7 @@ done
 
 if [[ "$SKIP_GUEST_CONFIG_CHECK" != "1" ]]; then
   grep -q '^encoder = software$' <<<"$host_output" || record_fail "guest stream encoder is not software"
-  grep -q '^sw_preset = ultrafast$' <<<"$host_output" || record_fail "guest stream sw_preset is not ultrafast"
+  grep -Eq '^sw_preset = (ultrafast|veryfast)$' <<<"$host_output" || record_fail "guest stream unsupported sw_preset"
   grep -q '^sw_tune = zerolatency$' <<<"$host_output" || record_fail "guest stream sw_tune is not zerolatency"
   grep -q '^capture = x11$' <<<"$host_output" || record_fail "guest stream capture is not x11"
   grep -q '^hevc_mode = 0$' <<<"$host_output" || record_fail "guest stream hevc_mode is not disabled"

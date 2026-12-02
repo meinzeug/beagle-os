@@ -170,7 +170,8 @@ def test_configure_beagle_stream_server_guest_freezes_stable_stream_server_basel
     content = SCRIPT.read_text(encoding="utf-8")
 
     assert "encoder = software" in content
-    assert "sw_preset = ultrafast" in content
+    assert "beagle_sw_preset=ultrafast" in content
+    assert "beagle_sw_preset=veryfast" in content
     assert "sw_tune = zerolatency" in content
     assert "capture = x11" in content
     assert "hevc_mode = 0" in content

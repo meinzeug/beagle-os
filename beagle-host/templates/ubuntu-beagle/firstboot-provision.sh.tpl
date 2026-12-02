@@ -2090,13 +2090,17 @@ Enabled=false
 First Use=false
 EOF
 
+  beagle_sw_preset=ultrafast
+  if [[ "$(nproc)" -ge 8 ]]; then
+    beagle_sw_preset=veryfast
+  fi
   cat > "/home/$GUEST_USER/.config/beagle-stream-server/beagle-stream-server.conf" <<EOF
 sunshine_name = ${GUEST_USER}-beagle-stream-server
 min_log_level = info
 origin_web_ui_allowed = ${BEAGLE_STREAM_SERVER_ORIGIN_WEB_UI_ALLOWED}
 origin_pin_allowed = ${BEAGLE_STREAM_SERVER_ORIGIN_WEB_UI_ALLOWED}
 encoder = software
-sw_preset = ultrafast
+sw_preset = $beagle_sw_preset
 sw_tune = zerolatency
 capture = x11
 hevc_mode = 0

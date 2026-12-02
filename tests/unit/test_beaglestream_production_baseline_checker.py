@@ -13,7 +13,7 @@ def test_baseline_checker_verifies_guest_stream_config_and_scheduler() -> None:
     assert "---guest-stream-config---" in content
     assert "guest_exec_text(vmid, script)" in content
     assert "^encoder = software$" in content
-    assert "^sw_preset = ultrafast$" in content
+    assert "^sw_preset = (ultrafast|veryfast)$" in content
     assert "^sw_tune = zerolatency$" in content
     assert "^capture = x11$" in content
     assert "^minimum_fps_target = 30$" in content
