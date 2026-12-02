@@ -337,3 +337,38 @@ def test_runtime_device_sync_payload_includes_log_bundle(tmp_path: Path) -> None
     assert any(entry["source"] == "runtime-heartbeat.status" for entry in logs["entries"])
     assert any(entry["source"] == "runtime-trace.log" for entry in logs["entries"])
     assert any(entry["source"] == "journal:beagle-runtime" for entry in logs["entries"])
+
+
+def test_pending_setup_retries_after_first_preparation_with_backoff(tmp_path: Path) -> None:
+    script = r'''
+set -euo pipefail
+source "$1"
+marker="$TEST_STATE/retry"
+runtime_boot_id() { printf '%s\n' test-boot; }
+systemctl() { printf '%s\n' "$*" >> "$TEST_STATE/jobs"; }
+pgrep() { return "${RECEIVING:-1}"; }
+beagle_state_dir() { printf '%s\n' "$TEST_STATE"; }
+PVE_THIN_CLIENT_BEAGLE_ENROLLMENT_TOKEN=one-time
+retry_pending_device_setup "$marker"
+[[ ! -e "$marker" ]]
+printf 'boot_id=test-boot\nstate=ready\n' > "$TEST_STATE/prepare-runtime-state.env"
+RECEIVING=0 retry_pending_device_setup "$marker"
+[[ ! -e "$marker" ]]
+retry_pending_device_setup "$marker"
+retry_pending_device_setup "$marker"
+[[ "$(wc -l < "$TEST_STATE/jobs")" -eq 1 ]]
+grep -Fxq 'start --no-block beagle-thin-client-prepare.service' "$TEST_STATE/jobs"
+printf '0\n' > "$marker"
+unset PVE_THIN_CLIENT_BEAGLE_ENROLLMENT_TOKEN
+PVE_THIN_CLIENT_BEAGLE_EGRESS_MODE=direct
+retry_pending_device_setup "$marker"
+[[ "$(wc -l < "$TEST_STATE/jobs")" -eq 1 ]]
+PVE_THIN_CLIENT_BEAGLE_EGRESS_MODE=full
+PVE_THIN_CLIENT_BEAGLE_EGRESS_TYPE=wireguard
+PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN=bound
+PVE_THIN_CLIENT_BEAGLE_EGRESS_INTERFACE=wg-acceptance
+retry_pending_device_setup "$marker"
+[[ "$(wc -l < "$TEST_STATE/jobs")" -eq 2 ]]
+'''
+    subprocess.run(["bash", "-c", script, "--", str(SCRIPT)], check=True,
+                   env={**os.environ, "TEST_STATE": str(tmp_path)})

@@ -718,9 +718,40 @@ PY
   fi
 }
 
+# The first preparation can finish before DHCP, DNS or the clock is ready.
+# Ask systemd for the same privileged setup once connectivity returns. The root
+# heartbeat can repair both an unexchanged preset and a missing tunnel config.
+retry_pending_device_setup() {
+  local retry_file="${1:-/run/beagle-os/enrollment-retry}" previous=0 now uptime_seconds state_dir boot_id
+  local wg_iface="${PVE_THIN_CLIENT_BEAGLE_EGRESS_INTERFACE:-wg-beagle}"
+  if [[ -z "${PVE_THIN_CLIENT_BEAGLE_ENROLLMENT_TOKEN:-}" ]]; then
+    [[ -n "${PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN:-}" &&
+        "${PVE_THIN_CLIENT_BEAGLE_EGRESS_TYPE:-}" == wireguard &&
+        "${PVE_THIN_CLIENT_BEAGLE_EGRESS_MODE:-full}" != direct &&
+        "$wg_iface" =~ ^[a-zA-Z0-9._-]{1,15}$ && ! -s "/etc/wireguard/${wg_iface}.conf" ]] || return 0
+  fi
+  state_dir="$(beagle_state_dir)"
+  boot_id="$(runtime_boot_id)"
+  [[ -n "$boot_id" ]] || return 0
+  grep -Fqx "boot_id=$boot_id" "$state_dir/prepare-runtime-state.env" 2>/dev/null || return 0
+  grep -Fqx 'state=ready' "$state_dir/prepare-runtime-state.env" || return 0
+  read -r uptime_seconds _ < /proc/uptime
+  now="${uptime_seconds%%.*}"
+  if [[ -r "$retry_file" ]]; then IFS= read -r previous < "$retry_file" || true; fi
+  if [[ "$previous" =~ ^[0-9]+$ ]] && (( previous > 0 && now >= previous && now - previous < 90 )); then
+    return 0
+  fi
+  pgrep -x beagle-stream >/dev/null 2>&1 && return 0
+  install -d -m 0755 "$(dirname "$retry_file")" || return 0
+  printf '%s\n' "$now" > "$retry_file" || return 0
+  systemctl start --no-block beagle-thin-client-prepare.service || true
+}
+
 sync_device_runtime_state() {
   local sync_url manager_token manager_pin manager_ca_cert device_id hostname_value wg_iface wg_active=0 wg_ip="" response_file payload_file http_status curl_bin
   local -a curl_args tls_args
+
+  if (( EUID == 0 )); then retry_pending_device_setup; fi
 
   sync_url="$(runtime_manager_sync_url)" || return 0
   manager_token="${PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN:-}"
