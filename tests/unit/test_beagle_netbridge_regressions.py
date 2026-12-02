@@ -446,3 +446,25 @@ def test_firstboot_embedded_tray_is_non_blocking() -> None:
     assert "TRAY_WAIT_TIMEOUT_SECONDS" in script
     assert "def wait_for_system_tray(app, tray_class)" in script
     assert "no system tray available after wait" in script
+
+
+def test_vm_restores_printer_only_on_its_configured_agent(tmp_path, monkeypatch) -> None:
+    client = _load(CLIENT, "netbridge_pinned_printer_client")
+    config = tmp_path / "printers.json"
+    device = {"address": "192.168.1.5", "name": "Office"}
+    config.write_text(json.dumps({"10.88.1.1:47100": [device]}))
+    monkeypatch.setattr(client, "PINNED_PRINTERS_FILE", str(config))
+    calls = []
+    restored = {"ok": True, "devices": [{**device, "manual": True,
+                                         "services": {"ipp": {"rp": "ipp/print"}}}]}
+
+    def send(host, port, request):
+        calls.append((host, port, request))
+        return restored
+
+    monkeypatch.setattr(client, "fetch_catalog", send)
+    empty = {"devices": []}
+    assert client.restore_pinned_printers("10.88.1.2", 47100, empty) == empty
+    assert client.restore_pinned_printers("10.88.1.1", 47100, empty) == restored
+    assert client.restore_pinned_printers("10.88.1.1", 47100, restored) == restored
+    assert calls == [("10.88.1.1", 47100, {**device, "op": "add_static", "port": 631, "rp": "ipp/print"})]

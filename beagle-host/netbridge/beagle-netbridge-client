@@ -22,6 +22,7 @@ import time
 
 DEFAULT_AGENTS = "10.88.1.1:47100"
 ENV_FILE = "/etc/beagle/netbridge.env"
+PINNED_PRINTERS_FILE = "/etc/beagle/netbridge-printers.json"
 STATE_DIR = "/var/lib/beagle/netbridge"
 MANAGED_PREFIX = "beagle-net-"
 
@@ -55,11 +56,11 @@ def agent_endpoints(env: dict[str, str]) -> list[tuple[str, int]]:
     return endpoints
 
 
-def fetch_catalog(host: str, port: int) -> dict | None:
+def fetch_catalog(host: str, port: int, request: dict | None = None) -> dict | None:
     try:
         with socket.create_connection((host, port), timeout=6) as sock:
-            sock.sendall(b'{"op":"catalog"}\n')
-            sock.settimeout(6)
+            sock.sendall((json.dumps(request or {"op": "catalog"}) + "\n").encode())
+            sock.settimeout(15 if request else 6)
             buffer = bytearray()
             while b"\n" not in buffer:
                 chunk = sock.recv(4096)
@@ -78,6 +79,32 @@ def fetch_catalog(host: str, port: int) -> dict | None:
         return None
     payload.setdefault("agent_host", host)
     return payload
+
+
+def restore_pinned_printers(host: str, port: int, catalog: dict) -> dict:
+    """Restore explicitly configured IPP printers after a live TC loses its state."""
+    try:
+        with open(PINNED_PRINTERS_FILE, encoding="utf-8") as handle:
+            printers = json.load(handle).get(f"{host}:{port}", [])
+    except FileNotFoundError:
+        return catalog
+    for printer in printers:
+        address, name = printer["address"], printer["name"]
+        rp = printer.get("rp", "ipp/print").lstrip("/")
+        if any(
+            device.get("manual") and device.get("address") == address
+            and device.get("name") == name
+            and device.get("services", {}).get("ipp", {}).get("rp") == rp
+            for device in catalog.get("devices", [])
+        ):
+            continue
+        result = fetch_catalog(host, port, {
+            "op": "add_static", "address": address, "name": name, "port": 631, "rp": rp,
+        })
+        if not result or not result.get("ok"):
+            raise RuntimeError(f"could not register pinned printer {name} with {host}:{port}")
+        catalog = result
+    return catalog
 
 
 # --------------------------------------------------------------------------- #
@@ -139,8 +166,9 @@ def _device_uri(agent_host: str, device: dict) -> tuple[str, str] | None:
 def reconcile_printers(agent_host: str, devices: list[dict]) -> set[str]:
     desired: set[str] = set()
     first_queue = ""
-    for device in devices:
-        if device.get("kind") != "printer":
+    # Prefer the manually configured proxy when mDNS also reports the same queue.
+    for device in sorted(devices, key=lambda d: not d.get("manual", False)):
+        if device.get("kind") != "printer" or _queue_name(device) in desired:
             continue
         target = _device_uri(agent_host, device)
         if not target:
@@ -199,6 +227,7 @@ def sync_once() -> bool:
     for host, port in agent_endpoints(env):
         catalog = fetch_catalog(host, port)
         if catalog is not None:
+            catalog = restore_pinned_printers(host, port, catalog)
             break
     if catalog is None:
         log("no NetBridge agent reachable; leaving existing queues untouched")

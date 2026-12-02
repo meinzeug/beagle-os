@@ -53,6 +53,15 @@ Useful environment variables:
 BEAGLE_NETBRIDGE_AGENTS=10.88.1.1:47100
 ```
 
+If a printer sleeps through discovery, the VM can keep its IPP proxy configured.
+List it in `/etc/beagle/netbridge-printers.json` under the paired agent address.
+Use a stable LAN address and the same printer name shown in the catalog.
+The next sync also restores this entry after a live thin client reboots.
+
+```json
+{"10.88.1.1:47100": [{"name": "Office printer", "address": "192.168.1.5", "rp": "ipp/print"}]}
+```
+
 ## Installation
 
 * **VM**: installed automatically by the Ubuntu Beagle first-boot provisioning

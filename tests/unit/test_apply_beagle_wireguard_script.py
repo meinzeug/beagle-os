@@ -21,7 +21,7 @@ def test_wireguard_script_renders_registered_mesh_peers_into_server_config() -> 
     assert "beagle-wireguard-forward-to-vm-bridges" in script
     assert (
         'nft insert rule ip filter FORWARD iifname "$WG_IFACE" oifname '
-        '"$bridge" accept comment "$marker:in:$bridge"'
+        r'"$bridge" accept comment "\"$marker:in:$bridge\""'
     ) in script
     assert "  ensure_libvirt_wireguard_forward_rules\n}" in script
     assert "append_mesh_peers()" in script

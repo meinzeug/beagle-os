@@ -225,7 +225,7 @@ ensure_libvirt_wireguard_no_snat_rules() {
   while read -r cidr; do
     [[ -n "$cidr" ]] || continue
     if ! nft list chain ip nat LIBVIRT_PRT 2>/dev/null | grep -Fq "$marker:$cidr"; then
-      nft insert rule ip nat LIBVIRT_PRT ip saddr "$cidr" ip daddr "$WG_SUBNET" return comment "$marker:$cidr" >/dev/null 2>&1 || true
+      nft insert rule ip nat LIBVIRT_PRT ip saddr "$cidr" ip daddr "$WG_SUBNET" return comment "\"$marker:$cidr\""
     fi
   done < <(detect_vm_bridge_cidrs)
 }
@@ -245,10 +245,10 @@ ensure_libvirt_wireguard_forward_rules() {
   while read -r bridge; do
     [[ -n "$bridge" ]] || continue
     if ! nft list chain ip filter FORWARD 2>/dev/null | grep -Fq "$marker:in:$bridge"; then
-      nft insert rule ip filter FORWARD iifname "$WG_IFACE" oifname "$bridge" accept comment "$marker:in:$bridge" >/dev/null 2>&1 || true
+      nft insert rule ip filter FORWARD iifname "$WG_IFACE" oifname "$bridge" accept comment "\"$marker:in:$bridge\""
     fi
     if ! nft list chain ip filter FORWARD 2>/dev/null | grep -Fq "$marker:out:$bridge"; then
-      nft insert rule ip filter FORWARD iifname "$bridge" oifname "$WG_IFACE" accept comment "$marker:out:$bridge" >/dev/null 2>&1 || true
+      nft insert rule ip filter FORWARD iifname "$bridge" oifname "$WG_IFACE" accept comment "\"$marker:out:$bridge\""
     fi
   done < <(detect_vm_bridges | sed '/^$/d' | sort -u)
 }
