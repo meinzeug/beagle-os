@@ -56,7 +56,39 @@ class UbuntuBeagleStaleRuntimeTests(unittest.TestCase):
         self.assertEqual(saved_payload["status"], "installing")
         self.assertIn("laeuft weiterhin im Gast", saved_payload["message"])
 
-    def test_stale_firstboot_completes_when_guest_service_is_no_longer_active(self) -> None:
+    def test_unconfirmed_firstboot_keeps_installing(self) -> None:
+        for vm_status, guest_runtime in (("running", "inactive"), ("running", "unknown"), ("stopped", "unknown")):
+            with self.subTest(vm_status=vm_status, guest_runtime=guest_runtime):
+                latest = _stale_state()
+                with mock.patch.object(MODULE, "ubuntu_beagle_state_service") as state, \
+                     mock.patch.object(MODULE, "find_vm", return_value=SimpleNamespace(status=vm_status)), \
+                     mock.patch.object(MODULE, "load_ubuntu_beagle_state", return_value=dict(latest)), \
+                     mock.patch.object(MODULE, "_ubuntu_beagle_guest_firstboot_runtime", return_value=guest_runtime), \
+                     mock.patch.object(MODULE, "save_ubuntu_beagle_state") as save, \
+                     mock.patch.object(MODULE, "ubuntu_beagle_provisioning_service") as provisioner:
+                    state.return_value.latest_for_vmid.return_value = latest
+                    MODULE.latest_ubuntu_beagle_state_for_vmid(100)
+                    self.assertEqual(save.call_args.args[1]["status"], "installing")
+                    provisioner.assert_not_called()
+
+    def test_long_running_autoinstall_only_hands_off_after_poweroff(self) -> None:
+        for vm_status in ("running", "paused", "unknown", "stopped"):
+            with self.subTest(vm_status=vm_status):
+                latest = dict(_stale_state(), phase="autoinstall", updated_at="2020-01-01T00:00:00+00:00")
+                with mock.patch.object(MODULE, "ubuntu_beagle_state_service") as state, \
+                     mock.patch.object(MODULE, "find_vm", return_value=SimpleNamespace(status=vm_status)), \
+                     mock.patch.object(MODULE, "load_ubuntu_beagle_state", return_value=latest), \
+                     mock.patch.object(MODULE, "save_ubuntu_beagle_state"), \
+                     mock.patch.object(MODULE, "ubuntu_beagle_provisioning_service") as provisioner:
+                    state.return_value.latest_for_vmid.return_value = latest
+                    MODULE.latest_ubuntu_beagle_state_for_vmid(100)
+                    handoff = provisioner.return_value.prepare_ubuntu_beagle_firstboot
+                    if vm_status == "stopped":
+                        handoff.assert_called_once_with(latest)
+                    else:
+                        handoff.assert_not_called()
+
+    def test_stale_firstboot_completes_when_guest_has_written_its_marker(self) -> None:
         latest = _stale_state()
         raw_state = dict(latest)
         fake_state_service = mock.Mock()
@@ -71,7 +103,7 @@ class UbuntuBeagleStaleRuntimeTests(unittest.TestCase):
         with mock.patch.object(MODULE, "ubuntu_beagle_state_service", return_value=fake_state_service), \
              mock.patch.object(MODULE, "find_vm", return_value=SimpleNamespace(vmid=100, status="running")), \
              mock.patch.object(MODULE, "load_ubuntu_beagle_state", return_value=raw_state), \
-             mock.patch.object(MODULE, "_ubuntu_beagle_guest_firstboot_runtime", return_value="inactive"), \
+             mock.patch.object(MODULE, "_ubuntu_beagle_guest_firstboot_runtime", return_value="done"), \
              mock.patch.object(MODULE, "cancel_scheduled_ubuntu_beagle_vm_restart", return_value=None), \
              mock.patch.object(MODULE, "save_ubuntu_beagle_state") as save_state, \
              mock.patch.object(MODULE, "ubuntu_beagle_provisioning_service", return_value=provisioner):

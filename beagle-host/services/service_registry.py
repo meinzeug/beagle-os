@@ -509,7 +509,6 @@ UBUNTU_BEAGLE_LOCAL_ISO_DIR = Path(
     or _DEFAULT_UBUNTU_BEAGLE_LOCAL_ISO_DIR
 )
 UBUNTU_BEAGLE_AUTOINSTALL_URL_TTL_SECONDS = int(os.environ.get("BEAGLE_UBUNTU_AUTOINSTALL_URL_TTL_SECONDS", "21600"))
-UBUNTU_BEAGLE_AUTOINSTALL_STALE_SECONDS = int(os.environ.get("BEAGLE_UBUNTU_AUTOINSTALL_STALE_SECONDS", "1800"))
 UBUNTU_BEAGLE_FIRSTBOOT_POWERDOWN_WAIT_SECONDS = int(os.environ.get("BEAGLE_UBUNTU_FIRSTBOOT_POWERDOWN_WAIT_SECONDS", "600"))
 UBUNTU_BEAGLE_FIRSTBOOT_STALE_SECONDS = int(os.environ.get("BEAGLE_UBUNTU_FIRSTBOOT_STALE_SECONDS", "900"))
 UBUNTU_BEAGLE_DESKTOPS: dict[str, dict[str, Any]] = {
@@ -2020,10 +2019,10 @@ def list_ubuntu_beagle_states(*, include_credentials: bool = False) -> list[dict
 
 def _ubuntu_beagle_guest_firstboot_runtime(vmid: int) -> str:
     command = (
-        "if systemctl is-active --quiet beagle-ubuntu-firstboot.service; then exit 11; fi; "
         "if [ -f /var/lib/beagle/ubuntu-firstboot.done ] || "
         "[ -f /var/lib/beagle/ubuntu-firstboot-callback.done ]; then exit 12; fi; "
-        "exit 13"
+        "case $(systemctl show -p ActiveState --value beagle-ubuntu-firstboot.service) in "
+        "activating|active|reloading) exit 11;; *) exit 13;; esac"
     )
     try:
         payload = HOST_PROVIDER.guest_exec_bash(int(vmid), command, timeout_seconds=10, request_timeout=15)
@@ -2060,40 +2059,20 @@ def latest_ubuntu_beagle_state_for_vmid(vmid: int, *, include_credentials: bool 
     phase = str(latest.get("phase", "")).strip().lower()
     token = str(latest.get("token", "")).strip()
 
-    # Late-command callbacks can occasionally be missed by the installer runtime.
-    # If autoinstall has already powered off, or remains stale for too long,
-    # move to firstboot server-side so the lifecycle can continue deterministically.
+    # The installer powers off after its late commands. A running installer
+    # can legitimately spend hours downloading packages on a slow connection.
     if status == "installing" and phase == "autoinstall" and token:
         vm = find_vm(int(vmid), refresh=True)
-        vm_status = str(getattr(vm, "status", "")).strip().lower() if vm is not None else ""
-        updated_at_raw = str(latest.get("updated_at", "")).strip()
-        autoinstall_stale = False
-        if updated_at_raw:
-            try:
-                updated_at = datetime.fromisoformat(updated_at_raw.replace("Z", "+00:00"))
-                age_seconds = (datetime.now(timezone.utc) - updated_at.astimezone(timezone.utc)).total_seconds()
-                autoinstall_stale = age_seconds >= float(max(300, UBUNTU_BEAGLE_AUTOINSTALL_STALE_SECONDS))
-            except Exception:
-                autoinstall_stale = False
-        should_force_firstboot = vm is not None and (
-            vm_status not in {"running", "paused", "starting"} or autoinstall_stale
-        )
-        if should_force_firstboot:
+        if str(getattr(vm, "status", "")).strip().lower() in {"stopped", "shut off"}:
             raw_state = load_ubuntu_beagle_state(token)
-            if isinstance(raw_state, dict):
+            if isinstance(raw_state, dict) and raw_state.get("phase") == phase and raw_state.get("status") == status:
                 try:
                     ubuntu_beagle_provisioning_service().prepare_ubuntu_beagle_firstboot(raw_state)
-                    if autoinstall_stale:
-                        raw_state["message"] = (
-                            "Ubuntu-Autoinstall callback blieb aus; der Host hat nach Ablauf des "
-                            "Autoinstall-Stale-Timeouts serverseitig in den First-Boot-Modus gewechselt."
-                        )
                     save_ubuntu_beagle_state(token, raw_state)
                 except Exception:
                     pass
 
-    # If guest callbacks are missing after firstboot has been running for a long
-    # time, complete server-side so provisioning does not remain stuck forever.
+    # If the completion callback was lost, verify the guest's firstboot marker.
     if status == "installing" and phase == "firstboot" and token:
         vm = find_vm(int(vmid), refresh=True)
         vm_status = str(getattr(vm, "status", "")).strip().lower() if vm is not None else ""
@@ -2107,23 +2086,24 @@ def latest_ubuntu_beagle_state_for_vmid(vmid: int, *, include_credentials: bool 
             except Exception:
                 firstboot_stale = False
         if vm is not None and firstboot_stale:
+            guest_firstboot_runtime = (
+                _ubuntu_beagle_guest_firstboot_runtime(int(vmid)) if vm_status == "running" else "unknown"
+            )
+            # A completion callback can arrive while we wait for the guest agent.
             raw_state = load_ubuntu_beagle_state(token)
             raw_status = str((raw_state or {}).get("status", "")).strip().lower()
             raw_phase = str((raw_state or {}).get("phase", "")).strip().lower()
             if isinstance(raw_state, dict) and raw_status == "installing" and raw_phase == "firstboot":
                 try:
-                    guest_firstboot_runtime = (
-                        _ubuntu_beagle_guest_firstboot_runtime(int(vmid)) if vm_status == "running" else "inactive"
-                    )
-                    if guest_firstboot_runtime == "active":
+                    if guest_firstboot_runtime != "done":
                         raw_state["updated_at"] = utcnow()
                         raw_state["message"] = (
                             "Ubuntu firstboot laeuft weiterhin im Gast; der Host wartet auf den "
                             "regulaeren Callback- und Reboot-Abschluss."
+                            if guest_firstboot_runtime == "active" else
+                            "Der Host wartet auf die Abschlussbestätigung der Ersteinrichtung im Gast."
                         )
                         save_ubuntu_beagle_state(token, raw_state)
-                        return ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=include_credentials)
-                    if vm_status in {"paused", "starting"}:
                         return ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=include_credentials)
                     cleanup = ubuntu_beagle_provisioning_service().finalize_ubuntu_beagle_install(raw_state, restart=False)
                     cancelled_restart = cancel_scheduled_ubuntu_beagle_vm_restart(raw_state)
@@ -2131,16 +2111,7 @@ def latest_ubuntu_beagle_state_for_vmid(vmid: int, *, include_credentials: bool 
                     raw_state["updated_at"] = utcnow()
                     raw_state["status"] = "completed"
                     raw_state["phase"] = "complete"
-                    if vm_status == "running":
-                        raw_state["message"] = (
-                            "Ubuntu firstboot callback blieb aus; Installationsstatus wurde nach Ablauf "
-                            "des Stale-Timeouts serverseitig abgeschlossen."
-                        )
-                    else:
-                        raw_state["message"] = (
-                            "Ubuntu firstboot callback blieb aus; Installationsstatus wurde serverseitig "
-                            "abgeschlossen, da die VM nach Ablauf des Stale-Timeouts nicht mehr lief."
-                        )
+                    raw_state["message"] = "Die Ersteinrichtung wurde über den Abschlussmarker im Gast bestätigt."
                     raw_state["cleanup"] = cleanup
                     if cancelled_restart:
                         raw_state["host_restart_cancelled"] = cancelled_restart
