@@ -76,7 +76,6 @@ class WireguardMeshService:
             default_factory=lambda: {"peers": {}, "allocated_ips": []},
             mode=0o600,
         )
-        self._state = self._store.load()
 
     # ------------------------------------------------------------------
     # Public API
@@ -91,34 +90,42 @@ class WireguardMeshService:
         *,
         allowed_ips: list[str] | None = None,
         dns: str | None = None,
+        vmid: int | None = None,
     ) -> WireguardMeshConfig:
         """Register a device in the mesh and return its peer config."""
         effective_allowed_ips = list(allowed_ips or []) or [str(self.MESH_SUBNET)]
         effective_dns = str(dns or "10.88.0.1").strip() or "10.88.0.1"
-        if device_id in self._state["peers"]:
-            peer_state = self._state["peers"][device_id]
-            ip = peer_state["assigned_ip"]
-            peer_state["public_key"] = public_key
-            peer_state["endpoint"] = endpoint
-            peer_state["preshared_key"] = preshared_key
-            peer_state["allowed_ips"] = list(effective_allowed_ips)
-            peer_state["dns"] = effective_dns
-            self._save_state()
-        else:
-            ip = self._allocate_ip()
-            self._state["peers"][device_id] = {
-                "public_key": public_key,
-                "endpoint": endpoint,
-                "assigned_ip": ip,
-                "preshared_key": preshared_key,
-                "allowed_ips": list(effective_allowed_ips),
-                "dns": effective_dns,
-            }
-            self._save_state()
+        previous_key = ""
+
+        def register(state):
+            nonlocal previous_key
+            peers = state["peers"]
+            for other_id, other_peer in peers.items():
+                if other_id != device_id and other_peer.get("public_key") == public_key:
+                    raise PermissionError("WireGuard key already assigned")
+            peer = peers.get(device_id)
+            if peer:
+                owner = peer.get("vmid")
+                previous_key = peer["public_key"]
+                if vmid is not None and owner not in (None, vmid):
+                    raise PermissionError("endpoint scope mismatch")
+                if vmid is not None and owner is None and previous_key != public_key:
+                    raise PermissionError("legacy peer requires operator re-enrollment")
+            else:
+                peer = peers[device_id] = {"assigned_ip": self._allocate_ip(state)}
+            if vmid is not None:
+                peer["vmid"] = vmid
+            peer.update(public_key=public_key, endpoint=endpoint, preshared_key=preshared_key,
+                        allowed_ips=list(effective_allowed_ips), dns=effective_dns)
+
+        state = self._store.update(register)
+        ip = state["peers"][device_id]["assigned_ip"]
 
         # Apply peer live if interface exists
         try:
             self._apply_peer(public_key, ip, endpoint, preshared_key)
+            if previous_key and previous_key != public_key:
+                self._run_cmd(["wg", "set", self.INTERFACE, "peer", previous_key, "remove"])
         except Exception:
             pass  # interface may not exist in test / non-root
 
@@ -133,13 +140,17 @@ class WireguardMeshService:
 
     def remove_peer(self, device_id: str) -> bool:
         """Remove a device from the mesh."""
-        if device_id not in self._state["peers"]:
+        peer = None
+
+        def remove(state):
+            nonlocal peer
+            peer = state["peers"].pop(device_id, None)
+            if peer:
+                state["allocated_ips"] = [ip for ip in state["allocated_ips"] if ip != peer["assigned_ip"]]
+
+        self._store.update(remove)
+        if peer is None:
             return False
-        peer = self._state["peers"].pop(device_id)
-        allocated = set(self._state.get("allocated_ips", []))
-        allocated.discard(peer["assigned_ip"])
-        self._state["allocated_ips"] = list(allocated)
-        self._save_state()
         try:
             self._run_cmd(["wg", "set", self.INTERFACE, "peer", peer["public_key"], "remove"])
         except Exception:
@@ -155,12 +166,18 @@ class WireguardMeshService:
                 "endpoint": info.get("endpoint"),
                 "public_key": info["public_key"],
             }
-            for did, info in self._state["peers"].items()
+            for did, info in self._store.load()["peers"].items()
         ]
+
+    def netbridge_agents(self, vmid: int) -> list[str]:
+        return sorted(
+            f"{peer['assigned_ip']}:47100" for peer in self._store.load()["peers"].values()
+            if peer.get("vmid") == vmid
+        )
 
     def get_peer_config(self, device_id: str) -> WireguardMeshConfig | None:
         """Return the stored mesh config for a device (for re-enrollment)."""
-        info = self._state["peers"].get(device_id)
+        info = self._store.load()["peers"].get(device_id)
         if not info:
             return None
         return WireguardMeshConfig(
@@ -176,16 +193,16 @@ class WireguardMeshService:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _allocate_ip(self) -> str:
+    def _allocate_ip(self, state: dict) -> str:
         """Allocate the next free IP in the client range."""
-        allocated = set(self._state.get("allocated_ips", []))
+        allocated = set(state.get("allocated_ips", []))
         host = self.CLIENT_START
         while str(host) in allocated:
             host += 1
             if host not in self.MESH_SUBNET:
                 raise RuntimeError("WireGuard mesh IP pool exhausted")
         allocated.add(str(host))
-        self._state["allocated_ips"] = list(allocated)
+        state["allocated_ips"] = list(allocated)
         return str(host)
 
     def _apply_peer(
@@ -201,9 +218,6 @@ class WireguardMeshService:
         if preshared_key:
             cmd += ["preshared-key", "/dev/stdin"]
         self._run_cmd(cmd)
-
-    def _save_state(self) -> None:
-        self._store.save(self._state)
 
     @staticmethod
     def _default_run(cmd: list[str]) -> None:

@@ -1,6 +1,8 @@
 """Service registry: all imports, constants and lazy-init factory functions."""
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import re
@@ -3903,15 +3905,17 @@ def register_wireguard_peer(endpoint_identity: dict[str, Any], payload: dict[str
 
     requested_device_id = str(request.get("device_id", "") or "").strip()
     endpoint_id = str(identity.get("endpoint_id") or identity.get("hostname") or "").strip()
-    if not endpoint_id and requested_device_id and identity.get("vmid") is not None and str(identity.get("node", "")).strip():
-        endpoint_id = requested_device_id
     if not endpoint_id:
         raise PermissionError("missing endpoint identity")
     if requested_device_id and requested_device_id != endpoint_id:
         raise PermissionError("endpoint scope mismatch")
     public_key = str(request.get("public_key", "") or "").strip()
-    if not public_key:
-        raise ValueError("missing public_key")
+    try:
+        valid_key = len(base64.b64decode(public_key, validate=True)) == 32
+    except (ValueError, binascii.Error):
+        valid_key = False
+    if not valid_key:
+        raise ValueError("invalid WireGuard public key")
 
     dns_value = os.environ.get("BEAGLE_WIREGUARD_CLIENT_DNS", "").strip() or "1.1.1.1"
     allowed_ips_raw = os.environ.get("BEAGLE_WIREGUARD_ALLOWED_IPS", "").strip() or "10.88.0.0/16,192.168.123.0/24"
@@ -3921,6 +3925,7 @@ def register_wireguard_peer(endpoint_identity: dict[str, Any], payload: dict[str
         public_key,
         allowed_ips=allowed_ips,
         dns=dns_value,
+        vmid=int(identity["vmid"]),
     )
     return {
         "ok": True,
@@ -4000,6 +4005,7 @@ def endpoint_lifecycle_surface_service() -> EndpointLifecycleSurfaceService:
         ENDPOINT_LIFECYCLE_SURFACE_SERVICE = EndpointLifecycleSurfaceService(
             enroll_endpoint=endpoint_enrollment_service().enroll_endpoint,
             register_wireguard_peer=register_wireguard_peer,
+            netbridge_agents=lambda vmid: wireguard_mesh_service().netbridge_agents(vmid),
             service_name="beagle-control-plane",
             store_endpoint_report=endpoint_report_service().store,
             summarize_endpoint_report=summarize_endpoint_report,

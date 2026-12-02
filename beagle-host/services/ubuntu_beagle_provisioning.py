@@ -1159,6 +1159,7 @@ class UbuntuBeagleProvisioningService:
             endpoint_token,
             {
                 "endpoint_id": f"desktop-vm-{vmid}",
+                "role": "desktop-guest",
                 "hostname": hostname,
                 "vmid": vmid,
                 "node": node,

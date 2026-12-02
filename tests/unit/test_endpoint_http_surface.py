@@ -708,3 +708,10 @@ def test_device_confirm_wiped_route_marks_device_wiped() -> None:
     assert int(response["status"]) == 200
     assert response["payload"]["ok"] is True
     assert response["payload"]["device"]["status"] == "wiped"
+
+
+def test_device_routes_require_the_enrolled_device_id():
+    service = _service()
+    for path in ["/api/v1/endpoints/device/sync", "/api/v1/endpoints/device/confirm-wiped"]:
+        response = service.route_post(path, endpoint_identity={"endpoint_id": "tc-1", "vmid": 100}, query={}, json_payload={"device_id": "tc-2"})
+        assert response["status"] == 403

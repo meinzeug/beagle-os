@@ -4,12 +4,15 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable
 
+from endpoint_authorization import endpoint_role
+
 
 class EndpointLifecycleSurfaceService:
     def __init__(
         self,
         *,
         enroll_endpoint: Callable[[dict[str, Any]], dict[str, Any]],
+        netbridge_agents: Callable[[int], list[str]] | None = None,
         register_wireguard_peer: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
         service_name: str,
         store_endpoint_report: Callable[[str, int, dict[str, Any]], Path],
@@ -17,6 +20,7 @@ class EndpointLifecycleSurfaceService:
         utcnow: Callable[[], str],
         version: str,
     ) -> None:
+        self._netbridge_agents = netbridge_agents
         self._enroll_endpoint = enroll_endpoint
         self._register_wireguard_peer = register_wireguard_peer
         self._service_name = str(service_name or "beagle-control-plane")
@@ -88,6 +92,9 @@ class EndpointLifecycleSurfaceService:
             payload["received_at"] = self._utcnow()
             payload["remote_addr"] = remote_addr
             path_obj = self._store_endpoint_report(node, vmid, payload)
+            assigned = {}
+            if self._netbridge_agents is not None and endpoint_role(identity) == "desktop-guest":
+                assigned["netbridge_agents"] = self._netbridge_agents(vmid)
             return self._json_response(
                 HTTPStatus.OK,
                 {
@@ -96,6 +103,7 @@ class EndpointLifecycleSurfaceService:
                     "version": self._version,
                     "stored_at": str(path_obj),
                     "endpoint": self._summarize_endpoint_report(payload),
+                    **assigned,
                 },
             )
 

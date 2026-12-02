@@ -123,6 +123,7 @@ def test_scim_auth_uses_service_registry_validator() -> None:
 
 def test_endpoint_identity_accepts_x_beagle_token_header() -> None:
     handler = DummyHandler("127.0.0.1", {"X-Beagle-Token": "endpoint-secret"})
+    handler.path = "/api/v1/session/current"
 
     assert handler._endpoint_identity() == {"endpoint_id": "ep-1", "vmid": 100}
 

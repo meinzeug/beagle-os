@@ -34,7 +34,6 @@ import threading
 import time
 from pathlib import Path
 
-DEFAULT_AGENTS = "10.88.1.1:47100"
 ENV_FILE = "/etc/beagle/netbridge.env"
 MANAGED_PREFIX = "beagle-net-"
 CONTROL_TIMEOUT = 6
@@ -83,7 +82,7 @@ def load_env() -> dict[str, str]:
 
 def agent_endpoints(env: dict[str, str] | None = None) -> list[tuple[str, int]]:
     env = env if env is not None else load_env()
-    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS") or env.get("BEAGLE_NETBRIDGE_AGENTS") or DEFAULT_AGENTS
+    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS", env.get("BEAGLE_NETBRIDGE_AGENTS", ""))
     endpoints: list[tuple[str, int]] = []
     for item in filter(None, (chunk.strip() for chunk in raw.split(","))):
         host, _, port = item.partition(":")
@@ -105,7 +104,11 @@ class NetBridgeControl:
     """Talk to the thin-client NetBridge agent's JSON control port."""
 
     def __init__(self, endpoints: list[tuple[str, int]] | None = None) -> None:
-        self.endpoints = endpoints if endpoints is not None else agent_endpoints()
+        self._endpoints = endpoints
+
+    @property
+    def endpoints(self):
+        return self._endpoints if self._endpoints is not None else agent_endpoints()
 
     def request(self, op: str = "catalog", timeout: int | None = None, **fields) -> dict | None:
         payload = {"op": op}

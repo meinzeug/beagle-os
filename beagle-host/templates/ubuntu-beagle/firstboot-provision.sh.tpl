@@ -3121,7 +3121,8 @@ EOF
       cat > /etc/beagle/netbridge.env <<'EOF'
 # Beagle NetBridge client configuration.
 # Comma-separated list of thin-client NetBridge agents (host[:port]).
-BEAGLE_NETBRIDGE_AGENTS=10.88.1.1:47100
+BEAGLE_NETBRIDGE_MANAGED=1
+BEAGLE_NETBRIDGE_AGENTS=
 EOF
     fi
 
@@ -3146,9 +3147,9 @@ import re
 import socket
 import subprocess
 import sys
+from urllib.parse import urlsplit
 import time
 
-DEFAULT_AGENTS = "10.88.1.1:47100"
 ENV_FILE = "/etc/beagle/netbridge.env"
 PINNED_PRINTERS_FILE = "/etc/beagle/netbridge-printers.json"
 STATE_DIR = "/var/lib/beagle/netbridge"
@@ -3176,7 +3177,7 @@ def load_env() -> dict[str, str]:
 
 
 def agent_endpoints(env: dict[str, str]) -> list[tuple[str, int]]:
-    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS") or env.get("BEAGLE_NETBRIDGE_AGENTS") or DEFAULT_AGENTS
+    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS", env.get("BEAGLE_NETBRIDGE_AGENTS", ""))
     endpoints: list[tuple[str, int]] = []
     for item in filter(None, (chunk.strip() for chunk in raw.split(","))):
         host, _, port = item.partition(":")
@@ -3239,7 +3240,7 @@ def restore_pinned_printers(host: str, port: int, catalog: dict) -> dict:
 # CUPS reconciliation
 # --------------------------------------------------------------------------- #
 def _run(args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True, timeout=60, check=False)
+    return subprocess.run(args, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "LC_ALL": "C"})
 
 
 def cups_available() -> bool:
@@ -3351,8 +3352,15 @@ def sync_once() -> bool:
         log("CUPS tools (lpadmin/lpstat) not found; nothing to reconcile")
         return False
     ensure_cups_running()
+    endpoints = agent_endpoints(env)
+    if env.get("BEAGLE_NETBRIDGE_MANAGED") == "1":
+        assigned = {host for host, _ in endpoints}
+        for line in _run(["lpstat", "-v"]).stdout.splitlines():
+            match = re.fullmatch(r"device for (\S+): (\S+)", line)
+            if match and match[1].startswith(MANAGED_PREFIX) and urlsplit(match[2]).hostname not in assigned:
+                _run(["lpadmin", "-x", match[1]])
     catalog: dict | None = None
-    for host, port in agent_endpoints(env):
+    for host, port in endpoints:
         catalog = fetch_catalog(host, port)
         if catalog is not None:
             catalog = restore_pinned_printers(host, port, catalog)
@@ -3360,7 +3368,7 @@ def sync_once() -> bool:
     if catalog is None:
         log("no NetBridge agent reachable; leaving existing queues untouched")
         return False
-    agent_host = catalog.get("agent_host") or agent_endpoints(env)[0][0]
+    agent_host = host
     devices = catalog.get("devices", [])
     desired = reconcile_printers(agent_host, devices)
     remove_stale_queues(desired)
@@ -3446,7 +3454,6 @@ import tempfile
 import threading
 import time
 
-DEFAULT_AGENTS = "10.88.1.1:47100"
 ENV_FILE = "/etc/beagle/netbridge.env"
 MANAGED_PREFIX = "beagle-net-"
 CONTROL_TIMEOUT = 6
@@ -3488,7 +3495,7 @@ def load_env() -> dict[str, str]:
 
 def agent_endpoints(env: dict[str, str] | None = None) -> list[tuple[str, int]]:
     env = env if env is not None else load_env()
-    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS") or env.get("BEAGLE_NETBRIDGE_AGENTS") or DEFAULT_AGENTS
+    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS", env.get("BEAGLE_NETBRIDGE_AGENTS", ""))
     endpoints: list[tuple[str, int]] = []
     for item in filter(None, (chunk.strip() for chunk in raw.split(","))):
         host, _, port = item.partition(":")
@@ -3510,7 +3517,11 @@ class NetBridgeControl:
     """Talk to the thin-client NetBridge agent's JSON control port."""
 
     def __init__(self, endpoints: list[tuple[str, int]] | None = None) -> None:
-        self.endpoints = endpoints if endpoints is not None else agent_endpoints()
+        self._endpoints = endpoints
+
+    @property
+    def endpoints(self):
+        return self._endpoints if self._endpoints is not None else agent_endpoints()
 
     def request(self, op: str = "catalog", **fields) -> dict | None:
         payload = {"op": op}

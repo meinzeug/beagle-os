@@ -360,6 +360,12 @@ class EndpointHttpSurfaceService:
     ) -> dict[str, Any]:
         identity = endpoint_identity or {}
 
+        if path in {"/api/v1/endpoints/device/confirm-wiped", "/api/v1/endpoints/device/sync"} and identity:
+            bound_id = str(identity.get("endpoint_id") or identity.get("hostname") or "").strip()
+            requested_id = str((json_payload or {}).get("device_id") or bound_id).strip()
+            if not bound_id or requested_id != bound_id:
+                return self._json_response(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint scope mismatch"})
+
         if path == "/api/v1/endpoints/device/confirm-wiped":
             payload = json_payload if isinstance(json_payload, dict) else {}
             device_id = str(payload.get("device_id") or identity.get("endpoint_id") or identity.get("hostname") or "").strip()

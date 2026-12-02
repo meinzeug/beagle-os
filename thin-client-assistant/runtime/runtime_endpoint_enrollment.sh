@@ -112,12 +112,13 @@ enroll_endpoint_if_needed() {
 
   enrollment_token="${PVE_THIN_CLIENT_BEAGLE_ENROLLMENT_TOKEN:-}"
   [[ -n "$enrollment_token" ]] || return 0
-  [[ -z "${PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN:-}" ]] || return 0
+  # The installer includes a provisional manager credential. Successful enrollment
+  # clears the one-time token and installs the hardware-bound credential.
 
   enroll_url="$(runtime_enrollment_url)"
   [[ -n "$enroll_url" ]] || return 1
 
-  endpoint_id="$(runtime_endpoint_id)"
+  endpoint_id="${PVE_THIN_CLIENT_BEAGLE_DEVICE_ID:-$(runtime_endpoint_id)}"
   hostname_value="$(runtime_endpoint_hostname)"
   manager_pin="${PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY:-}"
   manager_ca_cert="${PVE_THIN_CLIENT_BEAGLE_MANAGER_CA_CERT:-}"

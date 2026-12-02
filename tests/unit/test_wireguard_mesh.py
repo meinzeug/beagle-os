@@ -102,3 +102,21 @@ def test_ip_pool_exhaustion_raises(tmp_path):
     # Just verify the first calls succeed (exhaustion rare in practice)
     peers = svc.list_peers()
     assert len(peers) >= 3
+
+
+def test_netbridge_agents_follow_verified_vm_bindings(tmp_path):
+    import pytest
+    mesh = make_svc(tmp_path)
+    legacy = mesh.add_peer("kiosk", "existing")
+    assert mesh.netbridge_agents(303) == []
+    with pytest.raises(PermissionError):
+        mesh.add_peer("kiosk", "different", vmid=304)
+    mesh.add_peer("kiosk", "existing", vmid=303)
+    other = mesh.add_peer("second", "second-key", vmid=304)
+    with pytest.raises(PermissionError):
+        mesh.add_peer("kiosk", "existing", vmid=304)
+    with pytest.raises(PermissionError):
+        mesh.add_peer("duplicate", "existing", vmid=304)
+    assert mesh.netbridge_agents(303) == [legacy.interface_ip.split("/")[0] + ":47100"]
+    assert mesh.netbridge_agents(304) == [other.interface_ip.split("/")[0] + ":47100"]
+    assert mesh.add_peer("kiosk", "rotated", vmid=303).interface_ip == legacy.interface_ip

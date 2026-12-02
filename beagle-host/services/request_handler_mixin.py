@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 import service_registry as _svc_registry  # for mutable bootstrapped values
 from service_registry import *  # noqa: F401,F403
+from endpoint_authorization import endpoint_path_allowed
 from request_support import RequestSupportService
 from audit_report_http_surface import AuditReportHttpSurfaceService
 from auth_session_http_surface import AuthSessionHttpSurfaceService
@@ -533,14 +534,15 @@ class HandlerMixin:
             token = self.headers.get("X-Beagle-Token", "").strip()
         return self._endpoint_identity_from_token(token)
 
-    @staticmethod
-    def _endpoint_identity_from_token(token: str) -> dict[str, Any] | None:
+    def _endpoint_identity_from_token(self, token: str) -> dict[str, Any] | None:
         normalized = str(token or "").strip()
         if not normalized:
             return None
         loader = getattr(_svc_registry, "load_endpoint_token", load_endpoint_token)
         payload = loader(normalized)
-        return payload if isinstance(payload, dict) else None
+        if isinstance(payload, dict) and endpoint_path_allowed(payload, urlparse(self.path).path.rstrip("/")):
+            return payload
+        return None
 
     def _endpoint_identity_from_query(self, query: dict[str, list[str]] | None = None) -> dict[str, Any] | None:
         query_payload = query if isinstance(query, dict) else parse_qs(urlparse(self.path).query or "")
