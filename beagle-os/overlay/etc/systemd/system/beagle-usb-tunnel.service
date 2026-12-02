@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=/usr/local/lib/pve-thin-client/runtime/beagle-usbctl.sh daemon
+TimeoutStopSec=10s
 Restart=on-failure
 RestartSec=5s
 

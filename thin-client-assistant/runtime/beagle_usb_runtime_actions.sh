@@ -217,6 +217,9 @@ run_usb_tunnel_daemon() {
   fi
   append_extra_reverse_forwards "$tunnel_attach_host" reverse_forwards
 
+  # A systemd stop must terminate the retry loop after SSH exits.
+  trap 'exit 0' INT TERM
+
   # Keep camera forwarding optional so a busy remote camera port does not break
   # USB passthrough for microphones or other attached USB peripherals.
   if [[ "${PVE_THIN_CLIENT_BEAGLE_USB_CAMERA_TUNNEL_ENABLED:-1}" == "1" ]]; then
@@ -233,7 +236,7 @@ run_usb_tunnel_daemon() {
       -R "${tunnel_attach_host}:${camera_remote_port}:127.0.0.1:${camera_local_port}" \
       "${tunnel_user}@${tunnel_host}" >/dev/null 2>&1 &
     camera_pid="$!"
-    trap '[[ -n "${camera_pid:-}" ]] && kill "${camera_pid}" >/dev/null 2>&1 || true' EXIT INT TERM
+    trap '[[ -n "${camera_pid:-}" ]] && kill "${camera_pid}" >/dev/null 2>&1 || true' EXIT
   fi
 
   reap_stale_tunnel_clients() {
