@@ -321,6 +321,10 @@ prepare_rootfs_stage() {
   rsync -a --delete --chown=root:root \
     "$ROOT_DIR/thin-client-assistant/templates/" \
     "$ROOTFS_STAGE_DIR/usr/local/lib/pve-thin-client/templates/"
+  # The NetBridge control agent and the native launcher's request protocol ship together.
+  install -D -m 0755 \
+    "$LB_TEMPLATE_DIR/config/includes.chroot/usr/local/bin/beagle-netbridge-agent" \
+    "$ROOTFS_STAGE_DIR/usr/local/bin/beagle-netbridge-agent"
   install -D -m 0755 \
     "$ROOT_DIR/scripts/lib/trace-guard.sh" \
     "$ROOTFS_STAGE_DIR/usr/local/lib/scripts/lib/trace-guard.sh"
