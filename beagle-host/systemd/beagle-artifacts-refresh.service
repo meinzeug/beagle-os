@@ -5,6 +5,10 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+Nice=8
+CPUWeight=20
+IOWeight=20
+IOSchedulingClass=idle
 EnvironmentFile=-/etc/beagle/host.env
 ExecStart=__INSTALL_DIR__/scripts/refresh-host-artifacts.sh
 WorkingDirectory=__INSTALL_DIR__

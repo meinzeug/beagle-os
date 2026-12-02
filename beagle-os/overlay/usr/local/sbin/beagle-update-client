@@ -11,6 +11,7 @@ import shutil
 import shlex
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -520,7 +521,9 @@ menuentry 'Beagle OS Live (Slot B fallback)' {{
   initrd /live/b/initrd.img
 }}
 """
-    grub_cfg.write_text(content, encoding="utf-8")
+    temporary = grub_cfg.with_name("grub.cfg.new")
+    temporary.write_text(content, encoding="utf-8")
+    temporary.replace(grub_cfg)
 
 
 def preserved_runtime_kernel_args() -> str:
@@ -908,6 +911,16 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
         if sha256sum(archive_path).lower() == expected_sha:
             return archive_path, version
         archive_path.unlink()
+    partial = archive_path.with_name("payload.part")
+    checksum_file = target_dir / "partial-sha256"
+    if not checksum_file.is_file() or checksum_file.read_text().strip() != expected_sha:
+        partial.unlink(missing_ok=True)
+        checksum_file.write_text(expected_sha + "\n")
+    if partial.is_file() and payload_size and partial.stat().st_size >= payload_size:
+        if partial.stat().st_size == payload_size and sha256sum(partial) == expected_sha:
+            partial.replace(archive_path)
+            return archive_path, version
+        partial.unlink()
     # Never download a system-image payload into the RAM-backed volatile cache;
     # this is what froze the live thin client when the USB medium was full.
     max_filesize = guard_volatile_download(payload_size)
@@ -919,24 +932,35 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
     if not payload_pin and same_host(payload_url, manager_url):
         payload_pin = config.get("PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY", "").strip()
         payload_ca_cert = manager_ca_cert
+    limit_kib = 0
+    timeout = PAYLOAD_DOWNLOAD_MAX_TIME_SECONDS
+    if not is_idle_for_reboot():
+        limit_kib = max(0, int(config.get("PVE_THIN_CLIENT_UPDATE_ACTIVE_DOWNLOAD_KIB", "512")))
+        if limit_kib and payload_size:
+            timeout = max(timeout, payload_size // (limit_kib * 1024) + 600)
     args = curl_args_for_url(
         payload_url,
         pinned_pubkey=payload_pin,
         ca_cert=payload_ca_cert,
-        max_time=PAYLOAD_DOWNLOAD_MAX_TIME_SECONDS,
+        max_time=timeout,
     )
+    if limit_kib:
+        args.extend(["--limit-rate", f"{limit_kib}k"])
     args.extend(["-L", "--max-redirs", "0", "--retry", "4", "--retry-delay", "3", "--continue-at", "-"])
     if max_filesize > 0:
         args.extend(["--max-filesize", str(max_filesize)])
     if PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT > 0 and PAYLOAD_DOWNLOAD_LOW_SPEED_TIME > 0:
         args.extend(["--speed-limit", str(PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT), "--speed-time", str(PAYLOAD_DOWNLOAD_LOW_SPEED_TIME)])
-    args.extend(["-o", str(archive_path), payload_url])
+    args.extend(["-o", str(partial), payload_url])
     try:
         subprocess.run(args, check=True)
     except subprocess.CalledProcessError as exc:
+        if exc.returncode in {33, 36}:
+            partial.unlink(missing_ok=True)
+            raise UpdateDeferred("host could not resume the update transfer; retrying on the next scan") from exc
         if exc.returncode == 63:
             try:
-                archive_path.unlink()
+                partial.unlink()
             except OSError:
                 pass
             raise RuntimeError(
@@ -951,34 +975,62 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
                 "payload download timed out or stalled; scan aborted to keep the thin client responsive"
             ) from exc
         raise
-    verify_sha256(archive_path, str(feed.get("payload_sha256", "")).strip())
+    try:
+        verify_sha256(partial, expected_sha)
+    except RuntimeError:
+        partial.unlink(missing_ok=True)
+        raise
+    partial.replace(archive_path)
     return archive_path, version
 
 
-def extract_payload(archive_path: Path) -> Path:
-    # Extract next to the (already non-volatile) cached archive instead of /tmp,
-    # which on the Live thin client is a RAM-backed tmpfs. Unpacking a
-    # multi-hundred-MB payload into RAM would exhaust memory and freeze the
-    # streamed desktop, the same failure class as downloading into RAM.
-    extract_root = archive_path.parent
+def running_slot() -> str:
     try:
-        if path_is_ram_backed(extract_root):
-            raise RuntimeError("ram-backed")
-        extract_root.mkdir(parents=True, exist_ok=True)
-        temp_dir = Path(tempfile.mkdtemp(prefix="extract-", dir=str(extract_root)))
-    except Exception:
-        temp_dir = Path(tempfile.mkdtemp(prefix="beagle-update-", dir="/tmp"))
-    subprocess.run(["tar", "-xzf", str(archive_path), "-C", str(temp_dir)], check=True)
-    asset_dir = temp_dir / "dist" / "pve-thin-client-installer" / "live"
-    if not slot_has_assets(asset_dir):
+        args = Path("/proc/cmdline").read_text().split()
+    except OSError:
+        return ""
+    return next((slot for slot in ("a", "b") if f"live-media-path=/live/{slot}" in args), "")
+
+
+def unpack_slot_assets(archive_path: Path, destination: Path) -> dict[str, str]:
+    prefix = "dist/pve-thin-client-installer/live/"
+    images = {"vmlinuz", "initrd.img", "filesystem.squashfs"}
+    seen = set()
+    with tarfile.open(archive_path, "r|gz") as archive:
+        for member in archive:
+            name = member.name.removeprefix(prefix)
+            if member.name != prefix + name or name not in images | {"SHA256SUMS"}:
+                continue
+            if name in seen or not member.isfile() or member.size <= 0:
+                raise RuntimeError(f"invalid update asset: {name}")
+            if free_bytes(destination) < member.size + PERSISTENT_MIN_FREE_BYTES:
+                raise UpdateDeferred("insufficient free space on the live medium for the next update slot")
+            with archive.extractfile(member) as source, (destination / name).open("xb") as target:
+                shutil.copyfileobj(source, target, 1024 * 1024)
+                target.flush()
+                os.fsync(target.fileno())
+            seen.add(name)
+    if not images <= seen:
         raise RuntimeError("downloaded payload is missing live assets")
-    sha_file = asset_dir / "SHA256SUMS"
-    if sha_file.is_file():
-        subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=asset_dir, check=True, stdout=subprocess.DEVNULL)
-    return temp_dir
+    checksums = {name: sha256sum(destination / name) for name in images}
+    if "SHA256SUMS" in seen:
+        expected = {}
+        for line in (destination / "SHA256SUMS").read_text(encoding="ascii").splitlines():
+            match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](vmlinuz|initrd\.img|filesystem\.squashfs)", line)
+            if not match or match[2] in expected:
+                raise RuntimeError("invalid live asset checksum list")
+            expected[match[2]] = match[1].lower()
+        if expected.keys() != images:
+            raise RuntimeError("incomplete live asset checksum list")
+        if expected != checksums:
+            raise RuntimeError("live asset checksum mismatch")
+    return checksums
 
 
-def build_manifest(asset_dir: Path, version: str, payload_url: str, *, slot: str, previous_version: str, payload_sha256: str = "") -> dict[str, object]:
+def build_manifest(asset_dir: Path, version: str, payload_url: str, *, slot: str, previous_version: str,
+                   payload_sha256: str = "", checksums: dict[str, str] | None = None) -> dict[str, object]:
+    if checksums is None:
+        checksums = {name: sha256sum(asset_dir / name) for name in ("vmlinuz", "initrd.img", "filesystem.squashfs")}
     return {
         "project": "beagle-os",
         "project_version": version,
@@ -986,9 +1038,9 @@ def build_manifest(asset_dir: Path, version: str, payload_url: str, *, slot: str
         "source_kind": "update-feed",
         "payload_source_url": payload_url,
         "payload_sha256": payload_sha256,
-        "vmlinuz_sha256": sha256sum(asset_dir / "vmlinuz"),
-        "initrd_sha256": sha256sum(asset_dir / "initrd.img"),
-        "filesystem_squashfs_sha256": sha256sum(asset_dir / "filesystem.squashfs"),
+        "vmlinuz_sha256": checksums["vmlinuz"],
+        "initrd_sha256": checksums["initrd.img"],
+        "filesystem_squashfs_sha256": checksums["filesystem.squashfs"],
         "bootstrap_manifest_version": version,
         "installed_slot": slot,
         "previous_project_version": previous_version,
@@ -1005,6 +1057,11 @@ def stage_update(feed: dict, config: dict[str, str], *, force: bool = False) -> 
     available = available and bool(feed.get("enabled", True)) and feed.get("update_path", "self_update") == "self_update"
     medium, current_slot = ensure_slot_layout(config, writable=bool(version and available))
     status = load_json(STATUS_FILE, {})
+    if isinstance(status, dict) and (status.get("pending_confirm") or status.get("pending_reboot")):
+        return status
+    boot_slot = running_slot()
+    if boot_slot and boot_slot != current_slot:
+        raise UpdateDeferred("booted slot differs from selected slot; confirm or restore the active slot first")
     if (
         not force
         and available
@@ -1032,23 +1089,32 @@ def stage_update(feed: dict, config: dict[str, str], *, force: bool = False) -> 
         )
 
     archive_path, _ = download_payload(feed, config)
-    temp_dir = extract_payload(archive_path)
+    target_slot = inactive_slot(current_slot)
+    live_dir = medium / "live"
+    slot_dir = live_dir / target_slot
+    if path_is_ram_backed(live_dir):
+        raise UpdateDeferred("cannot stage live assets on a RAM-backed medium")
+    candidate = live_dir / f".update-{target_slot}"
+    # A previous interrupted extraction is disposable. Both boot slots stay
+    # intact until the new images have been written and verified.
+    if candidate.exists():
+        shutil.rmtree(candidate)
+    candidate.mkdir()
     try:
-        asset_dir = temp_dir / "dist" / "pve-thin-client-installer" / "live"
-        target_slot = inactive_slot(current_slot)
-        slot_dir = medium / "live" / target_slot
-        copy_slot_assets(asset_dir, slot_dir)
+        checksums = unpack_slot_assets(archive_path, candidate)
         manifest = build_manifest(
-            asset_dir,
-            version,
-            str(feed.get("payload_url", "")).strip(),
-            slot=target_slot,
-            previous_version=installed,
+            candidate, version, str(feed.get("payload_url", "")).strip(),
+            slot=target_slot, previous_version=installed, checksums=checksums,
             payload_sha256=str(feed.get("payload_sha256", "")).strip().lower(),
         )
+        STAGED_MANIFEST_FILE.unlink(missing_ok=True)
+        if slot_dir.exists():
+            shutil.rmtree(slot_dir)
+        candidate.rename(slot_dir)
         write_json_atomic(STAGED_MANIFEST_FILE, manifest)
     finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        if candidate.exists():
+            shutil.rmtree(candidate)
 
     return update_status(
         state="staged",
@@ -1260,13 +1326,19 @@ def apply_update(config: dict[str, str], *, reboot: bool = False) -> dict:
         status = stage_update(feed, config)
 
     target_slot = str(status.get("staged_slot", "") or status.get("next_slot", "")).strip()
-    if not target_slot:
+    if target_slot not in {"a", "b"}:
         raise RuntimeError("no staged update is available")
+    if status.get("pending_reboot") and target_slot == current_slot:
+        if reboot:
+            subprocess.run(["systemctl", "reboot"], check=True)
+        return status
+    if target_slot != inactive_slot(current_slot):
+        raise RuntimeError("staged slot is already active")
 
     if not STAGED_MANIFEST_FILE.is_file():
         raise RuntimeError("staged update manifest is missing")
     manifest = load_json(STAGED_MANIFEST_FILE, {})
-    if not isinstance(manifest, dict):
+    if not isinstance(manifest, dict) or manifest.get("installed_slot") != target_slot:
         raise RuntimeError("staged update manifest is invalid")
 
     write_pending_install_manifest(medium, manifest)
@@ -1298,6 +1370,13 @@ def confirm_boot(config: dict[str, str]) -> dict:
         return update_status(state="skipped", last_error="")
     medium, current_slot = ensure_slot_layout(config, writable=True)
     pending_manifest = read_pending_install_manifest(medium)
+    if not pending_manifest:
+        status = load_json(STATUS_FILE, {})
+        if isinstance(status, dict) and status.get("state") == "staged" and STAGED_MANIFEST_FILE.is_file():
+            return status
+    boot_slot = running_slot()
+    if pending_manifest and (not boot_slot or boot_slot != pending_manifest.get("installed_slot") or boot_slot != current_slot):
+        raise RuntimeError("pending update was not booted; retaining the previous manifest")
     if pending_manifest:
         write_install_manifest(medium, pending_manifest)
         clear_pending_install_manifest(medium)
@@ -1360,12 +1439,13 @@ def rollback_update(config: dict[str, str], *, reboot: bool = False) -> dict:
     previous_slot = str(status.get("previous_slot", "")).strip()
     if previous_slot not in {"a", "b"}:
         raise RuntimeError("no rollback target is recorded")
-    previous_manifest = load_json(PREVIOUS_MANIFEST_FILE, {})
-    if not isinstance(previous_manifest, dict) or not previous_manifest:
-        previous_manifest = read_install_manifest(medium)
+    previous_manifest = (read_install_manifest(medium) if read_pending_install_manifest(medium)
+                         else load_json(PREVIOUS_MANIFEST_FILE, {}))
     if not isinstance(previous_manifest, dict) or not previous_manifest:
         raise RuntimeError("previous install manifest is missing")
-    write_pending_install_manifest(medium, previous_manifest)
+    if previous_manifest.get("installed_slot", previous_slot) != previous_slot or not slot_has_assets(medium / "live" / previous_slot):
+        raise RuntimeError("previous install manifest does not match the rollback slot")
+    write_pending_install_manifest(medium, {**previous_manifest, "installed_slot": previous_slot})
     atomic_symlink(previous_slot, medium / "live" / "current")
     write_grub_cfg(medium, config.get("PVE_THIN_CLIENT_HOSTNAME", "beagle-os"), previous_slot)
     updated = update_status(
@@ -1437,6 +1517,9 @@ def print_status() -> int:
 def scan_command(config: dict[str, str], *, auto_apply_if_idle: bool = False, force: bool = False) -> dict:
     if boot_mode() != "runtime":
         return update_status(state="skipped", last_scan_at=utcnow(), last_error="")
+    status = load_json(STATUS_FILE, {})
+    if isinstance(status, dict) and (status.get("pending_confirm") or status.get("pending_reboot")):
+        return status
     medium, current_slot = ensure_slot_layout(config)
     if not bool_from_config(config.get("PVE_THIN_CLIENT_BEAGLE_UPDATE_ENABLED", "1"), True):
         return update_status(

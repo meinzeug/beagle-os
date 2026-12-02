@@ -9,6 +9,7 @@ PROVIDER_MODULE_PATH="${BEAGLE_PROVIDER_MODULE_PATH:-$ROOT_DIR/scripts/lib/beagl
 PREPARE_HOST_DOWNLOADS_HELPER="$ROOT_DIR/scripts/lib/prepare_host_downloads.py"
 HOSTED_DOWNLOAD_LAYOUT_HELPER="$ROOT_DIR/scripts/lib/hosted_download_layout.sh"
 source "$ROOT_DIR/scripts/lib/artifact_lock.sh"
+source "$ROOT_DIR/scripts/lib/artifact_archive.sh"
 lock_rc=0
 beagle_artifact_lock_acquire "prepare-host-downloads" || lock_rc=$?
 if [[ "$lock_rc" -ne 0 ]]; then
@@ -475,7 +476,7 @@ rebuild_packaged_payload_from_live_assets() {
 
   (
     cd /
-    tar -czf "$payload_versioned" \
+    beagle_write_tar_gz "$payload_versioned" \
       -C "$ROOT_DIR" thin-client-assistant \
       -C "$ROOT_DIR" scripts \
       -C "$ROOT_DIR" README.md \
@@ -555,7 +556,7 @@ ensure_bootstrap_from_deployed_iso() {
 
   (
     cd /
-    tar -czf "$packaged_payload" \
+    beagle_write_tar_gz "$packaged_payload" \
       -C "$ROOT_DIR" thin-client-assistant \
       -C "$ROOT_DIR" scripts \
       -C "$ROOT_DIR" docs \
@@ -666,7 +667,7 @@ validate_and_repair_payload_assets() {
   # Rebuild payload with extracted assets
   (
     cd /
-    tar -czf "$packaged_payload" \
+    beagle_write_tar_gz "$packaged_payload" \
       -C "$ROOT_DIR" thin-client-assistant \
       -C "$ROOT_DIR" scripts \
       -C "$ROOT_DIR" docs \
