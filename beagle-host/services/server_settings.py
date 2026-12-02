@@ -317,7 +317,7 @@ class ServerSettingsService:
 
         result = _run_certbot_command(
             [
-                certbot, "certonly", "--webroot",
+                certbot, "certonly", "--webroot", "--reuse-key",
                 "-w", str(acme_webroot),
                 "--config-dir", str(_CERTBOT_CONFIG_DIR),
                 "--work-dir", str(_CERTBOT_WORK_DIR),

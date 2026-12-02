@@ -24,6 +24,7 @@ def test_manager_certbot_has_own_periodic_renewal_and_deploy_hook():
     service = SERVICE.read_text()
     timer = TIMER.read_text()
     installer = INSTALLER.read_text()
+    assert '--reuse-key' in service
     assert 'User=beagle-manager' in service
     assert '--config-dir /var/lib/beagle/beagle-manager/letsencrypt/config' in service
     assert '--deploy-hook /usr/local/sbin/beagle-managed-tls-deploy' in service
