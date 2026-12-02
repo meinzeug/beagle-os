@@ -1,0 +1,18 @@
+[Unit]
+Description=Apply host network isolation for rental desktops
+After=local-fs.target nftables.service
+Before=libvirtd.service virtqemud.service libvirt-guests.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/beagle/host.env
+ExecStart=__INSTALL_DIR__/beagle-host/bin/beagle-rental-network
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=libvirtd.service virtqemud.service

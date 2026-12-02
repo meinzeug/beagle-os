@@ -131,8 +131,8 @@ def test_firstboot_installs_thinclient_microphone_bridge() -> None:
     assert '/usr/local/bin/beagle-tc-mic-bridge' in script
     assert 'source_name="$SOURCE_NAME"' in script
     assert 'file="$FIFO_PATH"' in script
-    assert 'local mic_bridge_port="$((43000 + VMID + 100))"' in script
-    assert 'Environment=BEAGLE_TC_MIC_BRIDGE_HOST=192.168.123.1' in script
+    assert 'local mic_bridge_port="__MIC_BRIDGE_PORT__"' in script
+    assert 'Environment=BEAGLE_TC_MIC_BRIDGE_HOST=__USB_ATTACH_HOST__' in script
     assert 'Environment=BEAGLE_TC_MIC_BRIDGE_PORT=${mic_bridge_port}' in script
     assert 'systemctl enable --now beagle-tc-mic-bridge.service' in script
     assert script.index('install_usb_microphone_normalizer') < script.index('install_thinclient_microphone_bridge')

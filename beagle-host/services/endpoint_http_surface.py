@@ -4,6 +4,7 @@ from http import HTTPStatus
 from typing import Any, Callable
 
 from core.virtualization.streaming_profile import StreamingNetworkMode
+from endpoint_authorization import endpoint_role
 
 
 class EndpointHttpSurfaceService:
@@ -36,7 +37,7 @@ class EndpointHttpSurfaceService:
         self,
         *,
         build_vm_profile: Callable[[Any], dict[str, Any]],
-        dequeue_vm_actions: Callable[[str, int], list[dict[str, Any]]],
+        dequeue_vm_actions: Callable[[str, int, str, str], list[dict[str, Any]]],
         device_registry_service: Any,
         device_log_service: Any | None,
         mdm_policy_service: Any,
@@ -359,6 +360,12 @@ class EndpointHttpSurfaceService:
         binary_payload: bytes | None = None,
     ) -> dict[str, Any]:
         identity = endpoint_identity or {}
+
+        if path in {"/api/v1/endpoints/device/confirm-wiped", "/api/v1/endpoints/device/sync"} and identity:
+            bound_id = str(identity.get("endpoint_id") or identity.get("hostname") or "").strip()
+            requested_id = str((json_payload or {}).get("device_id") or bound_id).strip()
+            if not bound_id or requested_id != bound_id:
+                return self._json_response(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint scope mismatch"})
 
         if path == "/api/v1/endpoints/device/confirm-wiped":
             payload = json_payload if isinstance(json_payload, dict) else {}
@@ -727,7 +734,7 @@ class EndpointHttpSurfaceService:
                 HTTPStatus.OK,
                 {
                     "ok": True,
-                    **self._envelope(actions=self._dequeue_vm_actions(node, vmid)),
+                    **self._envelope(actions=self._dequeue_vm_actions(node, vmid, endpoint_role(identity), str(identity.get("endpoint_id") or ""))),
                 },
             )
 
@@ -754,7 +761,12 @@ class EndpointHttpSurfaceService:
                 if not message or ("completed" in message.lower() and "failed" not in message.lower()):
                     payload["message"] = f"{action_name} failed on endpoint; update client is missing or returned an error"
             payload["received_at"] = self._utcnow()
-            self._store_action_result(node, vmid, payload)
+            payload["reporter_role"] = endpoint_role(identity)
+            payload["reporter_id"] = str(identity.get("endpoint_id") or "")
+            try:
+                self._store_action_result(node, vmid, payload)
+            except PermissionError as exc:
+                return self._json_response(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(exc)})
             return self._json_response(
                 HTTPStatus.OK,
                 {

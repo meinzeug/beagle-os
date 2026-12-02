@@ -134,6 +134,8 @@ class EndpointEnrollmentService:
             endpoint_token,
             {
                 "endpoint_id": endpoint_id,
+                "role": "thin-client",
+                "allocation_id": profile.get("stream_allocation_id") or f"vm-{vm.vmid}",
                 "hostname": str(clean_payload.get("hostname", "")).strip(),
                 "vmid": vm.vmid,
                 "node": vm.node,

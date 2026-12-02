@@ -313,6 +313,7 @@
           <label class="field"><span>Disk Storage</span><select id="prov-modal-disk-storage" class="input-select"></select></label>
           <label class="field"><span>ISO Storage</span><select id="prov-modal-iso-storage" class="input-select"></select></label>
           <label class="field"><span>Guest User</span><input id="prov-modal-guest-user" type="text" autocomplete="username" placeholder="beagle"></label>
+          <label class="field"><span>Rechte im Mietdesktop</span><select id="prov-modal-guest-access"><option value="managed">Verwaltetes Benutzerkonto</option><option value="vm-admin">Volles sudo in dieser VM</option></select></label>
                   <label class="field"><span>Guest Passwort</span><input id="prov-modal-guest-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mind. 8 Zeichen"></label>
           <label class="field field-wide"><span>Extra Pakete (komma-separiert)</span><input id="prov-modal-extra-packages" type="text" placeholder="htop,vim,steam-devices"></label>
         </form>
@@ -1688,6 +1689,7 @@
                 <label class="field"><span>Disk Storage</span><select id="prov-disk-storage" class="input-select"></select></label>
                 <label class="field"><span>ISO Storage</span><select id="prov-iso-storage" class="input-select"></select></label>
                 <label class="field"><span>Guest User</span><input id="prov-guest-user" type="text" autocomplete="username" placeholder="beagle"></label>
+                <label class="field"><span>Rechte im Mietdesktop</span><select id="prov-guest-access"><option value="managed">Verwaltetes Benutzerkonto</option><option value="vm-admin">Volles sudo in dieser VM</option></select></label>
                 <label class="field"><span>Guest Passwort</span><input id="prov-guest-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mind. 8 Zeichen"></label>
                 <label class="field field-wide"><span>Extra Pakete (komma-separiert)</span><input id="prov-extra-packages" type="text" placeholder="htop,vim,steam-devices"></label>
               </form>

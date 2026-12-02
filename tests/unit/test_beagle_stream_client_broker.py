@@ -222,7 +222,7 @@ def test_stream_allocate_accepts_direct_vm_id_with_endpoint_identity(tmp_path: P
             "pool_id": "vm-303",
             "user_id": "",
         },
-        endpoint_identity={"endpoint_id": "thin-303"},
+        endpoint_identity={"endpoint_id": "thin-303", "vmid": 303},
     )
 
     assert response is not None

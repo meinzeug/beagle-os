@@ -83,6 +83,7 @@ class UbuntuBeagleStateService:
             "os_profile": str(state.get("os_profile", self._ubuntu_beagle_profile_id)).strip()
             or self._ubuntu_beagle_profile_id,
             "guest_user": str(state.get("guest_user", "")).strip(),
+            "guest_access": state.get("guest_access"),
             "status": status,
             "phase": phase,
             "message": message,

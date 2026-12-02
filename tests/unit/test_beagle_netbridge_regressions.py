@@ -81,7 +81,7 @@ def test_agent_discovers_printer_services_and_serves_catalog() -> None:
 def test_client_wires_printers_into_cups_over_tunnel() -> None:
     script = CLIENT.read_text(encoding="utf-8")
 
-    assert 'DEFAULT_AGENTS = "10.88.1.1:47100"' in script
+    assert "10.88.1.1:47100" not in script
     assert 'MANAGED_PREFIX = "beagle-net-"' in script
     # Prefer driverless IPP Everywhere, fall back to a raw JetDirect socket.
     assert '"-m", "everywhere"' in script
@@ -99,7 +99,7 @@ def test_firstboot_installs_netbridge_client_by_default() -> None:
     # CUPS tooling is pulled in so lpadmin/lpstat exist.
     assert "cups cups-client cups-ipp-utils" in script
     # Default agent endpoint config is written.
-    assert "BEAGLE_NETBRIDGE_AGENTS=10.88.1.1:47100" in script
+    assert "BEAGLE_NETBRIDGE_MANAGED=1\nBEAGLE_NETBRIDGE_AGENTS=\n" in script
     assert "/usr/local/bin/beagle-netbridge-client" in script
     assert "systemctl enable --now beagle-netbridge-client.service" in script
 
@@ -253,7 +253,8 @@ def test_tray_control_client_and_queue_naming() -> None:
     assert tray.queue_name(device) == "beagle-net-hp-deskjet-2700-series-0fc280"
 
     # Endpoint parsing honours the env override and falls back to the mesh agent.
-    assert tray.agent_endpoints({}) == [("10.88.1.1", 47100)]
+    assert tray.agent_endpoints({}) == []
+    assert tray.agent_endpoints({"BEAGLE_NETBRIDGE_AGENTS": ""}) == []
     assert tray.agent_endpoints({"BEAGLE_NETBRIDGE_AGENTS": "host:5000"}) == [("host", 5000)]
 
     # NetBridgeControl issues the right verbs without touching the network.

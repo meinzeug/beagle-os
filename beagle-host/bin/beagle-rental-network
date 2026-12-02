@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Apply host-owned network boundaries for desktops provisioned on the Beagle bridge."""
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+
+BRIDGE = "virbr10"
+GATEWAY = "192.168.123.1"
+VM_NETWORK = ipaddress.IPv4Network("192.168.123.0/24")
+MESH = ipaddress.IPv4Network("10.88.0.0/16")
+PERIPHERAL_MARK = "0xb3a91001"
+PRIVATE_NETS = "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/4, 240.0.0.0/4"
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def nft_set(name, kind, entries):
+    elements = ", ".join(sorted(set(entries)))
+    values = f" elements = {{ {elements} }};" if elements else ""
+    return f"set {name} {{ type {kind};{values} }}"
+
+
+def render(configs, manager, wg="wg-beagle"):
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wg):
+        raise ValueError("invalid WireGuard interface")
+    reservations = {}
+    tap_addresses = []
+    port_owners = {}
+    vm_ports = []
+    for path in (manager / "vm-secrets").glob("*.json"):
+        secret = read(path)
+        matches = re.fullmatch(r".+-(\d+)\.json", path.name)
+        if not matches:
+            continue
+        owner = int(matches[1])
+        for key in ("usb_tunnel_port", "usb_tunnel_camera_port", "usb_tunnel_audio_input_port"):
+            port = int(secret.get(key) or 0)
+            if 1024 <= port <= 65535:
+                port_owners.setdefault(port, set()).add(owner)
+    for path in configs.glob("*/*.json"):
+        config = read(path)
+        if not config.get("beagle-rental-ip"):
+            continue
+        vmid = int(path.stem)
+        address = ipaddress.IPv4Address(config["beagle-rental-ip"])
+        if address not in VM_NETWORK or (int(address) & 255) not in range(2, 100):
+            raise ValueError(f"invalid rental reservation for VM {vmid}")
+        if address in reservations.values() or vmid in reservations:
+            raise ValueError(f"duplicate rental reservation for VM {vmid}")
+        reservations[vmid] = address
+        tap_addresses.append(f'"bgr{vmid}" . {address}')
+        for port, owners in port_owners.items():
+            if owners == {vmid}:
+                vm_ports.append(f"{address} . {port}")
+    mesh_path = manager / "wireguard-mesh" / "mesh-state.json"
+    peers = read(mesh_path).get("peers", {}) if mesh_path.exists() else {}
+    pairs, assigned, seen = [], [], set()
+    for peer in peers.values():
+        address = ipaddress.IPv4Address(peer["assigned_ip"])
+        if address not in MESH or address in seen:
+            raise ValueError("invalid or duplicate WireGuard peer address")
+        seen.add(address)
+        vm = reservations.get(peer.get("vmid"))
+        if vm is not None:
+            pairs.append(f"{vm} . {address}")
+            assigned.append(str(address))
+    return f"""table bridge beagle_rental_l2 {{
+  {nft_set("tap_ips", "ifname . ipv4_addr", tap_addresses)}
+  chain source {{
+    type filter hook prerouting priority -250; policy accept;
+    iifname "bgr*" jump guest
+  }}
+  chain guest {{
+    ether type arp arp daddr ip {GATEWAY} accept
+    ether type arp iifname . arp daddr ip @tap_ips accept
+    ether type ip ip saddr 0.0.0.0 udp sport 68 udp dport 67 accept
+    ether type ip iifname . ip saddr @tap_ips accept
+    drop
+  }}
+  chain neighbors {{
+    type filter hook forward priority -250; policy accept;
+    iifname "bgr*" drop
+    oifname "bgr*" drop
+  }}
+}}
+table inet beagle_rental {{
+  {nft_set("guests", "ipv4_addr", map(str, reservations.values()))}
+  {nft_set("client_ips", "ipv4_addr", assigned)}
+  {nft_set("pairs", "ipv4_addr . ipv4_addr", pairs)}
+  {nft_set("peripherals", "ipv4_addr . inet_service", vm_ports)}
+  set local_nets {{ type ipv4_addr; flags interval; elements = {{ {PRIVATE_NETS} }}; }}
+  chain input {{
+    type filter hook input priority -40; policy accept;
+    iifname "{BRIDGE}" ip saddr @guests jump guest_to_host
+    iifname "{wg}" ip saddr @client_ips udp dport 53 accept
+    iifname "{wg}" ip saddr @client_ips tcp dport {{ 53, 443 }} accept
+    iifname "{wg}" ip saddr @client_ips ip protocol icmp accept
+    iifname "{wg}" ip saddr @client_ips drop
+  }}
+  chain guest_to_host {{
+    ip daddr {GATEWAY} udp dport {{ 53, 67 }} accept
+    ip daddr {GATEWAY} tcp dport 53 accept
+    tcp dport 443 accept
+    ip daddr {GATEWAY} ip saddr . tcp dport @peripherals meta mark set {PERIPHERAL_MARK} accept
+    drop
+  }}
+  chain forward {{
+    type filter hook forward priority -40; policy accept;
+    iifname "{wg}" ip daddr @guests ip daddr . ip saddr @pairs accept
+    iifname "{wg}" ip daddr @guests drop
+    iifname "{wg}" ip saddr @client_ips ip daddr @local_nets drop
+    iifname "{BRIDGE}" ip saddr @guests oifname "{wg}" ip saddr . ip daddr @pairs ct direction reply accept
+    iifname "{BRIDGE}" ip saddr @guests oifname "{wg}" ip saddr . ip daddr @pairs tcp dport 47100-47999 accept
+    iifname "{BRIDGE}" ip saddr @guests ip daddr @local_nets drop
+    ip daddr @guests ct direction reply ct state {{ established, related }} accept
+    ip daddr @guests drop
+  }}
+}}
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--print", action="store_true", dest="show")
+    args = parser.parse_args()
+    provider = Path(os.environ.get("BEAGLE_BEAGLE_PROVIDER_STATE_DIR") or "/var/lib/beagle/providers/beagle")
+    manager = Path(os.environ.get("BEAGLE_MANAGER_DATA_DIR") or "/var/lib/beagle/beagle-manager")
+    with Path("/run/beagle-rental-network.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        rules = render(provider / "vm-configs", manager, os.environ.get("BEAGLE_WIREGUARD_INTERFACE") or "wg-beagle")
+        if args.show:
+            print(rules, end="")
+            return
+        statements = []
+        for family, table in (("bridge", "beagle_rental_l2"), ("inet", "beagle_rental")):
+            if subprocess.run(["nft", "list", "table", family, table], capture_output=True).returncode == 0:
+                statements.append(f"delete table {family} {table}")
+        subprocess.run(["nft", "-f", "-"], input="\n".join([*statements, rules]), text=True, check=True)
+
+
+if __name__ == "__main__":
+    main()

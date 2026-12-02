@@ -6,6 +6,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=__INSTALL_DIR__/scripts/apply-beagle-wireguard.sh --enable
+ExecStartPost=__INSTALL_DIR__/beagle-host/bin/beagle-rental-network
+EnvironmentFile=-/etc/beagle/host.env
 User=root
 Group=root
 UMask=0077

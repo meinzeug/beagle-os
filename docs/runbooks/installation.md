@@ -86,3 +86,16 @@ Abnahmekriterium fuer diesen Schritt:
 - `ssh_exit_code=0`
 - `check_beagle_host_ok=true`
 - `remote_version` gesetzt und mit Release-Zielversion konsistent
+
+## Rechte im gemieteten Ubuntu-Desktop
+
+Beim Anlegen einer VM wählt der Betreiber im Provisionierungsformular die **Rechte im Mietdesktop**. Die API nimmt dafür das Feld `guest_access` entgegen.
+
+| Auswahl | Wert in der API | Rechte des Kunden |
+| --- | --- | --- |
+| Verwaltetes Benutzerkonto | `managed` (Standard) | Eigene Dateien, Desktop, Audio und freigegebene Geräte. Der Betreiber verwaltet die Systempakete. |
+| Volles sudo in dieser VM | `vm-admin` | Der Kunde kann mit seinem Gastpasswort Root in seinem Gastbetriebssystem werden. |
+
+Die Auswahl gilt ab der ersten Anmeldung. Das Provisionierungsprotokoll hält sie für jede neu angelegte VM fest. Der Betreiber wartet diese Desktops über den Gastagenten. In Bestandsinstallationen kann der Betreiber die tatsächlich wirksamen Rechte mit `id <Gastbenutzer>` und `sudo -l -U <Gastbenutzer>` in der jeweiligen VM prüfen. Ein früher gewährter Root-Zugang lässt sich durch das Entfernen einer Gruppenmitgliedschaft allein nicht zuverlässig zurücknehmen. Für den Wechsel eines solchen Desktops in den verwalteten Betrieb empfiehlt sich eine frische VM mit Übernahme der Kundendaten.
+
+Neu provisionierte Mietdesktops erhalten ihre NetBridge-Ziele vom Manager beim Check-in. Der Manager ordnet die WireGuard-Adresse des registrierten Thin Clients der VM zu. In einer VM ohne zugeordneten Client bleibt die Druckerliste der NetBridge leer. Eine bestehende, von Hand gepflegte Agentenliste behält ihre Einstellung. Für die automatische Pflege setzt die Provisionierung `BEAGLE_NETBRIDGE_MANAGED=1` in `/etc/beagle/netbridge.env`.

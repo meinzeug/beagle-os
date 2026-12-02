@@ -519,3 +519,36 @@ def test_allocate_missing_device_id_and_user_id_returns_400(tmp_path: Path) -> N
     )
     assert response is not None
     assert response["status"] == 400
+
+
+def test_endpoint_credential_is_scoped_to_its_desktop(tmp_path):
+    service, audit = _service(tmp_path, network_mode="vpn_preferred")
+    identity = {"endpoint_id": "tc-1", "vmid": 303}
+    path = "/api/v1/streams/"
+    for route, data in [
+        ("register", {"vm_id": 404}),
+        ("validate-token", {"vm_id": 404, "token": "pair-token"}),
+        ("404/events", {"event": "connect"}),
+        ("allocate", {"pool_id": "vm-404"}),
+        ("allocate", {"pool_id": "gaming-1"}),
+        ("allocate", {"pool_id": "vm-303", "device_id": "tc-2"}),
+    ]:
+        assert service.route_post(path + route, json_payload=data, endpoint_identity=identity)["status"] == 403
+    assert service.route_get(path + "404/config", query={}, endpoint_identity=identity)["status"] == 403
+    assert not audit
+    result = service.route_post(path + "allocate", json_payload={"pool_id": "vm-303", "user_id": "alice"}, endpoint_identity=identity)
+    assert result["status"] == 200
+    assert result["payload"]["allocation"]["lease_user_id"] == "device:tc-1"
+
+
+def test_guest_and_server_credentials_have_separate_roles():
+    from endpoint_authorization import endpoint_path_allowed
+
+    for identity in [{"role": "desktop-guest"}, {"endpoint_id": "desktop-vm-303", "vmid": 303}]:
+        assert endpoint_path_allowed(identity, "/api/v1/endpoints/check-in")
+        assert not endpoint_path_allowed(identity, "/api/v1/vpn/register")
+        assert not endpoint_path_allowed(identity, "/api/v1/endpoints/device/sync")
+        assert not endpoint_path_allowed(identity, "/api/v1/streams/allocate")
+    assert endpoint_path_allowed({"role": "beagle-stream-server"}, "/api/v1/streams/303/config")
+    assert not endpoint_path_allowed({"role": "thin-client"}, "/api/v1/streams/register")
+    assert not endpoint_path_allowed({"role": "thin-client-installer"}, "/api/v1/vpn/register")

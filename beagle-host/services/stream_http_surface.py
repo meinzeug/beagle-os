@@ -285,6 +285,11 @@ class StreamHttpSurfaceService:
         endpoint_identity: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         payload = json_payload or {}
+        if endpoint_identity and self.handles_post(path) and path != self._ALLOCATE_ROUTE:
+            event = self._EVENTS_ROUTE.match(path)
+            target = event.group("vm_id") if event else payload.get("vm_id")
+            if str(target) != str(endpoint_identity.get("vmid") or ""):
+                return self._json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint scope mismatch"})
         if path == self._VALIDATE_TOKEN_ROUTE:
             token = str(payload.get("token") or "").strip()
             device_name = str(payload.get("device_name") or payload.get("name") or "").strip()
@@ -311,7 +316,7 @@ class StreamHttpSurfaceService:
             pool_id = str(payload.get("pool_id") or "").strip()
             requested_user_id = str(payload.get("user_id") or "").strip()
             identity = endpoint_identity if isinstance(endpoint_identity, dict) else {}
-            requested_device_id = str(payload.get("device_id") or identity.get("endpoint_id") or "").strip()
+            requested_device_id = str(payload.get("device_id") or identity.get("endpoint_id") or identity.get("hostname") or "").strip()
             user_id, lease_user_id = self._resolve_allocate_actor_ids(requested_user_id, requested_device_id)
             device_id = requested_device_id or "unknown-device"
             if not pool_id:
@@ -323,6 +328,16 @@ class StreamHttpSurfaceService:
                 )
 
             direct_vm_id = self._resolve_direct_vm_id(pool_id)
+            if identity:
+                bound_id = str(identity.get("endpoint_id") or identity.get("hostname") or "")
+                if not bound_id or requested_device_id != bound_id:
+                    return self._json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint scope mismatch"})
+                bound_vm = int(identity.get("vmid") or 0)
+                bound_pool = str(identity.get("allocation_id") or f"vm-{bound_vm}")
+                if (direct_vm_id and direct_vm_id != bound_vm) or (not direct_vm_id and pool_id != bound_pool):
+                    return self._json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint allocation mismatch"})
+                # A device credential identifies hardware. User leases require a user principal.
+                user_id, lease_user_id = self._resolve_allocate_actor_ids("", bound_id)
             lease = None
             if direct_vm_id > 0:
                 vm_id = int(direct_vm_id)
@@ -540,11 +555,12 @@ class StreamHttpSurfaceService:
         query: dict[str, list[str]] | None = None,
         endpoint_identity: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        del endpoint_identity
         match = self._CONFIG_ROUTE.match(str(path or ""))
         if match is None:
             return None
         vm_id = int(match.group("vm_id"))
+        if endpoint_identity and str(vm_id) != str(endpoint_identity.get("vmid") or ""):
+            return self._json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint scope mismatch"})
         vm = self._find_vm(vm_id)
         if vm is None:
             return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "vm not found"})

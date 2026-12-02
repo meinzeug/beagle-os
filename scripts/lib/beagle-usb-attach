@@ -8,7 +8,7 @@
 #
 # Configuration (via /etc/beagle/usb-attach.env):
 #   BEAGLE_USB_ATTACH_HOST   — IP/hostname of the tunnel endpoint (default: 192.168.123.1)
-#   BEAGLE_USB_ATTACH_PORT   — TCP port forwarded by the SSH reverse tunnel   (default: 43100)
+#   BEAGLE_USB_ATTACH_PORT   — TCP port forwarded by the SSH reverse tunnel   (assigned by the host for this VM)
 #   BEAGLE_USB_ATTACH_POLL   — poll interval in seconds                        (default: 5)
 
 set -uo pipefail
@@ -16,7 +16,11 @@ set -uo pipefail
 ENV_FILE="${BEAGLE_USB_ATTACH_ENV_FILE:-/etc/beagle/usb-attach.env}"
 [[ -r "$ENV_FILE" ]] && source "$ENV_FILE"
 USB_ATTACH_HOST="${BEAGLE_USB_ATTACH_HOST:-192.168.123.1}"
-USB_ATTACH_PORT="${BEAGLE_USB_ATTACH_PORT:-43100}"
+USB_ATTACH_PORT="${BEAGLE_USB_ATTACH_PORT:-}"
+if [[ ! "$USB_ATTACH_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$USB_ATTACH_PORT < 1 || 10#$USB_ATTACH_PORT > 65535 )); then
+  echo "beagle-usb-attach: configure this VM's tunnel port in $ENV_FILE" >&2
+  exit 78
+fi
 POLL_INTERVAL="${BEAGLE_USB_ATTACH_POLL:-5}"
 
 # ── kernel module ─────────────────────────────────────────────────────────────
@@ -54,23 +58,6 @@ attach_all() {
       echo "beagle-usb-attach: attached $busid from ${USB_ATTACH_HOST}:${USB_ATTACH_PORT}"
     fi
   done <<< "$remote_out"
-}
-
-# ── detach ports whose remote device is gone ──────────────────────────────────
-detach_stale() {
-  local remote_out port busid
-  remote_out="$(usbip list -r "$USB_ATTACH_HOST" --tcp-port "$USB_ATTACH_PORT" 2>/dev/null)" || true
-
-  # For each attached port check whether the busid is still exported
-  usbip port 2>/dev/null | while IFS= read -r pline; do
-    # "Port 00: <Port in Use>"
-    [[ "$pline" =~ Port[[:space:]]+([0-9]+):[[:space:]].*in[[:space:]]Use ]] || continue
-    port="${BASH_REMATCH[1]}"
-    # Get the busid used by this port (next line with "used by port")
-    # Simplest: re-read port output for this port number — use global usbip port output
-    # Detach only when tunnel is completely unreachable (attach_all will re-attach)
-    : # intentionally minimal — usbip detach causes re-attach on next poll
-  done
 }
 
 # ── main loop ─────────────────────────────────────────────────────────────────

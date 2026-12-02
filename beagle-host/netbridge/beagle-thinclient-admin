@@ -405,14 +405,18 @@ def run_app(screenshot_path: str = "") -> int:
             actions = QtWidgets.QGridLayout(actions_frame)
             actions.setContentsMargins(12, 10, 12, 10)
             actions.setSpacing(8)
-            for index, (text, slot, primary) in enumerate((
-                ("Updates suchen", self.scan_updates, True),
-                ("Updates installieren", self.apply_updates, False),
-                ("VM neu starten", lambda: self.vm_power_action("reboot"), False),
+            shortcuts = [
                 ("Thinclient neu starten", lambda: self.thinclient_power_action("reboot"), False),
                 ("Stream neu starten", lambda: self.service_action("stream", "restart"), False),
                 ("Agent neu starten", self.restart_agent, False),
-            )):
+            ]
+            if not backend.guest_updates_managed_by_operator():
+                shortcuts = [
+                    ("Updates suchen", self.scan_updates, True),
+                    ("Updates installieren", self.apply_updates, False),
+                    ("VM neu starten", lambda: self.vm_power_action("reboot"), False),
+                ] + shortcuts
+            for index, (text, slot, primary) in enumerate(shortcuts):
                 button = QtWidgets.QPushButton(text)
                 button.setMinimumHeight(36)
                 if primary:
@@ -497,13 +501,16 @@ def run_app(screenshot_path: str = "") -> int:
             vm_layout = QtWidgets.QVBoxLayout(vm_box)
             self.update_grid = self._table(["Feld", "Wert"])
             vm_layout.addWidget(self.update_grid)
-            self._add_button_grid(vm_layout, [
-                ("Suchen", self.scan_updates, True),
-                ("Installieren", self.apply_updates, False),
-                ("Profil erneuern", self.refresh_desktop_profile, False),
-                ("Neu starten", lambda: self.vm_power_action("reboot"), False),
-                ("Herunterfahren", lambda: self.vm_power_action("shutdown"), False),
-            ])
+            if backend.guest_updates_managed_by_operator():
+                vm_layout.addWidget(QtWidgets.QLabel("Der Betreiber verwaltet die VM-Updates."))
+            else:
+                self._add_button_grid(vm_layout, [
+                    ("Suchen", self.scan_updates, True),
+                    ("Installieren", self.apply_updates, False),
+                    ("Profil erneuern", self.refresh_desktop_profile, False),
+                    ("Neu starten", lambda: self.vm_power_action("reboot"), False),
+                    ("Herunterfahren", lambda: self.vm_power_action("shutdown"), False),
+                ])
 
             tc_box = QtWidgets.QGroupBox("Thinclient")
             tc_layout = QtWidgets.QVBoxLayout(tc_box)

@@ -4,6 +4,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 GUEST_USER="__GUEST_USER__"
+GUEST_ACCESS="__GUEST_ACCESS__"
 VMID="__VMID__"
 NODE="__NODE__"
 BEAGLE_MANAGER_URL="__BEAGLE_MANAGER_URL__"
@@ -27,7 +28,7 @@ SOFTWARE_PACKAGES="__SOFTWARE_PACKAGES__"
 PACKAGE_PRESETS="__PACKAGE_PRESETS__"
 NETWORK_MAC="__NETWORK_MAC__"
 BEAGLE_STREAM_SERVER_USER="__BEAGLE_STREAM_SERVER_USER__"
-BEAGLE_STREAM_SERVER_PASSWORD="__BEAGLE_STREAM_SERVER_PASSWORD__"
+BEAGLE_STREAM_SERVER_PASSWORD=__BEAGLE_STREAM_SERVER_PASSWORD__
 BEAGLE_STREAM_SERVER_TOKEN="__BEAGLE_STREAM_SERVER_TOKEN__"
 BEAGLE_STREAM_SERVER_PORT="__BEAGLE_STREAM_SERVER_PORT__"
 BEAGLE_STREAM_SERVER_URL="__BEAGLE_STREAM_SERVER_URL__"
@@ -95,10 +96,14 @@ BEAGLE_MANAGER_ALLOW_INSECURE_TLS=1
 BEAGLE_GUEST_UPDATER_INTERACTIVE_REBOOT=1
 EOF
   chmod 0600 /etc/beagle/guest-updater.env
-  cat > /etc/sudoers.d/beagle-guest-updater <<EOF
+  printf '%s\n' "$GUEST_ACCESS" > /etc/beagle/guest-access
+  chmod 0644 /etc/beagle/guest-access
+  if [[ "$GUEST_ACCESS" == "vm-admin" ]]; then
+    cat > /etc/sudoers.d/beagle-guest-updater <<EOF
 ${GUEST_USER} ALL=(root) NOPASSWD: /usr/local/sbin/beagle-guest-updater status, /usr/local/sbin/beagle-guest-updater scan --force, /usr/local/sbin/beagle-guest-updater apply --reboot, /usr/local/sbin/beagle-guest-updater desktop-profile-refresh --force, /usr/local/sbin/beagle-guest-updater reboot, /usr/local/sbin/beagle-guest-updater shutdown
 EOF
-  chmod 0440 /etc/sudoers.d/beagle-guest-updater
+    chmod 0440 /etc/sudoers.d/beagle-guest-updater
+  fi
   cat > /etc/systemd/system/beagle-guest-updater-scan.service <<'EOF'
 [Unit]
 Description=Beagle Desktop Guest Update Scan
@@ -1872,6 +1877,7 @@ if [[ ! -f "$DONE_FILE" ]]; then
   apt_retry apt-get update -o Acquire::Retries=5
   apt_retry apt-get install -y --fix-missing --no-install-recommends \
     qemu-guest-agent \
+    linux-generic linux-tools-generic \
     openssh-server \
     curl \
     ca-certificates \
@@ -2223,7 +2229,7 @@ EOF
   write_beagle_stream_server_broker_env
   cat > /etc/beagle/beagle-stream-server-healthcheck.env <<EOF
 BEAGLE_STREAM_SERVER_USER=${BEAGLE_STREAM_SERVER_USER}
-BEAGLE_STREAM_SERVER_PASSWORD=${BEAGLE_STREAM_SERVER_PASSWORD}
+BEAGLE_STREAM_SERVER_PASSWORD=$(printf '%q' "$BEAGLE_STREAM_SERVER_PASSWORD")
 BEAGLE_STREAM_SERVER_PORT=${BEAGLE_STREAM_SERVER_PORT}
 GUEST_USER=${GUEST_USER}
 GUEST_UID=${GUEST_UID}
@@ -2860,7 +2866,7 @@ EOF
   }
 
   install_thinclient_microphone_bridge() {
-    local mic_bridge_port="$((43000 + VMID + 100))"
+    local mic_bridge_port="__MIC_BRIDGE_PORT__"
     cat > /usr/local/bin/beagle-tc-mic-bridge <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -3078,7 +3084,7 @@ Type=simple
 User=${GUEST_USER}
 Environment=HOME=/home/${GUEST_USER}
 Environment=XDG_RUNTIME_DIR=/run/user/${GUEST_UID}
-Environment=BEAGLE_TC_MIC_BRIDGE_HOST=192.168.123.1
+Environment=BEAGLE_TC_MIC_BRIDGE_HOST=__USB_ATTACH_HOST__
 Environment=BEAGLE_TC_MIC_BRIDGE_PORT=${mic_bridge_port}
 Environment=BEAGLE_TC_MIC_RATE=48000
 Environment=BEAGLE_TC_MIC_CHANNELS=1
@@ -3115,7 +3121,8 @@ EOF
       cat > /etc/beagle/netbridge.env <<'EOF'
 # Beagle NetBridge client configuration.
 # Comma-separated list of thin-client NetBridge agents (host[:port]).
-BEAGLE_NETBRIDGE_AGENTS=10.88.1.1:47100
+BEAGLE_NETBRIDGE_MANAGED=1
+BEAGLE_NETBRIDGE_AGENTS=
 EOF
     fi
 
@@ -3140,9 +3147,9 @@ import re
 import socket
 import subprocess
 import sys
+from urllib.parse import urlsplit
 import time
 
-DEFAULT_AGENTS = "10.88.1.1:47100"
 ENV_FILE = "/etc/beagle/netbridge.env"
 PINNED_PRINTERS_FILE = "/etc/beagle/netbridge-printers.json"
 STATE_DIR = "/var/lib/beagle/netbridge"
@@ -3170,7 +3177,7 @@ def load_env() -> dict[str, str]:
 
 
 def agent_endpoints(env: dict[str, str]) -> list[tuple[str, int]]:
-    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS") or env.get("BEAGLE_NETBRIDGE_AGENTS") or DEFAULT_AGENTS
+    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS", env.get("BEAGLE_NETBRIDGE_AGENTS", ""))
     endpoints: list[tuple[str, int]] = []
     for item in filter(None, (chunk.strip() for chunk in raw.split(","))):
         host, _, port = item.partition(":")
@@ -3233,7 +3240,7 @@ def restore_pinned_printers(host: str, port: int, catalog: dict) -> dict:
 # CUPS reconciliation
 # --------------------------------------------------------------------------- #
 def _run(args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True, timeout=60, check=False)
+    return subprocess.run(args, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "LC_ALL": "C"})
 
 
 def cups_available() -> bool:
@@ -3345,8 +3352,15 @@ def sync_once() -> bool:
         log("CUPS tools (lpadmin/lpstat) not found; nothing to reconcile")
         return False
     ensure_cups_running()
+    endpoints = agent_endpoints(env)
+    if env.get("BEAGLE_NETBRIDGE_MANAGED") == "1":
+        assigned = {host for host, _ in endpoints}
+        for line in _run(["lpstat", "-v"]).stdout.splitlines():
+            match = re.fullmatch(r"device for (\S+): (\S+)", line)
+            if match and match[1].startswith(MANAGED_PREFIX) and urlsplit(match[2]).hostname not in assigned:
+                _run(["lpadmin", "-x", match[1]])
     catalog: dict | None = None
-    for host, port in agent_endpoints(env):
+    for host, port in endpoints:
         catalog = fetch_catalog(host, port)
         if catalog is not None:
             catalog = restore_pinned_printers(host, port, catalog)
@@ -3354,7 +3368,7 @@ def sync_once() -> bool:
     if catalog is None:
         log("no NetBridge agent reachable; leaving existing queues untouched")
         return False
-    agent_host = catalog.get("agent_host") or agent_endpoints(env)[0][0]
+    agent_host = host
     devices = catalog.get("devices", [])
     desired = reconcile_printers(agent_host, devices)
     remove_stale_queues(desired)
@@ -3440,7 +3454,6 @@ import tempfile
 import threading
 import time
 
-DEFAULT_AGENTS = "10.88.1.1:47100"
 ENV_FILE = "/etc/beagle/netbridge.env"
 MANAGED_PREFIX = "beagle-net-"
 CONTROL_TIMEOUT = 6
@@ -3482,7 +3495,7 @@ def load_env() -> dict[str, str]:
 
 def agent_endpoints(env: dict[str, str] | None = None) -> list[tuple[str, int]]:
     env = env if env is not None else load_env()
-    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS") or env.get("BEAGLE_NETBRIDGE_AGENTS") or DEFAULT_AGENTS
+    raw = os.environ.get("BEAGLE_NETBRIDGE_AGENTS", env.get("BEAGLE_NETBRIDGE_AGENTS", ""))
     endpoints: list[tuple[str, int]] = []
     for item in filter(None, (chunk.strip() for chunk in raw.split(","))):
         host, _, port = item.partition(":")
@@ -3504,7 +3517,11 @@ class NetBridgeControl:
     """Talk to the thin-client NetBridge agent's JSON control port."""
 
     def __init__(self, endpoints: list[tuple[str, int]] | None = None) -> None:
-        self.endpoints = endpoints if endpoints is not None else agent_endpoints()
+        self._endpoints = endpoints
+
+    @property
+    def endpoints(self):
+        return self._endpoints if self._endpoints is not None else agent_endpoints()
 
     def request(self, op: str = "catalog", **fields) -> dict | None:
         payload = {"op": op}
@@ -4307,7 +4324,8 @@ EOF
   systemctl enable qemu-guest-agent.service >/dev/null 2>&1 || true
   systemctl set-default graphical.target >/dev/null
 
-  su - "$GUEST_USER" -c "HOME=/home/$GUEST_USER XDG_CONFIG_HOME=/home/$GUEST_USER/.config beagle-stream-server --creds '$BEAGLE_STREAM_SERVER_USER' '$BEAGLE_STREAM_SERVER_PASSWORD'"
+  runuser -u "$GUEST_USER" -- env HOME="/home/$GUEST_USER" XDG_CONFIG_HOME="/home/$GUEST_USER/.config" \
+    beagle-stream-server --creds "$BEAGLE_STREAM_SERVER_USER" "$BEAGLE_STREAM_SERVER_PASSWORD"
   systemctl restart display-manager.service >/dev/null 2>&1 || true
   loginctl enable-linger "$GUEST_USER" >/dev/null 2>&1 || true
   for _ in {1..60}; do
@@ -4318,6 +4336,7 @@ EOF
     sleep 1
   done
   configure_stream_port_guard
+  systemctl enable --now beagle-usb-attach.service
   install_beagle_guest_updater
   install_usb_microphone_normalizer
   install_thinclient_microphone_bridge

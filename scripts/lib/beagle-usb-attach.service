@@ -9,6 +9,7 @@ Type=simple
 EnvironmentFile=-/etc/beagle/usb-attach.env
 ExecStart=/usr/local/bin/beagle-usb-attach
 Restart=always
+RestartPreventExitStatus=78
 RestartSec=10
 StandardOutput=journal
 StandardError=journal
