@@ -69,6 +69,37 @@ beagle_stream_hostless_enabled() {
   [[ -z "$host" ]]
 }
 
+# Track status transitions emitted by the native receiver. The calling launcher
+# owns poor_since and restart_reason for one attempt and keeps the file open at
+# its current offset so a long session never reprocesses its old log.
+beagle_stream_read_status() {
+  local fd="$1" now="$2" line
+  while IFS= read -r line <&"$fd"; do
+    case "${line,,}" in
+      *"connection terminated"*|*"error code: -1"*) restart_reason="connection-terminated" ;;
+      *"server certificate mismatch"*|*'"applist" request failed'*|*"failed to find application"*|*"failed to load application"*|*"not been paired"*|*"open moonlight to pair"*|*"unauthorized"*|*"not paired"*) restart_reason="applist-or-pairing" ;;
+      *"failed to initialize video capture/encoding"*|*"host returned error:"*"error 503"*) restart_reason="server-capture-unavailable" ;;
+      *"connection status update: 1"*) (( poor_since >= 0 )) || poor_since="$now" ;;
+      *"connection status update: 0"*) poor_since=-1 ;;
+    esac
+  done
+  return 0
+}
+
+beagle_stream_congestion_bitrate() {
+  local current="$1" reduced
+  [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY:-1}" == 1 ]] || return 1
+  [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE:-auto}" == auto ]] || return 1
+  case "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PRESET:-auto}" in
+    adaptive|auto) ;;
+    *) return 1 ;;
+  esac
+  [[ "$current" =~ ^[1-9][0-9]*$ && "$current" -gt 2500 ]] || return 1
+  reduced=$((current * 3 / 8))
+  (( reduced >= 2500 )) || reduced=2500
+  printf '%s\n' "$reduced"
+}
+
 build_stream_args() {
   local resolution fps bitrate packet_size codec decoder audio_config app host connect_host port target frame_pacing vsync
   local -n out_ref="$1"
@@ -91,6 +122,10 @@ build_stream_args() {
   resolution="$(beagle_stream_client_resolution)"
   fps="$(beagle_stream_client_fps)"
   bitrate="$(beagle_stream_client_bitrate)"
+  if [[ "${congestion_cap:-0}" =~ ^[1-9][0-9]*$ && "$bitrate" =~ ^[0-9]+$ && "$bitrate" -gt "$congestion_cap" ]]; then
+    bitrate="$congestion_cap"
+  fi
+  stream_attempt_bitrate="$bitrate"
   packet_size="$(beagle_stream_client_packet_size)"
   codec="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VIDEO_CODEC:-H.264}"
   decoder="$(beagle_stream_client_video_decoder)"

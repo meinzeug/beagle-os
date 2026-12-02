@@ -360,7 +360,7 @@ def test_hostless_beagle_stream_runtime_uses_enrollment_without_static_host() ->
     assert 'wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15' in launcher_text
     assert 'BEAGLE_STREAM_CLIENT_LAUNCHER_ACTIVE:-0' in launcher_text
     assert 'beagle-stream-client.reentry-suppressed' in launcher_text
-    assert '{ exec 9>&- || true; "${args[@]}"; } >>"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>&1 &' in launcher_text
+    assert '(exec 9>&-; exec {stream_log_fd}<&-; exec "${args[@]}") >>"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>&1 &' in launcher_text
     runtime_exec_text = (ROOT / "thin-client-assistant" / "runtime" / "beagle_stream_client_runtime_exec.sh").read_text(encoding="utf-8")
     assert 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUDIO_ON_HOST:-0' in runtime_exec_text
     assert 'out_ref+=(--audio-on-host)' in runtime_exec_text
@@ -438,9 +438,11 @@ def test_beaglestream_startup_indicator_has_crash_fallback_and_log() -> None:
 def test_beaglestream_launcher_retries_server_capture_failures() -> None:
     launcher_text = LAUNCH_BEAGLE_STREAM_CLIENT.read_text(encoding="utf-8")
 
-    assert "Failed to initialize video capture/encoding" in launcher_text
-    assert "Host returned error:.*Error 503" in launcher_text
-    assert "reason=server-capture-unavailable" in launcher_text
+    runtime_exec = LAUNCH_BEAGLE_STREAM_CLIENT.with_name("beagle_stream_client_runtime_exec.sh").read_text()
+    assert "failed to initialize video capture/encoding" in runtime_exec
+    assert "error 503" in runtime_exec
+    assert 'restart_reason="server-capture-unavailable"' in runtime_exec
+    assert 'beagle_stream_read_status "$stream_log_fd"' in launcher_text
     assert 'kill -TERM "$stream_pid"' in launcher_text
 
 

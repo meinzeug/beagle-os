@@ -1122,6 +1122,8 @@ main() {
   fi
 
   local stream_exit=0 stream_attempt=1 max_attempts retry_delay stream_pid stream_start_line stream_forced_restart stream_unpaired_detected
+  local congestion_cap=0 cap_until=0 stream_attempt_bitrate="" next_cap
+  local stream_log_fd poor_since restart_reason
   local app_lookup_port_fallback_used=0
   local stream_cert_repair_attempted=0
   local stream_unpaired_repair_attempted=0
@@ -1141,6 +1143,7 @@ main() {
   wg_peer_watchdog &
   wg_watchdog_pid=$!
   while :; do
+    if (( SECONDS >= cap_until )); then congestion_cap=0; fi
     build_stream_args args
     if [[ "$stream_attempt" -gt 1 ]]; then
       beagle_log_event "beagle-stream-client.restart" "attempt=${stream_attempt}/${max_attempts} app=${app}"
@@ -1150,27 +1153,28 @@ main() {
     ensure_wg_peer
     stream_start_line="$(wc -l <"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null || printf '0')"
     stream_forced_restart=0
-    { exec 9>&- || true; "${args[@]}"; } >>"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>&1 &
+    poor_since=-1
+    restart_reason=""
+    exec {stream_log_fd}<"$BEAGLE_STREAM_CLIENT_STREAM_LOG"
+    python3 -c 'import os; os.lseek(0, 0, os.SEEK_END)' <&"$stream_log_fd"
+    (exec 9>&-; exec {stream_log_fd}<&-; exec "${args[@]}") >>"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>&1 &
     stream_pid=$!
     while kill -0 "$stream_pid" >/dev/null 2>&1; do
-      if tail -n +"$((stream_start_line + 1))" "$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null | grep -Eq 'Qt Critical: Connection terminated|Connection terminated|Error code: -1'; then
-        beagle_log_event "beagle-stream-client.connection-terminated" "attempt=${stream_attempt}/${max_attempts} pid=${stream_pid}"
-        kill -TERM "$stream_pid" >/dev/null 2>&1 || true
-        sleep 1
-        kill -KILL "$stream_pid" >/dev/null 2>&1 || true
-        stream_forced_restart=1
-        break
+      beagle_stream_read_status "$stream_log_fd" "$SECONDS"
+      if [[ -z "$restart_reason" ]] && (( poor_since >= 0 && SECONDS - poor_since >= 20 && stream_attempt < max_attempts )); then
+        if next_cap="$(beagle_stream_congestion_bitrate "$stream_attempt_bitrate")"; then
+          congestion_cap="$next_cap"
+          cap_until=$((SECONDS + 300))
+          restart_reason="sustained-frame-loss"
+          beagle_log_event "beagle-stream-client.congestion" "from_kbps=${stream_attempt_bitrate} to_kbps=${congestion_cap} poor_seconds=$((SECONDS - poor_since))"
+        fi
       fi
-      if tail -n +"$((stream_start_line + 1))" "$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null | grep -Eqi 'Server certificate mismatch|"applist" request failed|Failed to find application|Failed to load application|has not been paired|not been paired|please open moonlight to pair|unauthorized|not paired'; then
-        beagle_log_event "beagle-stream-client.repair-trigger" "attempt=${stream_attempt}/${max_attempts} pid=${stream_pid} reason=applist-or-pairing"
-        kill -TERM "$stream_pid" >/dev/null 2>&1 || true
-        sleep 1
-        kill -KILL "$stream_pid" >/dev/null 2>&1 || true
-        stream_forced_restart=1
-        break
-      fi
-      if tail -n +"$((stream_start_line + 1))" "$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null | grep -Eqi 'Failed to initialize video capture/encoding|Host returned error:.*Error 503'; then
-        beagle_log_event "beagle-stream-client.repair-trigger" "attempt=${stream_attempt}/${max_attempts} pid=${stream_pid} reason=server-capture-unavailable"
+      if [[ -n "$restart_reason" ]]; then
+        if [[ "$restart_reason" == connection-terminated ]]; then
+          beagle_log_event "beagle-stream-client.connection-terminated" "attempt=${stream_attempt}/${max_attempts} pid=${stream_pid}"
+        else
+          beagle_log_event "beagle-stream-client.repair-trigger" "attempt=${stream_attempt}/${max_attempts} pid=${stream_pid} reason=${restart_reason}"
+        fi
         kill -TERM "$stream_pid" >/dev/null 2>&1 || true
         sleep 1
         kill -KILL "$stream_pid" >/dev/null 2>&1 || true
@@ -1179,6 +1183,7 @@ main() {
       fi
       sleep 2
     done
+    exec {stream_log_fd}<&-
     if [[ "$stream_forced_restart" -eq 1 ]]; then
       wait "$stream_pid" >/dev/null 2>&1 || true
       stream_exit=124
