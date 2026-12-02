@@ -26,4 +26,4 @@ def test_wireguard_script_renders_registered_mesh_peers_into_server_config() -> 
     assert "  ensure_libvirt_wireguard_forward_rules\n}" in script
     assert "append_mesh_peers()" in script
     assert 'print(f"AllowedIPs = {assigned_ip}/32")' in script
-    assert 'append_mesh_peers >>"$WG_CONF"' in script
+    assert 'append_mesh_peers >>"$tmp"' in script

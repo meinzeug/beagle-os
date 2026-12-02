@@ -131,8 +131,11 @@ ensure_keys() {
 }
 
 append_mesh_peers() {
-  python3 - "$WG_MESH_STATE_FILE" <<'PY'
+  python3 - "$WG_MESH_STATE_FILE" "$WG_SUBNET" <<'PYWG'
+import base64
+import ipaddress
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -140,34 +143,39 @@ path = Path(sys.argv[1])
 if not path.exists():
     raise SystemExit(0)
 
-state = json.loads(path.read_text(encoding="utf-8"))
-peers = state.get("peers") or {}
-for device_id in sorted(peers):
-    peer = peers.get(device_id) or {}
-    public_key = str(peer.get("public_key") or "").strip()
-    assigned_ip = str(peer.get("assigned_ip") or "").strip()
-    if not public_key or not assigned_ip:
-        continue
+def checked_key(value):
+    if not isinstance(value, str) or len(base64.b64decode(value, validate=True)) != 32:
+        raise ValueError("invalid WireGuard key in mesh state")
+    return value
+
+network = ipaddress.IPv4Network(sys.argv[2])
+peers = json.loads(path.read_text(encoding="utf-8")).get("peers", {})
+for device_id, peer in sorted(peers.items()):
+    public_key = checked_key(peer["public_key"])
+    assigned_ip = ipaddress.IPv4Address(peer["assigned_ip"])
+    if assigned_ip not in network:
+        raise ValueError("peer address outside the mesh subnet")
     print()
     print("[Peer]")
-    print(f"# device_id = {device_id}")
     print(f"PublicKey = {public_key}")
-    preshared_key = str(peer.get("preshared_key") or "").strip()
-    if preshared_key:
-        print(f"PresharedKey = {preshared_key}")
+    if peer.get("preshared_key"):
+        print("PresharedKey =", checked_key(peer["preshared_key"]))
     print(f"AllowedIPs = {assigned_ip}/32")
-    endpoint = str(peer.get("endpoint") or "").strip()
+    endpoint = peer.get("endpoint")
     if endpoint:
+        if not re.fullmatch(r"(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\]):[0-9]{1,5}", endpoint):
+            raise ValueError("invalid WireGuard peer endpoint")
         print(f"Endpoint = {endpoint}")
-PY
+PYWG
 }
 
 write_wireguard_conf() {
-  local private_key
+  local private_key tmp
   private_key="$(cat "$WG_STATE_DIR/server_private.key")"
   install -d -m 0700 "$(dirname "$WG_CONF")"
   umask 077
-  cat >"$WG_CONF" <<EOF
+  tmp="$(mktemp "$(dirname "$WG_CONF")/.beagle-wg.conf.XXXXXXXX")"
+  cat >"$tmp" <<EOF
 [Interface]
 Address = ${WG_ADDRESS}
 ListenPort = ${WG_PORT}
@@ -175,8 +183,11 @@ PrivateKey = ${private_key}
 MTU = ${WG_MTU}
 SaveConfig = false
 EOF
-  append_mesh_peers >>"$WG_CONF"
-  chmod 0600 "$WG_CONF"
+  if ! append_mesh_peers >>"$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  mv -f -- "$tmp" "$WG_CONF"
 }
 
 write_sysctl_conf() {
@@ -254,24 +265,45 @@ ensure_libvirt_wireguard_forward_rules() {
 }
 
 apply_nat_rules() {
-  nft delete table ip "$WG_NFT_TABLE" >/dev/null 2>&1 || true
-  nft -f "$WG_NFT_FILE"
+  if nft list table ip "$WG_NFT_TABLE" >/dev/null 2>&1; then
+    { printf 'delete table ip %s\n' "$WG_NFT_TABLE"; cat "$WG_NFT_FILE"; } | nft -f -
+  else
+    nft -f "$WG_NFT_FILE"
+  fi
   ensure_libvirt_wireguard_no_snat_rules
   ensure_libvirt_wireguard_forward_rules
 }
 
 enable_wireguard() {
-  local public_host public_key endpoint
+  local public_host public_key endpoint previous_address=""
+  if [[ -f "$WG_CONF" ]]; then
+    previous_address="$(awk '$1 == "Address" && $2 == "=" {print $3; exit}' "$WG_CONF")"
+  fi
   ensure_keys
   write_wireguard_conf
   write_sysctl_conf
   write_nat_rules
   apply_nat_rules
   systemctl enable "wg-quick@${WG_IFACE}" >/dev/null 2>&1 || true
-  systemctl restart "wg-quick@${WG_IFACE}" >/dev/null 2>&1 || {
-    wg-quick down "$WG_IFACE" >/dev/null 2>&1 || true
-    wg-quick up "$WG_IFACE"
-  }
+  if wg show "$WG_IFACE" listen-port >/dev/null 2>&1; then
+    # Keep established handshakes, roaming endpoint addresses and the tunnel's
+    # interface index when refreshing the peer database or installing updates.
+    local stripped
+    stripped="$(mktemp "$(dirname "$WG_CONF")/.syncconf.XXXXXXXX")"
+    if ! wg-quick strip "$WG_CONF" >"$stripped" || ! wg syncconf "$WG_IFACE" "$stripped"; then
+      rm -f -- "$stripped"
+      return 1
+    fi
+    rm -f -- "$stripped"
+    ip address replace "$WG_ADDRESS" dev "$WG_IFACE"
+    ip link set dev "$WG_IFACE" mtu "$WG_MTU" up
+    if [[ -n "$previous_address" && "$previous_address" != "$WG_ADDRESS" ]]; then
+      ip address del "$previous_address" dev "$WG_IFACE" 2>/dev/null || true
+    fi
+  else
+    systemctl start "wg-quick@${WG_IFACE}" >/dev/null 2>&1 || true
+    wg show "$WG_IFACE" listen-port >/dev/null 2>&1 || wg-quick up "$WG_IFACE"
+  fi
   public_host="$(detect_public_host)"
   public_key="$(cat "$WG_STATE_DIR/server_public.key")"
   endpoint="${public_host}:${WG_PORT}"
@@ -304,9 +336,15 @@ source_env_file "$MANAGER_ENV_FILE"
 
 case "$ACTION" in
   --enable|enable)
+    install -d -m 0700 "$WG_STATE_DIR"
+    exec 8>"$WG_STATE_DIR/apply.lock"
+    flock -x 8
     enable_wireguard
     ;;
   --disable|disable)
+    install -d -m 0700 "$WG_STATE_DIR"
+    exec 8>"$WG_STATE_DIR/apply.lock"
+    flock -x 8
     disable_wireguard
     ;;
   --status|status)

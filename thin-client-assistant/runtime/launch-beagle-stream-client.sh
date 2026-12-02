@@ -1133,9 +1133,10 @@ main() {
   max_attempts="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_MAX_RESTARTS:-3}"
   retry_delay="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RESTART_DELAY:-3}"
   # Background watchdog: restores wg peer if binary's deactivatePeer() removes it mid-session.
+  local launcher_pid="$BASHPID"
   wg_peer_watchdog() {
     exec 9>&- || true
-    while sleep 8; do
+    while sleep 8 && kill -0 "$launcher_pid" 2>/dev/null; do
       ensure_wg_peer 2>/dev/null || true
     done
   }
