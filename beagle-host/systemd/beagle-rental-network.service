@@ -1,5 +1,6 @@
 [Unit]
 Description=Apply host network isolation for rental desktops
+StartLimitIntervalSec=0
 After=local-fs.target nftables.service
 Before=libvirtd.service virtqemud.service libvirt-guests.service
 

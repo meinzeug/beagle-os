@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "beagle-host/services"))
 sys.path.insert(0, str(ROOT / "beagle-host/providers"))
 from beagle_host_provider import BeagleHostProvider
 from runtime_cleanup import revoke_vm_tokens
+from vm_secret_store import VmSecretStoreService
 from test_vm_secret_bootstrap_audio_tunnel import _service_with_usb_auth_root
 
 
@@ -64,3 +65,19 @@ def test_reused_rental_number_gets_a_different_volume():
     assert len({old, first, second}) == 3
     with pytest.raises(ValueError):
         provider._disk_volume_name(100, {"beagle-rental-disk-id": "../../other"})
+
+def test_only_peripheral_reassignment_triggers_network_refresh(tmp_path):
+    service = VmSecretStoreService(
+        data_dir=lambda: tmp_path, safe_slug=lambda text, fallback: text, utcnow=lambda: "test",
+        load_json_file=lambda path, default: json.loads(path.read_text()) if path.exists() else default,
+        write_json_file=lambda path, data: path.write_text(json.dumps(data)),
+    )
+    marker = tmp_path / "rental-network.changed"
+    for idx in range(10):
+        service.save("node", 100, {"usb_tunnel_port": 43100, "note": str(idx)})
+        if idx == 0:
+            assert marker.is_file()
+            marker.unlink()
+    assert not marker.exists()
+    service.save("node", 100, {"usb_tunnel_port": 43101})
+    assert marker.is_file()

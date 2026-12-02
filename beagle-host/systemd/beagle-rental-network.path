@@ -2,7 +2,7 @@
 Description=Refresh rental peripheral routes when a desktop allocation changes
 
 [Path]
-PathChanged=/var/lib/beagle/beagle-manager/vm-secrets
+PathChanged=/var/lib/beagle/beagle-manager/rental-network.changed
 Unit=beagle-rental-network.service
 
 [Install]

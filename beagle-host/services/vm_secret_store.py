@@ -47,5 +47,12 @@ class VmSecretStoreService:
         clean["node"] = node
         clean["vmid"] = int(vmid)
         clean["updated_at"] = self._utcnow()
+        previous = self.load(node, vmid) or {}
         self._write_json_file(self.secret_path(node, vmid), clean)
+        fields = ("usb_tunnel_port", "usb_tunnel_audio_input_port", "usb_tunnel_camera_port")
+        if any(previous.get(field) != clean.get(field) for field in fields):
+            self.notify_rental_network_change()
         return clean
+
+    def notify_rental_network_change(self) -> None:
+        (self._data_dir() / "rental-network.changed").touch(mode=0o600)

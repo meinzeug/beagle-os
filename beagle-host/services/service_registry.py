@@ -3157,6 +3157,8 @@ def cleanup_vm_allocation(node: str, vmid: int) -> None:
         usb_tunnel_auth_dir=bootstrap.usb_tunnel_auth_dir(),
         vm_secrets_dir=vm_secrets_dir(),
     )
+    if old_secret:
+        vm_secret_store_service().notify_rental_network_change()
 
 
 def create_provisioned_vm(payload: dict[str, Any]) -> dict[str, Any]:
