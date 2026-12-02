@@ -104,12 +104,13 @@ install_kiosk_node_modules() {
 
 require_tool zip
 require_tool tar
+require_tool rsync
 require_tool sha256sum
 require_tool python3
 require_tool node
 require_tool npm
 
-install -d -m 0755 "$PACKAGE_HOME_DIR" "$PACKAGE_NPM_CACHE_DIR"
+install -d -m 0755 "$PACKAGE_RUNTIME_DIR" "$PACKAGE_HOME_DIR" "$PACKAGE_NPM_CACHE_DIR"
 export HOME="$PACKAGE_HOME_DIR"
 export npm_config_cache="$PACKAGE_NPM_CACHE_DIR"
 export NPM_CONFIG_CACHE="$PACKAGE_NPM_CACHE_DIR"
@@ -259,30 +260,12 @@ PY
   zip -qr "$DIST_DIR/$ZIP_NAME" .
 )
 
-(
-  cd "$ROOT_DIR"
-  tar -czf "$DIST_DIR/$TARBALL_NAME" \
-    --exclude='docs/refactor' \
-    --exclude='docs/lasthope' \
-    beagle-kiosk \
-    beagle-host \
-    beagle-os \
-    core \
-    docs \
-    extension \
-    providers \
-    scripts \
-    server-installer \
-    thin-client-assistant \
-    website \
-    README.md \
-    LICENSE \
-    CHANGELOG.md \
-    VERSION \
-    .gitignore
+source_entries=(
+  beagle-kiosk beagle-host beagle-os core docs extension providers scripts
+  server-installer thin-client-assistant website README.md LICENSE CHANGELOG.md VERSION .gitignore
 )
-
-install -m 0644 "$DIST_DIR/$TARBALL_NAME" "$DIST_DIR/$TARBALL_LATEST_NAME"
+beagle_write_source_tar_gz "$DIST_DIR/$TARBALL_NAME" "$ROOT_DIR" "$PACKAGE_RUNTIME_DIR" "${source_entries[@]}"
+ln -f "$DIST_DIR/$TARBALL_NAME" "$DIST_DIR/$TARBALL_LATEST_NAME"
 
 install -d -m 0755 "$USB_PAYLOAD_STAGE_DIR/dist/$(basename "$INSTALLER_BUILD_DIR")"
 rsync -a --delete \

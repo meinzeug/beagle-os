@@ -1,10 +1,36 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import tarfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "package.sh"
+
+
+def test_source_archive_stays_consistent_while_checkout_changes(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    (source / "beagle-kiosk").mkdir(parents=True)
+    (source / "docs" / "refactor").mkdir(parents=True)
+    (source / "beagle-kiosk" / "version").write_text("first")
+    (source / "docs" / "refactor" / "excluded").touch()
+    archive = tmp_path / "release.tar.gz"
+    script = """
+        source "$1"
+        tree=$2
+        tar() { echo second > "$tree/beagle-kiosk/version"; command tar "$@"; }
+        beagle_write_source_tar_gz "$3" "$tree" "$4" beagle-kiosk docs
+        ! beagle_write_source_tar_gz "$3" "$tree" "$4" missing-entry
+    """
+    subprocess.run(
+        ["bash", "-ec", script, "bash", str(ROOT / "scripts/lib/artifact_archive.sh"),
+         str(source), str(archive), str(tmp_path)],
+        check=True,
+    )
+    with tarfile.open(archive) as result:
+        assert result.extractfile("beagle-kiosk/version").read() == b"first"
+        assert "docs/refactor/excluded" not in result.getnames()
 
 
 def test_package_sh_keeps_published_downloads_visible_during_rebuild() -> None:
