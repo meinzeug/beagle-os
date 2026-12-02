@@ -45,11 +45,27 @@ beagle_stream_auto_profile_state_file() {
     printf '%s\n' "$BEAGLE_STREAM_AUTO_PROFILE_ENV"
     return 0
   fi
+  local state_dir="/var/lib/beagle-os"
   if declare -F beagle_state_dir >/dev/null 2>&1; then
-    printf '%s/stream-auto-profile.env\n' "$(beagle_state_dir)"
-    return 0
+    state_dir="$(beagle_state_dir)"
   fi
-  printf '%s\n' "/var/lib/beagle-os/stream-auto-profile.env"
+  if [[ ! -w "$state_dir" && -d "${XDG_RUNTIME_DIR:-/run/user/$UID}" ]]; then
+    state_dir="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+  fi
+  printf '%s/stream-auto-profile.env\n' "$state_dir"
+}
+
+beagle_stream_load_measurement() {
+  local key value field
+  while IFS='=' read -r key value; do
+    [[ "$key" == PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_* ]] || continue
+    field="${key#PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_}"
+    case "$field" in
+      BUCKET|TARGET|LINK_MBPS|PACKET_LOSS|RTT_AVG_MS|RTT_MAX_MS|CHECKED_AT)
+        printf -v "$key" '%s' "$value"
+        ;;
+    esac
+  done < "$1"
 }
 
 beagle_stream_route_device_for_host() {
@@ -208,7 +224,7 @@ beagle_stream_auto_profile_for_bucket() {
 }
 
 beagle_stream_detect_auto_profile() {
-  local target stats transmitted received loss avg max link_mbps bucket state_file now state_dir
+  local target stats transmitted received loss avg max link_mbps bucket state_file now state_dir temporary
   target="${1:-}"
   [[ -n "$target" ]] || return 1
 
@@ -232,15 +248,17 @@ beagle_stream_detect_auto_profile() {
   state_file="$(beagle_stream_auto_profile_state_file)"
   state_dir="${state_file%/*}"
   mkdir -p "$state_dir" 2>/dev/null || true
-  {
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_BUCKET=%q\n' "$bucket"
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_TARGET=%q\n' "$target"
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_LINK_MBPS=%q\n' "$link_mbps"
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_PACKET_LOSS=%q\n' "$loss"
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_RTT_AVG_MS=%q\n' "$avg"
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_RTT_MAX_MS=%q\n' "$max"
-    printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_CHECKED_AT=%q\n' "$now"
-  } >"$state_file" 2>/dev/null || true
+  if temporary="$(mktemp "${state_file}.XXXXXXXX" 2>/dev/null)"; then
+    {
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_BUCKET=%s\n' "$bucket"
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_TARGET=%s\n' "$target"
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_LINK_MBPS=%s\n' "$link_mbps"
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_PACKET_LOSS=%s\n' "$loss"
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_RTT_AVG_MS=%s\n' "$avg"
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_RTT_MAX_MS=%s\n' "$max"
+      printf 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_CHECKED_AT=%s\n' "$now"
+    } >"$temporary" && mv -f -- "$temporary" "$state_file" || rm -f -- "$temporary"
+  fi
 
   beagle_stream_auto_profile_for_bucket "$bucket"
 }
@@ -264,8 +282,7 @@ beagle_stream_apply_auto_profile() {
   reuse_seconds="${PVE_THIN_CLIENT_BEAGLE_STREAM_AUTO_QUALITY_REUSE_SECONDS:-300}"
   profile_from_cache=0
   if [[ "$reuse_seconds" =~ ^[0-9]+$ && "$reuse_seconds" -gt 0 && -r "$state_file" ]]; then
-    # shellcheck disable=SC1090
-    source "$state_file"
+    beagle_stream_load_measurement "$state_file"
     if [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY_TARGET:-}" == "$target" ]]; then
       now_seconds="$(date +%s 2>/dev/null || printf '0')"
       state_mtime="$(stat -c %Y "$state_file" 2>/dev/null || printf '0')"
@@ -284,8 +301,7 @@ beagle_stream_apply_auto_profile() {
   fi
   [[ -n "$profile" ]] || return 0
   if [[ -r "$state_file" ]]; then
-    # shellcheck disable=SC1090
-    source "$state_file"
+    beagle_stream_load_measurement "$state_file"
   fi
   while IFS='=' read -r key value; do
     case "$key" in

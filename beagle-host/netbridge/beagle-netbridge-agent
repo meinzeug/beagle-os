@@ -24,10 +24,12 @@ import fcntl
 import glob
 import json
 import os
+import pwd
 import re
 import select
 import shlex
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -342,6 +344,23 @@ def _parse_env_file(path: str) -> dict[str, str]:
     return values
 
 
+def _runtime_stream_measurement() -> dict[str, str]:
+    # The unprivileged kiosk session can replace its file in /run/user/<uid>.
+    # Only open an ordinary file belonging to that user and bound its size.
+    try:
+        uid = pwd.getpwnam("thinclient").pw_uid
+        path = f"/run/user/{uid}/stream-auto-profile.env"
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(fd)
+            if info.st_uid != uid or not stat.S_ISREG(info.st_mode):
+                return {}
+            raw = handle.read(4096).decode("ascii")
+    except (OSError, KeyError, UnicodeDecodeError):
+        return {}
+    return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+
+
 def _stream_profile_status() -> dict:
     raw = _parse_env_file(STREAM_PROFILE_FILE)
     values = {name: raw.get(env_key, "") for name, env_key in STREAM_PROFILE_KEYS.items()
@@ -352,7 +371,7 @@ def _stream_profile_status() -> dict:
         if all(values.get(k, "auto") == v for k, v in preset_values.items()):
             profile = preset
             break
-    auto_state = _parse_env_file("/var/lib/beagle-os/stream-auto-profile.env")
+    auto_state = _runtime_stream_measurement() or _parse_env_file("/var/lib/beagle-os/stream-auto-profile.env")
     return {
         "profile": profile,
         "values": values,
