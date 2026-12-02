@@ -20,6 +20,8 @@ GUEST_USER="${GUEST_USER:-beagle}"
 BEAGLE_MANAGER_URL="${BEAGLE_MANAGER_URL:-}"
 VMID="${VMID:-}"
 GUEST_PASSWORD="${GUEST_PASSWORD:-}"
+USB_ATTACH_HOST="${BEAGLE_USB_TUNNEL_ATTACH_HOST:-192.168.123.1}"
+USB_ATTACH_PORT=""
 IDENTITY_LOCALE="${IDENTITY_LOCALE:-de_DE.UTF-8}"
 IDENTITY_LANGUAGE="${IDENTITY_LANGUAGE:-de_DE:de}"
 IDENTITY_KEYMAP="${IDENTITY_KEYMAP:-de}"
@@ -228,6 +230,8 @@ parse_args() {
       --vmid) VMID="$2"; shift 2 ;;
       --guest-user) GUEST_USER="$2"; shift 2 ;;
       --guest-password) GUEST_PASSWORD="$2"; shift 2 ;;
+      --usb-attach-host) USB_ATTACH_HOST="$2"; shift 2 ;;
+      --usb-attach-port) USB_ATTACH_PORT="$2"; shift 2 ;;
       --guest-ip) GUEST_IP_OVERRIDE="$2"; shift 2 ;;
       --identity-locale) IDENTITY_LOCALE="$2"; shift 2 ;;
       --identity-keymap) IDENTITY_KEYMAP="$2"; shift 2 ;;
@@ -364,13 +368,19 @@ guest_exec_script() {
 
   script_b64="$(printf '%s' "$script" | base64 -w0)"
 
-  qm_guest_exec_sync "rm -f /tmp/pve-beagle-stream-server-setup.sh /tmp/pve-beagle-stream-server-setup.sh.b64 && touch /tmp/pve-beagle-stream-server-setup.sh.b64 && chmod 600 /tmp/pve-beagle-stream-server-setup.sh.b64" >/dev/null
+  local staging
+  staging="$(qm_guest_exec_sync "umask 077; mktemp -d /run/beagle-stream-setup.XXXXXXXX" |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["out-data"].strip())')"
+  [[ "$staging" =~ ^/run/beagle-stream-setup\.[a-zA-Z0-9]{8}$ ]] || return 1
   while [[ -n "$script_b64" ]]; do
     chunk="${script_b64:0:$chunk_size}"
     script_b64="${script_b64:$chunk_size}"
-    qm_guest_exec_sync "printf '%s' '$chunk' >> /tmp/pve-beagle-stream-server-setup.sh.b64" >/dev/null
+    if ! qm_guest_exec_sync "printf '%s' '$chunk' >> '$staging/setup.b64'" >/dev/null; then
+      qm_guest_exec_sync "rm -rf -- '$staging'" >/dev/null || true
+      return 1
+    fi
   done
-  qm_guest_exec_sync "base64 -d /tmp/pve-beagle-stream-server-setup.sh.b64 >/tmp/pve-beagle-stream-server-setup.sh && chmod +x /tmp/pve-beagle-stream-server-setup.sh && /tmp/pve-beagle-stream-server-setup.sh" >/dev/null
+  qm_guest_exec_sync "trap 'rm -rf -- $staging' EXIT; base64 -d '$staging/setup.b64' > '$staging/setup.sh' && bash '$staging/setup.sh'" >/dev/null
 }
 
 detect_guest_ip() {
@@ -527,6 +537,16 @@ main() {
   require_tool base64
 
   parse_args "$@"
+  if [[ -z "$USB_ATTACH_PORT" ]]; then
+    USB_ATTACH_PORT=$((${BEAGLE_USB_TUNNEL_BASE_PORT:-43000} + VMID))
+    if (( USB_ATTACH_PORT < 1024 || USB_ATTACH_PORT > 65535 )); then
+      USB_ATTACH_PORT=$((43000 + VMID % 20000))
+    fi
+  fi
+  [[ "$USB_ATTACH_PORT" =~ ^[0-9]{1,5}$ && "$USB_ATTACH_PORT" -ge 1024 && "$USB_ATTACH_PORT" -le 65535 && "$USB_ATTACH_HOST" =~ ^[A-Za-z0-9.:-]+$ ]] || {
+    echo "Invalid USB tunnel address or port" >&2
+    return 1
+  }
   install_mode="$(resolve_beagle_stream_server_install_mode)"
 
   [[ -f "$SCRIPT_DIR/lib/beagle-usb-attach" ]] || {
@@ -569,8 +589,13 @@ main() {
 
   native_artifact_dir="$(mktemp -d)"
   trap '[[ -n "${native_artifact_dir:-}" ]] && rm -rf "${native_artifact_dir}"' EXIT
-  native_source_archive="/tmp/beagle-stream-server-src.tar.gz"
-  native_deps_archive="/tmp/beagle-stream-server-deps.tar.gz"
+  local archive_dir=/tmp
+  if [[ -z "$GUEST_PASSWORD" ]]; then
+    archive_dir=/run/beagle-stream-artifacts
+    qm_guest_exec_sync "install -d -m 0700 $archive_dir" >/dev/null
+  fi
+  native_source_archive="$archive_dir/beagle-stream-server-src.tar.gz"
+  native_deps_archive="$archive_dir/beagle-stream-server-deps.tar.gz"
   if [[ "$install_mode" == "native" ]]; then
     [[ -d "$BEAGLE_STREAM_SERVER_NATIVE_SOURCE_DIR" ]] || {
       echo "native install mode requested but source dir missing: $BEAGLE_STREAM_SERVER_NATIVE_SOURCE_DIR" >&2
@@ -606,7 +631,7 @@ DESKTOP_SESSION='${DESKTOP_SESSION}'
 DESKTOP_PACKAGES='$(join_words "${DESKTOP_PACKAGES[@]}")'
 SOFTWARE_PACKAGES='$(join_words "${SOFTWARE_PACKAGES[@]}")'
 BEAGLE_STREAM_SERVER_USER='${BEAGLE_STREAM_SERVER_USER}'
-BEAGLE_STREAM_SERVER_PASSWORD='${BEAGLE_STREAM_SERVER_PASSWORD}'
+BEAGLE_STREAM_SERVER_PASSWORD=$(printf '%q' "$BEAGLE_STREAM_SERVER_PASSWORD")
 BEAGLE_STREAM_SERVER_TOKEN='${BEAGLE_STREAM_SERVER_TOKEN}'
 BEAGLE_STREAM_SERVER_PORT='${BEAGLE_STREAM_SERVER_PORT}'
 BEAGLE_STREAM_SERVER_URL='${BEAGLE_STREAM_SERVER_URL}'
@@ -1135,7 +1160,7 @@ BROKERENV
 chmod 0600 /etc/beagle/stream-server.env
 cat > /etc/beagle/beagle-stream-server-healthcheck.env <<HEALTHENV
 BEAGLE_STREAM_SERVER_USER=\$BEAGLE_STREAM_SERVER_USER
-BEAGLE_STREAM_SERVER_PASSWORD=\$BEAGLE_STREAM_SERVER_PASSWORD
+BEAGLE_STREAM_SERVER_PASSWORD=\$(printf '%q' "\$BEAGLE_STREAM_SERVER_PASSWORD")
 BEAGLE_STREAM_SERVER_PORT=\$BEAGLE_STREAM_SERVER_PORT
 GUEST_USER=\$GUEST_USER
 GUEST_UID=\$GUEST_UID
@@ -1781,7 +1806,7 @@ ln -sf /usr/lib/systemd/system/lightdm.service /etc/systemd/system/display-manag
 systemctl daemon-reload
 systemctl set-default graphical.target >/dev/null
 
-su - "\$GUEST_USER" -c "HOME=/home/\$GUEST_USER XDG_CONFIG_HOME=/home/\$GUEST_USER/.config beagle-stream-server --creds '\$BEAGLE_STREAM_SERVER_USER' '\$BEAGLE_STREAM_SERVER_PASSWORD'"
+runuser -u "\$GUEST_USER" -- env HOME="/home/\$GUEST_USER" XDG_CONFIG_HOME="/home/\$GUEST_USER/.config" beagle-stream-server --creds "\$BEAGLE_STREAM_SERVER_USER" "\$BEAGLE_STREAM_SERVER_PASSWORD"
 systemctl restart display-manager.service >/dev/null 2>&1 || true
 loginctl enable-linger "\$GUEST_USER" >/dev/null 2>&1 || true
 for _ in {1..60}; do
@@ -1823,6 +1848,10 @@ printf '%s' "\$BEAGLE_USB_ATTACH_SCRIPT_B64" | base64 -d > /usr/local/bin/beagle
 chmod 0755 /usr/local/bin/beagle-usb-attach
 printf '%s' "\$BEAGLE_USB_ATTACH_SERVICE_B64" | base64 -d > /etc/systemd/system/beagle-usb-attach.service
 chmod 0644 /etc/systemd/system/beagle-usb-attach.service
+if [[ ! -e /etc/beagle/usb-attach.env ]]; then
+  install -d -m 0755 /etc/beagle
+  printf '%s\n' 'BEAGLE_USB_ATTACH_HOST=${USB_ATTACH_HOST}' 'BEAGLE_USB_ATTACH_PORT=${USB_ATTACH_PORT}' > /etc/beagle/usb-attach.env
+fi
 
 systemctl daemon-reload >/dev/null 2>&1 || true
 systemctl enable beagle-usb-attach.service >/dev/null 2>&1 || true

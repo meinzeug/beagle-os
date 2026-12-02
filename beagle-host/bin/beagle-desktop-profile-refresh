@@ -412,10 +412,6 @@ x-scheme-handler/unknown=google-chrome.desktop
 """,
         encoding="utf-8",
     )
-    uid = pwd.getpwnam(username).pw_uid
-    gid = pwd.getpwnam(username).pw_gid
-    for path in [config, color_dir, *config.glob("*"), *color_dir.glob("*")]:
-        os.chown(path, uid, gid)
 
 
 def maybe_repair_plasma() -> None:
@@ -439,7 +435,14 @@ def apply_profile(*, force: bool = False) -> dict:
     code_failed = apt_install(["code"], required=False)
     ensure_flathub()
     write_web_apps()
-    write_kde_profile(user)
+    account = pwd.getpwnam(user)
+    if account.pw_uid < 1000:
+        raise ValueError("Desktop profile requires a regular guest user")
+    subprocess.run(
+        [sys.executable, "-I", str(Path(__file__).resolve()), "--user-files"],
+        check=True, user=account.pw_uid, group=account.pw_gid, extra_groups=[],
+        cwd=account.pw_dir, env={"HOME": account.pw_dir, "PATH": "/usr/bin:/bin"},
+    )
     maybe_repair_plasma()
     state = {
         "changed": True,
@@ -458,7 +461,13 @@ def main() -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--user-files", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.user_files:
+        if os.getuid() < 1000:
+            parser.error("User profile files require a regular guest user")
+        write_kde_profile(pwd.getpwuid(os.getuid()).pw_name)
+        return 0
     try:
         if args.check:
             payload = {"current": profile_current(), "profile_version": PROFILE_VERSION, "state": read_state()}

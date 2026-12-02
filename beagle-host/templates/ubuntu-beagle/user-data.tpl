@@ -14,21 +14,41 @@ autoinstall:
         dhcp6: false
   keyboard:
     layout: __IDENTITY_KEYMAP__
-  identity:
-    hostname: __HOSTNAME__
-    username: __GUEST_USER__
-    password: "__GUEST_PASSWORD_HASH__"
   ssh:
     install-server: true
     allow-pw: true
   user-data:
+    hostname: "__HOSTNAME__"
     disable_root: true
+    users:
+      - name: "__GUEST_USER__"
+        groups: [__GUEST_GROUPS__]
+        shell: /bin/bash
+        lock_passwd: false
+        passwd: "__GUEST_PASSWORD_HASH__"
+        sudo: null
     write_files:
       - path: /usr/local/sbin/beagle-ubuntu-firstboot.sh
         owner: root:root
-        permissions: '0755'
+        permissions: '0700'
         content: |
 __FIRSTBOOT_SCRIPT__
+      - path: /usr/local/bin/beagle-usb-attach
+        owner: root:root
+        permissions: '0755'
+        encoding: b64
+        content: __USB_ATTACH_SCRIPT_B64__
+      - path: /etc/systemd/system/beagle-usb-attach.service
+        owner: root:root
+        permissions: '0644'
+        encoding: b64
+        content: __USB_ATTACH_UNIT_B64__
+      - path: /etc/beagle/usb-attach.env
+        owner: root:root
+        permissions: '0644'
+        content: |
+          BEAGLE_USB_ATTACH_HOST=__USB_ATTACH_HOST__
+          BEAGLE_USB_ATTACH_PORT=__USB_ATTACH_PORT__
       - path: /etc/systemd/system/beagle-ubuntu-firstboot.service
         owner: root:root
         permissions: '0644'
@@ -55,5 +75,7 @@ __DESKTOP_WALLPAPER_WRITE_FILE__
     runcmd:
       - [ systemctl, enable, --now, beagle-ubuntu-firstboot.service ]
   late-commands:
+    # Refuse existing system identities before cloud-init creates the customer.
+    - [curtin, in-target, --target=/target, --, sh, -ec, "if getent passwd \"$1\" || getent group \"$1\"; then exit 1; fi", sh, "__GUEST_USER__"]
     - sh -c 'for attempt in $(seq 1 20); do if command -v curl >/dev/null 2>&1; then curl -fsS __PREPARE_FIRSTBOOT_CURL_ARGS__ --connect-timeout 5 --max-time 20 --retry 2 --retry-delay 2 -X POST "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v wget >/dev/null 2>&1; then wget -qO- --no-check-certificate --timeout=20 --post-data="" "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v python3 >/dev/null 2>&1; then python3 -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); req=urllib.request.Request(\"__PREPARE_FIRSTBOOT_URL__\", data=b\"\", method=\"POST\"); urllib.request.urlopen(req, timeout=20, context=ctx).read()" >/dev/null 2>&1 && exit 0; fi; sleep 5; done; exit 0'
     - curtin in-target --target=/target -- sh -c 'for attempt in $(seq 1 20); do if command -v curl >/dev/null 2>&1; then curl -fsS __PREPARE_FIRSTBOOT_CURL_ARGS__ --connect-timeout 5 --max-time 20 --retry 2 --retry-delay 2 -X POST "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v wget >/dev/null 2>&1; then wget -qO- --no-check-certificate --timeout=20 --post-data="" "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v python3 >/dev/null 2>&1; then python3 -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); req=urllib.request.Request(\"__PREPARE_FIRSTBOOT_URL__\", data=b\"\", method=\"POST\"); urllib.request.urlopen(req, timeout=20, context=ctx).read()" >/dev/null 2>&1 && exit 0; fi; sleep 5; done; exit 0'

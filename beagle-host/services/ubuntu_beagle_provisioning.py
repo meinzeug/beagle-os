@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import os
 import secrets
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -34,6 +35,8 @@ class UbuntuBeagleProvisioningService:
         configure_beagle_stream_server_guest_script: Path,
         current_public_stream_host: Callable[[], str],
         default_usb_tunnel_port: Callable[[int], int],
+        usb_tunnel_attach_host: str = "192.168.123.1",
+        default_usb_audio_input_port: Callable[[int], int] | None = None,
         ensure_vm_secret: Callable[[Any], dict[str, Any]],
         expand_software_packages: Callable[[list[str], list[str]], list[str]],
         find_vm: Callable[..., Any | None],
@@ -109,6 +112,8 @@ class UbuntuBeagleProvisioningService:
         self._configure_beagle_stream_server_guest_script = Path(configure_beagle_stream_server_guest_script)
         self._current_public_stream_host = current_public_stream_host
         self._default_usb_tunnel_port = default_usb_tunnel_port
+        self._usb_tunnel_attach_host = usb_tunnel_attach_host
+        self._default_usb_audio_input_port = default_usb_audio_input_port
         self._ensure_vm_secret = ensure_vm_secret
         self._expand_software_packages = expand_software_packages
         self._find_vm = find_vm
@@ -356,6 +361,7 @@ class UbuntuBeagleProvisioningService:
                 "cores": self._ubuntu_beagle_default_cores,
                 "disk_gb": self._ubuntu_beagle_default_disk_gb,
                 "guest_user": self._ubuntu_beagle_default_guest_user,
+                "guest_access": "managed",
                 "identity_locale": self._ubuntu_beagle_default_locale,
                 "identity_keymap": self._ubuntu_beagle_default_keymap,
                 "desktop": self._resolve_ubuntu_beagle_desktop(self._ubuntu_beagle_default_desktop)["id"],
@@ -856,6 +862,7 @@ class UbuntuBeagleProvisioningService:
         hostname: str,
         guest_user: str,
         guest_password_hash: str,
+        guest_access: str = "managed",
         identity_locale: str,
         identity_keymap: str,
         desktop_id: str,
@@ -885,10 +892,16 @@ class UbuntuBeagleProvisioningService:
         thinclient_admin_desktop_b64 = base64.b64encode(self._beagle_thinclient_admin_desktop_file.read_bytes()).decode("ascii")
         netbridge_tray_b64 = base64.b64encode(self._beagle_netbridge_tray_script.read_bytes()).decode("ascii")
 
+        lib_dir = self._configure_beagle_stream_server_guest_script.parent / "lib"
+        usb_port = self._default_usb_tunnel_port(vmid)
+        mic_port = self._default_usb_audio_input_port(vmid) if self._default_usb_audio_input_port else usb_port + 100
         firstboot_script = self.render_template_file(
             self._template_dir / "firstboot-provision.sh.tpl",
             {
                 "__GUEST_USER__": guest_user,
+                "__GUEST_ACCESS__": guest_access,
+                "__USB_ATTACH_HOST__": self._usb_tunnel_attach_host,
+                "__MIC_BRIDGE_PORT__": str(mic_port),
                 "__VMID__": str(int(vmid)),
             "__NODE__": str(node or ""),
                 "__BEAGLE_MANAGER_URL__": self._public_manager_url,
@@ -900,7 +913,7 @@ class UbuntuBeagleProvisioningService:
             "__BEAGLE_THINCLIENT_ADMIN_DESKTOP_B64__": thinclient_admin_desktop_b64,
             "__BEAGLE_NETBRIDGE_TRAY_B64__": netbridge_tray_b64,
                 "__BEAGLE_STREAM_SERVER_USER__": beagle_stream_server_user,
-                "__BEAGLE_STREAM_SERVER_PASSWORD__": beagle_stream_server_password,
+                "__BEAGLE_STREAM_SERVER_PASSWORD__": shlex.quote(beagle_stream_server_password),
                 "__BEAGLE_STREAM_SERVER_TOKEN__": beagle_stream_server_token,
                 "__BEAGLE_STREAM_SERVER_PORT__": str(int(beagle_stream_server_port)) if beagle_stream_server_port else "",
                 "__BEAGLE_STREAM_SERVER_URL__": self._ubuntu_beagle_beagle_stream_server_url,
@@ -950,6 +963,11 @@ class UbuntuBeagleProvisioningService:
                 "__HOSTNAME__": hostname,
                 "__GUEST_USER__": guest_user,
                 "__GUEST_PASSWORD_HASH__": guest_password_hash,
+                "__USB_ATTACH_SCRIPT_B64__": base64.b64encode((lib_dir / "beagle-usb-attach").read_bytes()).decode("ascii"),
+                "__USB_ATTACH_UNIT_B64__": base64.b64encode((lib_dir / "beagle-usb-attach.service").read_bytes()).decode("ascii"),
+                "__USB_ATTACH_HOST__": self._usb_tunnel_attach_host,
+                "__USB_ATTACH_PORT__": str(usb_port),
+                "__GUEST_GROUPS__": "audio, video, plugdev, dialout" + (", sudo" if guest_access == "vm-admin" else ""),
                 "__IDENTITY_LOCALE__": identity_locale,
                 "__IDENTITY_KEYMAP__": identity_keymap,
                 "__CALLBACK_URL__": callback_url,
@@ -1058,6 +1076,9 @@ class UbuntuBeagleProvisioningService:
         return cleanup
 
     def create_ubuntu_beagle_vm(self, payload: dict[str, Any]) -> dict[str, Any]:
+        guest_access = payload.get("guest_access", "managed")
+        if guest_access not in ("managed", "vm-admin"):
+            raise ValueError("guest_access must be managed or vm-admin")
         os_profile = str(payload.get("os_profile", "") or self._ubuntu_beagle_profile_id).strip() or self._ubuntu_beagle_profile_id
         if os_profile not in {self._ubuntu_beagle_profile_id, *self._ubuntu_beagle_profile_legacy_ids.keys()}:
             raise ValueError(f"unsupported os_profile: {os_profile}")
@@ -1113,6 +1134,8 @@ class UbuntuBeagleProvisioningService:
             str(payload.get("guest_user", self._ubuntu_beagle_default_guest_user)).strip() or self._ubuntu_beagle_default_guest_user,
             "guest_user",
         )
+        if guest_user in {"root", "default"}:
+            raise ValueError("reserved guest_user")
         start_after_create = str(payload.get("start", "1")).strip().lower() not in {"0", "false", "no", "off"}
         hostname = self._safe_hostname(str(payload.get("hostname", "")).strip() or name, vmid)
         iso_assets = self.ensure_ubuntu_beagle_iso_cached(self._ubuntu_beagle_iso_url)
@@ -1162,6 +1185,7 @@ class UbuntuBeagleProvisioningService:
             hostname=hostname,
             guest_user=guest_user,
             guest_password_hash=guest_password_hash,
+            guest_access=guest_access,
             identity_locale=identity_locale,
             identity_keymap=identity_keymap,
             desktop_id=str(desktop["id"]),
@@ -1205,6 +1229,7 @@ class UbuntuBeagleProvisioningService:
                 "hostname": hostname,
                 "os_profile": os_profile,
                 "guest_user": guest_user,
+                "guest_access": guest_access,
                 "guest_password": guest_password,
                 "beagle_stream_server_user": beagle_stream_server_user,
                 "beagle_stream_server_password": beagle_stream_server_password,
@@ -1336,6 +1361,7 @@ class UbuntuBeagleProvisioningService:
             "iso_storage": iso_storage,
             "iso_filename": iso_assets["iso_filename"],
             "seed_iso": seed_path.name,
+            "guest_access": guest_access,
             "guest_user": guest_user,
             "guest_password": guest_password,
             "identity_locale": identity_locale,
@@ -1353,6 +1379,8 @@ class UbuntuBeagleProvisioningService:
         }
 
     def update_ubuntu_beagle_vm(self, vmid: int, payload: dict[str, Any]) -> dict[str, Any]:
+        if "guest_access" in payload:
+            raise ValueError("guest_access can only be selected at provisioning")
         vm = self._find_vm(vmid, refresh=True)
         if vm is None:
             raise ValueError("vm not found")
@@ -1407,7 +1435,11 @@ class UbuntuBeagleProvisioningService:
             secret = self._ensure_vm_secret(vm)
             provisioning_state = self._latest_ubuntu_beagle_state_for_vmid(vmid, include_credentials=True) or {}
             credentials = provisioning_state.get("credentials") if isinstance(provisioning_state.get("credentials"), dict) else {}
-            guest_password = str(credentials.get("guest_password", "") or "").strip()
+            # For rental desktops the operator uses the hypervisor guest agent.
+            # Only legacy installations use customer credentials for SSH repair.
+            guest_password = ""
+            if not provisioning_state.get("guest_access"):
+                guest_password = str(credentials.get("guest_password", "") or "").strip()
             beagle_stream_server_user = str(secret.get("beagle_stream_server_username", "") or "").strip()
             beagle_stream_server_password = str(secret.get("beagle_stream_server_password", "") or "").strip()
             if not beagle_stream_server_user or not beagle_stream_server_password:
@@ -1424,6 +1456,10 @@ class UbuntuBeagleProvisioningService:
                 guest_user,
                 "--guest-password",
                 guest_password,
+                "--usb-attach-host",
+                self._usb_tunnel_attach_host,
+                "--usb-attach-port",
+                str(secret.get("usb_tunnel_port") or self._default_usb_tunnel_port(vmid)),
                 "--identity-locale",
                 identity_locale,
                 "--identity-keymap",

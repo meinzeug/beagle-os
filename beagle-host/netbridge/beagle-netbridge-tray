@@ -241,6 +241,13 @@ def read_json_file(path: Path) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
+def guest_updates_managed_by_operator() -> bool:
+    try:
+        return Path("/etc/beagle/guest-access").read_text().strip() == "managed"
+    except FileNotFoundError:
+        return False  # Existing desktops predate rental roles.
+
+
 def guest_update_snapshot() -> dict:
     status = read_json_file(GUEST_UPDATE_STATUS_FILE)
     profile = read_json_file(DESKTOP_PROFILE_STATUS_FILE)
@@ -614,9 +621,12 @@ def run_tray() -> int:
                 error = menu.addAction(f"Hinweis: {last_error[:90]}")
                 error.setEnabled(False)
             menu.addSeparator()
-            menu.addAction("Nach Updates suchen", self.action_update_scan)
-            menu.addAction("Updates installieren", self.action_update_apply)
-            menu.addAction("Desktop-Profil erneuern", self.action_desktop_profile_refresh)
+            if guest_updates_managed_by_operator():
+                menu.addAction("Der Betreiber verwaltet die VM-Updates.").setEnabled(False)
+            else:
+                menu.addAction("Nach Updates suchen", self.action_update_scan)
+                menu.addAction("Updates installieren", self.action_update_apply)
+                menu.addAction("Desktop-Profil erneuern", self.action_desktop_profile_refresh)
             menu.addAction("Status anzeigen", self.action_show_update_status)
 
         def _add_stream_menu(self, parent, stream: dict) -> None:

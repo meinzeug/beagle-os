@@ -152,6 +152,7 @@ function applyQuickIntent(idPrefix, intentKey) {
   setInputValue(idPrefix + 'cores', defaults.cores);
   setInputValue(idPrefix + 'disk', defaults.disk);
   setInputValue(idPrefix + 'guest-user', defaults.guestUser || 'beagle');
+  setInputValue(idPrefix + 'guest-access', 'managed');
   setInputValue(idPrefix + 'guest-password', guestPassword);
   setInputValue(idPrefix + 'extra-packages', defaults.extraPackages || '');
   chooseSelectOption(desktopSelect, defaults.desktopHints || []);
@@ -221,6 +222,7 @@ export function loadProvisioningCatalog(idPrefix) {
   if (qs(idPrefix + 'disk')) {
     qs(idPrefix + 'disk').value = String(defaults.disk_gb || '64');
   }
+  setInputValue(idPrefix + 'guest-access', 'managed');
   if (qs(idPrefix + 'guest-user')) {
     qs(idPrefix + 'guest-user').value = String(defaults.guest_user || 'beagle');
   }
@@ -407,6 +409,7 @@ export function createProvisionedVmWithPrefix(idPrefix) {
     disk_storage: String(qs(idPrefix + 'disk-storage') ? qs(idPrefix + 'disk-storage').value : '').trim(),
     iso_storage: String(qs(idPrefix + 'iso-storage') ? qs(idPrefix + 'iso-storage').value : '').trim(),
     guest_user: String(qs(idPrefix + 'guest-user') ? qs(idPrefix + 'guest-user').value : '').trim(),
+    guest_access: qs(idPrefix + 'guest-access')?.value || 'managed',
     guest_password: String(qs(idPrefix + 'guest-password') ? qs(idPrefix + 'guest-password').value : ''),
     extra_packages: parseCommaList(qs(idPrefix + 'extra-packages') ? qs(idPrefix + 'extra-packages').value : ''),
     start: true
@@ -436,6 +439,7 @@ export function createProvisionedVmWithPrefix(idPrefix) {
     setProvisionProgressMessage('Provisioning-Request wird an den Host gesendet ...', 'info');
     provisioningHooks.setBanner('Provisioning: VM wird erstellt ...', 'info');
     return postJson('/provisioning/vms', payload, { __timeoutMs: 180000 }).then((response) => {
+      setInputValue(idPrefix + 'guest-access', 'managed');
       const vm = response && response.provisioned_vm ? response.provisioned_vm : {};
       const vmid = Number(vm.vmid || payload.vmid || 0);
       setProvisionProgressStep(1, 'done', 'ok');
