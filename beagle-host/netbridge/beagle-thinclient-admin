@@ -407,7 +407,7 @@ def run_app(screenshot_path: str = "") -> int:
             actions.setSpacing(8)
             shortcuts = [
                 ("Thinclient neu starten", lambda: self.thinclient_power_action("reboot"), False),
-                ("Stream neu starten", lambda: self.service_action("stream", "restart"), False),
+                ("Stream neu verbinden", lambda: self.service_action("stream", "restart"), False),
                 ("Agent neu starten", self.restart_agent, False),
             ]
             if not backend.guest_updates_managed_by_operator():
@@ -563,7 +563,7 @@ def run_app(screenshot_path: str = "") -> int:
             apply_button = QtWidgets.QPushButton("Streamprofil setzen")
             apply_button.setObjectName("primaryButton")
             apply_button.clicked.connect(self.set_selected_stream_profile)
-            restart_button = QtWidgets.QPushButton("Stream neu starten")
+            restart_button = QtWidgets.QPushButton("Stream neu verbinden")
             restart_button.clicked.connect(lambda: self.service_action("stream", "restart"))
             preset_layout.addWidget(self.stream_profile_combo)
             preset_layout.addWidget(apply_button)
@@ -1487,7 +1487,7 @@ def run_app(screenshot_path: str = "") -> int:
                     raise RuntimeError("Agent nicht erreichbar.")
                 if not result.get("ok"):
                     raise RuntimeError(str(result.get("error", "unbekannter Fehler")))
-                return f"Streamprofil gesetzt: {profile}. Falls bereits eine Sitzung laeuft, Stream neu starten."
+                return f"Streamprofil gesetzt: {profile}. Falls bereits eine Sitzung läuft, Stream neu verbinden."
             self._run_action("Stream", op)
 
         def set_overview_stream_profile(self) -> None:
@@ -1499,7 +1499,7 @@ def run_app(screenshot_path: str = "") -> int:
                     raise RuntimeError("Agent nicht erreichbar.")
                 if not result.get("ok"):
                     raise RuntimeError(str(result.get("error", "unbekannter Fehler")))
-                return f"Streamprofil gesetzt: {profile}. Falls bereits eine Sitzung läuft, Stream neu starten."
+                return f"Streamprofil gesetzt: {profile}. Falls bereits eine Sitzung läuft, Stream neu verbinden."
             self._run_action("Stream", op)
 
         def apply_custom_stream_profile(self) -> None:
@@ -1522,7 +1522,7 @@ def run_app(screenshot_path: str = "") -> int:
                     raise RuntimeError("Agent nicht erreichbar.")
                 if not result.get("ok"):
                     raise RuntimeError(str(result.get("error", "unbekannter Fehler")))
-                return "Custom-Streamprofil wurde gespeichert. Laufenden Stream neu starten, damit alle Werte aktiv werden."
+                return "Custom-Streamprofil wurde gespeichert. Laufenden Stream neu verbinden, damit alle Werte aktiv werden."
             self._run_action("Stream", op)
 
         def usb_action(self, action: str) -> None:

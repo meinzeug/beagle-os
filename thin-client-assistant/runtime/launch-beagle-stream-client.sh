@@ -54,6 +54,12 @@ source "$BEAGLE_STREAM_CLIENT_PAIRING_SH"
 # shellcheck disable=SC1090
 source "$BEAGLE_STREAM_CLIENT_RUNTIME_EXEC_SH"
 
+# NetBridge requests a new stream without restarting X11 or the guest desktop.
+stream_reconnect_file="${BEAGLE_STREAM_RECONNECT_FILE:-/run/beagle-os/stream-reconnect}"
+reconnect_seen=""
+if [[ -r "$stream_reconnect_file" ]]; then
+  IFS= read -r reconnect_seen < "$stream_reconnect_file" || true
+fi
 load_runtime_config
 # Runtime config comes from the installer defaults. Re-apply the manager/local
 # stream profile afterwards so live tuning and auto-quality overrides win.
@@ -61,6 +67,15 @@ if [[ -r "$BEAGLE_STREAM_CLIENT_STREAM_PROFILE_SH" ]]; then
   # shellcheck disable=SC1090
   source "$BEAGLE_STREAM_CLIENT_STREAM_PROFILE_SH"
 fi
+# A changed preset or renderer must go through the full normal startup path.
+stream_profile_revision() {
+  local profile
+  for profile in "${BEAGLE_STREAM_PROFILE_OVERRIDE_ENV:-}" "${beagle_stream_local_file:-}" "${CONFIG_FILE:-}"; do
+    if [[ -r "$profile" ]]; then sha256sum -- "$profile"; fi
+  done
+  return 0
+}
+startup_profile_revision="$(stream_profile_revision)"
 beagle_log_event "beagle-stream-client.start" "profile=${PVE_THIN_CLIENT_PROFILE_NAME:-default} host=${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_HOST:-UNSET} app=${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_APP:-Desktop}"
 
 BEAGLE_STREAM_CLIENT_LOG_DIR="${PVE_THIN_CLIENT_LOG_DIR:-${XDG_RUNTIME_DIR:-/tmp}/pve-thin-client}"
@@ -1122,6 +1137,7 @@ main() {
   fi
 
   local stream_exit=0 stream_attempt=1 max_attempts retry_delay stream_pid stream_start_line stream_forced_restart stream_unpaired_detected
+  local requested_generation=""
   local congestion_cap=0 cap_until=0 stream_attempt_bitrate="" next_cap
   local stream_log_fd poor_since restart_reason
   local app_lookup_port_fallback_used=0
@@ -1162,6 +1178,11 @@ main() {
     stream_pid=$!
     while kill -0 "$stream_pid" >/dev/null 2>&1; do
       beagle_stream_read_status "$stream_log_fd" "$SECONDS"
+      if [[ -r "$stream_reconnect_file" ]] && IFS= read -r requested_generation < "$stream_reconnect_file" &&
+          [[ -n "$requested_generation" && "$requested_generation" != "$reconnect_seen" ]]; then
+        reconnect_seen="$requested_generation"
+        restart_reason="user-reconnect"
+      fi
       if [[ -z "$restart_reason" ]] && (( poor_since >= 0 && SECONDS - poor_since >= 20 && stream_attempt < max_attempts )); then
         if next_cap="$(beagle_stream_congestion_bitrate "$stream_attempt_bitrate")"; then
           congestion_cap="$next_cap"
@@ -1196,6 +1217,23 @@ main() {
     # The client may detach from the wrapper or ignore TERM. Ensure a retry can
     # never leave an older video/audio session running beside the next one.
     stop_stale_beagle_stream_processes
+
+    if [[ "$restart_reason" == "user-reconnect" ]]; then
+      if declare -F beagle_stream_auto_profile_state_file >/dev/null; then
+        rm -f -- "$(beagle_stream_auto_profile_state_file)" || true
+      fi
+      if [[ "$(stream_profile_revision)" != "$startup_profile_revision" ]]; then
+        stream_exit=0
+        break
+      fi
+      congestion_cap=0
+      cap_until=0
+      stream_attempt=1
+      ensure_wg_peer
+      wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15 || true
+      sleep "$retry_delay"
+      continue
+    fi
 
     stream_unpaired_detected=0
     if tail -n +"$((stream_start_line + 1))" "$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null | grep -Eqi 'has not been paired|not been paired|please open moonlight to pair|unauthorized|not paired'; then

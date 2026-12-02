@@ -479,3 +479,22 @@ def test_local_quality_survives_managed_profile_refresh(tmp_path) -> None:
     managed.write_text("export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS=30\n")
     assert agent._stream_profile_status()["values"]["fps"] == "60"
     assert Path(agent.STREAM_PROFILE_FILE).stat().st_mode & 0o777 == 0o644
+
+
+def test_console_autologin_stream_reconnect_keeps_graphical_session(tmp_path, monkeypatch):
+    agent = _load(AGENT, "beagle_netbridge_agent_reconnect")
+    marker = tmp_path / "reconnect"
+    monkeypatch.setattr(agent, "STREAM_RECONNECT_FILE", str(marker))
+    monkeypatch.setattr(agent, "_native_stream_launcher_running", lambda: True)
+
+    def unexpected_unit_action(*args, **kwargs):
+        raise AssertionError("a stream reconnect must preserve the graphical console")
+
+    monkeypatch.setattr(agent, "_run", unexpected_unit_action)
+    control = agent.Agent.__new__(agent.Agent)
+    request = {"service": "stream", "action": "restart"}
+    assert control.service_action(request)["reconnect"] == "scheduled"
+    first = marker.read_text()
+    assert first.strip().isdigit() and marker.stat().st_mode & 0o777 == 0o644
+    assert control.service_action(request)["ok"]
+    assert marker.read_text() != first

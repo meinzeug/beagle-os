@@ -649,7 +649,7 @@ def run_tray() -> int:
                 label = presets.get(profile, {}).get("label", profile)
                 menu.addAction(label, lambda _=False, p=profile: self.action_set_stream_profile(p))
             menu.addSeparator()
-            menu.addAction("Stream neu starten",
+            menu.addAction("Stream neu verbinden",
                            lambda _=False: self.action_service("stream", "restart"))
 
         def _add_services_menu(self, parent, services: dict) -> None:
@@ -830,7 +830,7 @@ def run_tray() -> int:
                     return (APP_NAME, "Agent nicht erreichbar.")
                 if not result.get("ok"):
                     return (APP_NAME, f"Fehler: {result.get('error', 'unbekannt')}")
-                return (APP_NAME, f"Streamprofil gesetzt: {profile}.")
+                return (APP_NAME, f"Profil {profile} gespeichert. Mit „Stream neu verbinden“ jetzt anwenden.")
             self._run_action(op)
 
         def action_service(self, service: str, action: str = "restart") -> None:

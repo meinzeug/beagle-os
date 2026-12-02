@@ -193,6 +193,8 @@ STREAM_PRESETS = {
     },
 }
 
+STREAM_RECONNECT_FILE = "/run/beagle-os/stream-reconnect"
+
 MANAGED_SERVICES = {
     "usb_tunnel": "beagle-usb-tunnel.service",
     "camera_stream": "beagle-camera-stream.service",
@@ -435,9 +437,35 @@ def _write_stream_profile(request: dict) -> dict:
     return {"ok": True, "stream": _stream_profile_status()}
 
 
+def _native_stream_launcher_running() -> bool:
+    # Live media can run the graphical session under the console autologin.
+    pattern = r"/(usr|var)/local/lib/pve-thin-client/runtime/launch-beagle-stream-client[.]sh([ ]|$)"
+    return _run(["pgrep", "-u", "thinclient", "-f", pattern], timeout=4).returncode == 0
+
+
+def _request_native_reconnect() -> dict:
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(STREAM_RECONNECT_FILE),
+                                         delete=False, encoding="ascii") as handle:
+            handle.write(f"{time.monotonic_ns()}\n")
+            os.fchmod(handle.fileno(), 0o644)
+        try:
+            os.replace(handle.name, STREAM_RECONNECT_FILE)
+        except OSError:
+            os.unlink(handle.name)
+            raise
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "service": "stream", "action": "restart", "reconnect": "scheduled"}
+
+
 def _thinclient_status() -> dict:
     usb = _list_usb_devices()
     services = {name: _service_state(unit) for name, unit in MANAGED_SERVICES.items()}
+    if _native_stream_launcher_running():
+        receiving = _run(["pgrep", "-u", "thinclient", "-x", "beagle-stream"], timeout=4).returncode == 0
+        services["stream"] = {"unit": "beagle-stream", "active": "active" if receiving else "activating",
+                              "enabled": "via graphical session"}
     services["audio_input_bridge"] = {
         "unit": "beagle_audio_input_bridge.py",
         "active": "active" if _run(["pgrep", "-f", "beagle_audio_input_bridge.py"], timeout=4).returncode == 0 else "inactive",
@@ -965,6 +993,8 @@ class Agent:
         action = str(req.get("action", "restart")).strip()
         if service == "netbridge_agent" and action == "restart":
             return self.restart_agent()
+        if service == "stream" and action == "restart" and _native_stream_launcher_running():
+            return _request_native_reconnect()
         unit = MANAGED_SERVICES.get(service)
         if not unit:
             return {"ok": False, "error": "unknown service"}
