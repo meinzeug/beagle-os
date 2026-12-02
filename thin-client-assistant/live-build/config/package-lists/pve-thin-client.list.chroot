@@ -1,6 +1,7 @@
 live-boot
 linux-image-amd64
 systemd-sysv
+systemd-timesyncd
 plymouth
 plymouth-themes
 python3
