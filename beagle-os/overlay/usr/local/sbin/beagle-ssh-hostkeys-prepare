@@ -21,6 +21,7 @@ have_valid_host_keys() {
 
 STATE_DIR=""
 for candidate in \
+  "/run/beagle-live-medium/pve-thin-client/state" \
   "${LIVE_STATE_DIR:-/run/live/medium/pve-thin-client/state}" \
   "/run/live/medium/pve-thin-client/state" \
   "/lib/live/mount/medium/pve-thin-client/state"
@@ -34,8 +35,14 @@ done
 KEY_DIR=""
 if [[ -n "$STATE_DIR" ]]; then
   KEY_DIR="$STATE_DIR/ssh-hostkeys"
-  mount -o remount,rw "$STATE_DIR" >/dev/null 2>&1 || true
-  install -d -m 0700 "$KEY_DIR"
+  mount_target="$(findmnt -rn -o TARGET --target "$STATE_DIR" 2>/dev/null || true)"
+  case "$mount_target" in
+    /run/live/medium|/lib/live/mount/medium|/run/beagle-live-medium)
+      mount -o remount,rw "$mount_target" >/dev/null 2>&1 || true ;;
+  esac
+  if [[ ! -d "$KEY_DIR" ]] && ! install -d -m 0700 "$KEY_DIR" >/dev/null 2>&1; then
+    KEY_DIR=""
+  fi
 fi
 
 if [[ -n "$KEY_DIR" ]]; then
@@ -58,9 +65,11 @@ if [[ -n "$KEY_DIR" ]]; then
   for key_path in /etc/ssh/ssh_host_*_key; do
     [[ -s "$key_path" ]] || continue
     base_name="$(basename "$key_path")"
-    install -m 0600 "$key_path" "$KEY_DIR/$base_name"
-    if [[ -s "$key_path.pub" ]]; then
-      install -m 0644 "$key_path.pub" "$KEY_DIR/$base_name.pub"
+    if ! cmp -s "$key_path" "$KEY_DIR/$base_name"; then
+      install -m 0600 "$key_path" "$KEY_DIR/$base_name.new" && mv -f "$KEY_DIR/$base_name.new" "$KEY_DIR/$base_name"
+    fi
+    if [[ -s "$key_path.pub" ]] && ! cmp -s "$key_path.pub" "$KEY_DIR/$base_name.pub"; then
+      install -m 0644 "$key_path.pub" "$KEY_DIR/$base_name.pub.new" && mv -f "$KEY_DIR/$base_name.pub.new" "$KEY_DIR/$base_name.pub"
     fi
   done
 fi

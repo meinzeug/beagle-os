@@ -1088,6 +1088,8 @@ def stage_update(feed: dict, config: dict[str, str], *, force: bool = False) -> 
             last_error="",
         )
 
+    update_status(state="downloading", latest_version=version, current_slot=current_slot,
+                  current_version=installed, available=True, last_error="")
     archive_path, _ = download_payload(feed, config)
     target_slot = inactive_slot(current_slot)
     live_dir = medium / "live"
@@ -1616,6 +1618,13 @@ def main() -> int:
             payload = clear_health_failure()
         else:
             raise RuntimeError(f"unsupported command {args.command}")
+    except BusyError as exc:
+        # A long download holds the writer lock. Scheduled probes must not
+        # overwrite the active operation's state or record a spurious failure.
+        if args.command in {"scan", "mark-health-failed", "clear-health-failed"}:
+            return 0
+        print(f"beagle-update-client: {exc}", file=sys.stderr)
+        return 1
     except Exception as exc:
         log(f"command={args.command} error={exc}")
         try:
