@@ -144,23 +144,9 @@ if payload.get("source_revision") != expected_revision:
 PY
 }
 
-write_thin_client_artifact_stamp() {
-  local source_revision="$1"
-  python3 - "$THIN_CLIENT_ARTIFACT_STAMP" "$VERSION" "$source_revision" <<'PY'
-import json
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-
-path = Path(sys.argv[1])
-payload = {
-    "version": sys.argv[2],
-    "source_revision": sys.argv[3],
-    "generated_at": datetime.now(timezone.utc).isoformat(),
-}
-path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-PY
-  chmod 0644 "$THIN_CLIENT_ARTIFACT_STAMP" || true
+live_cache() {
+  python3 "$ROOT_DIR/scripts/lib/thinclient_live_cache.py" "$1" "$ROOT_DIR" "$2" \
+    "$THIN_CLIENT_ARTIFACT_STAMP" "$DIST_DIR/pve-thin-client-installer/live" "${3:-1}"
 }
 
 copy_if_missing_or_older() {
@@ -792,18 +778,29 @@ ensure_current_packaged_artifacts() {
     needs_package=1
   fi
 
+  local skip_live=0
+  if live_cache reuse "$source_revision" "$needs_package"; then
+    skip_live=1
+  else
+    needs_package=1
+  fi
   if [[ "$needs_package" -eq 1 ]]; then
-    if ! BEAGLE_PACKAGE_INCLUDE_SERVER_RELEASE_ARTIFACTS="$BEAGLE_HOST_BUILD_SERVER_RELEASE_ARTIFACTS" \
+    if ! SKIP_THIN_CLIENT_BUILD="$skip_live" \
+      BEAGLE_PACKAGE_INCLUDE_SERVER_RELEASE_ARTIFACTS="$BEAGLE_HOST_BUILD_SERVER_RELEASE_ARTIFACTS" \
       BEAGLE_PACKAGE_INCLUDE_ENDPOINT_INSTALLER_ISO=0 \
       "$ROOT_DIR/scripts/package.sh"; then
       echo "Local package build failed; attempting to hydrate required artifacts from public release mirror." >&2
       hydrate_packaged_artifacts_from_public_release
       rebuild_packaged_payload_from_live_assets "local package build fallback after mirror hydration" || true
       recover_packaged_artifacts_from_existing_builds
+      return 0
+    fi
+    if [[ "$skip_live" == 1 ]]; then
+      live_cache reused "$source_revision"
+    else
+      live_cache built "$source_revision"
     fi
   fi
-
-  write_thin_client_artifact_stamp "$source_revision"
 }
 
 # Fast path: if bootstrap is missing but the ISO is already deployed, build it
