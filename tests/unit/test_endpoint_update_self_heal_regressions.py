@@ -977,3 +977,40 @@ def test_real_archive_stage_preserves_existing_boot_slots(tmp_path, monkeypatch,
     assert (live_dir / "a" / "vmlinuz").read_bytes() == b"a"
     assert (live_dir / "current").readlink() == Path("a")
     assert not (live_dir / ".update-b").exists()
+
+
+def test_throttled_update_resumes_only_the_same_verified_revision(tmp_path, monkeypatch):
+    import hashlib
+    module = _load_update_client_module()
+    revision = b"new rolling payload"
+    sha = hashlib.sha256(revision).hexdigest()
+    filename = "pve-thin-client-usb-payload-latest.tar.gz"
+    url = "https://srv1/beagle-downloads/" + filename
+    version = "8.3.20"
+    cache = tmp_path / version
+    cache.mkdir()
+    (cache / "payload.part").write_bytes(b"old revision")
+    (cache / "partial-sha256").write_text("a" * 64)
+    events = []
+    def fetch(args, **kwargs):
+        part = Path(args[args.index("-o") + 1])
+        assert args[args.index("--limit-rate") + 1] == "512k"
+        data = part.read_bytes() if part.exists() else b""
+        events.append(data)
+        if len(events) == 1:
+            part.write_bytes(revision[:4])
+            raise module.subprocess.CalledProcessError(28, ["curl"])
+        part.write_bytes(data + revision[4:])
+    monkeypatch.setattr(module, "CACHE_ROOT", tmp_path)
+    monkeypatch.setattr(module, "is_idle_for_reboot", lambda: False)
+    monkeypatch.setattr(module, "guard_volatile_download", lambda _: 0)
+    monkeypatch.setattr(module.subprocess, "run", fetch)
+    feed = {"latest_version": version, "payload_sha256": sha, "payload_url": url,
+            "payload_filename": filename, "payload_size": len(revision)}
+    config = {"PVE_THIN_CLIENT_BEAGLE_MANAGER_URL": "https://srv1/beagle-api"}
+    with pytest.raises(RuntimeError, match="timed out"):
+        module.download_payload(feed, config)
+    path, _ = module.download_payload(feed, config)
+    assert events == [b"", revision[:4]]
+    assert path.read_bytes() == revision
+    assert not (cache / "payload.part").exists()

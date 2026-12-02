@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/lib/disk_guardrails.sh"
 source "$ROOT_DIR/scripts/lib/artifact_lock.sh"
+source "$ROOT_DIR/scripts/lib/artifact_archive.sh"
 beagle_artifact_lock_acquire "package"
 DIST_DIR="$ROOT_DIR/dist"
 PACKAGE_RUNTIME_DIR="${BEAGLE_PACKAGE_RUNTIME_DIR:-$ROOT_DIR/.build/package-runtime}"
@@ -290,7 +291,7 @@ rsync -a --delete \
 
 (
   cd /
-  tar -czf "$DIST_DIR/$USB_PAYLOAD_LATEST_NAME" \
+  beagle_write_tar_gz "$DIST_DIR/$USB_PAYLOAD_LATEST_NAME" \
     -C "$ROOT_DIR" thin-client-assistant \
     -C "$ROOT_DIR" scripts \
     -C "$ROOT_DIR" README.md \

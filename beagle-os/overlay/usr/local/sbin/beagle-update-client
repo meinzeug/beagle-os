@@ -911,6 +911,16 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
         if sha256sum(archive_path).lower() == expected_sha:
             return archive_path, version
         archive_path.unlink()
+    partial = archive_path.with_name("payload.part")
+    checksum_file = target_dir / "partial-sha256"
+    if not checksum_file.is_file() or checksum_file.read_text().strip() != expected_sha:
+        partial.unlink(missing_ok=True)
+        checksum_file.write_text(expected_sha + "\n")
+    if partial.is_file() and payload_size and partial.stat().st_size >= payload_size:
+        if partial.stat().st_size == payload_size and sha256sum(partial) == expected_sha:
+            partial.replace(archive_path)
+            return archive_path, version
+        partial.unlink()
     # Never download a system-image payload into the RAM-backed volatile cache;
     # this is what froze the live thin client when the USB medium was full.
     max_filesize = guard_volatile_download(payload_size)
@@ -922,24 +932,35 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
     if not payload_pin and same_host(payload_url, manager_url):
         payload_pin = config.get("PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY", "").strip()
         payload_ca_cert = manager_ca_cert
+    limit_kib = 0
+    timeout = PAYLOAD_DOWNLOAD_MAX_TIME_SECONDS
+    if not is_idle_for_reboot():
+        limit_kib = max(0, int(config.get("PVE_THIN_CLIENT_UPDATE_ACTIVE_DOWNLOAD_KIB", "512")))
+        if limit_kib and payload_size:
+            timeout = max(timeout, payload_size // (limit_kib * 1024) + 600)
     args = curl_args_for_url(
         payload_url,
         pinned_pubkey=payload_pin,
         ca_cert=payload_ca_cert,
-        max_time=PAYLOAD_DOWNLOAD_MAX_TIME_SECONDS,
+        max_time=timeout,
     )
+    if limit_kib:
+        args.extend(["--limit-rate", f"{limit_kib}k"])
     args.extend(["-L", "--max-redirs", "0", "--retry", "4", "--retry-delay", "3", "--continue-at", "-"])
     if max_filesize > 0:
         args.extend(["--max-filesize", str(max_filesize)])
     if PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT > 0 and PAYLOAD_DOWNLOAD_LOW_SPEED_TIME > 0:
         args.extend(["--speed-limit", str(PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT), "--speed-time", str(PAYLOAD_DOWNLOAD_LOW_SPEED_TIME)])
-    args.extend(["-o", str(archive_path), payload_url])
+    args.extend(["-o", str(partial), payload_url])
     try:
         subprocess.run(args, check=True)
     except subprocess.CalledProcessError as exc:
+        if exc.returncode in {33, 36}:
+            partial.unlink(missing_ok=True)
+            raise UpdateDeferred("host could not resume the update transfer; retrying on the next scan") from exc
         if exc.returncode == 63:
             try:
-                archive_path.unlink()
+                partial.unlink()
             except OSError:
                 pass
             raise RuntimeError(
@@ -954,7 +975,12 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
                 "payload download timed out or stalled; scan aborted to keep the thin client responsive"
             ) from exc
         raise
-    verify_sha256(archive_path, str(feed.get("payload_sha256", "")).strip())
+    try:
+        verify_sha256(partial, expected_sha)
+    except RuntimeError:
+        partial.unlink(missing_ok=True)
+        raise
+    partial.replace(archive_path)
     return archive_path, version
 
 
