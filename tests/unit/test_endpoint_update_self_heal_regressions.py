@@ -711,7 +711,7 @@ def test_update_client_refuses_payload_download_into_ram_backed_cache() -> None:
     assert "max_filesize = guard_volatile_download(payload_size)" in script
     assert "--max-filesize" in script
     # extraction must also avoid the RAM-backed /tmp tmpfs
-    assert "extract_root = archive_path.parent" in script
+    assert "if path_is_ram_backed(live_dir):" in script
 
 
 def test_guard_volatile_download_defers_on_ram_backed_cache() -> None:
@@ -926,3 +926,54 @@ def test_host_status_supplies_size_only_when_version_and_hash_match():
     assert module.normalize_host_feed(feed, config, '8.3.19', status)['payload_size'] == 1432246878
     with pytest.raises(RuntimeError, match='version does not match'):
         module.normalize_host_feed(feed, config, '8.3.19', {**status, 'version': '8.3.21'})
+
+@pytest.mark.parametrize("outcome", ["valid", "corrupt", "low_space", "different_boot", "pending_boot"])
+def test_real_archive_stage_preserves_existing_boot_slots(tmp_path, monkeypatch, outcome):
+    import hashlib
+    import io
+    import tarfile
+
+    module = _load_update_client_module()
+    live_dir = tmp_path / "live"
+    for slot in ("a", "b"):
+        (live_dir / slot).mkdir(parents=True)
+        (live_dir / slot / "vmlinuz").write_bytes(slot.encode())
+    (live_dir / "current").symlink_to("a")
+    status = {"pending_reboot": outcome == "pending_boot"}
+    monkeypatch.setattr(module, "live_medium", lambda: tmp_path)
+    monkeypatch.setattr(module, "ensure_slot_layout", lambda *_, **_kw: (tmp_path, "a"))
+    monkeypatch.setattr(module, "load_json", lambda *args: status)
+    monkeypatch.setattr(module, "STAGED_MANIFEST_FILE", tmp_path / "manifest")
+    monkeypatch.setattr(module, "current_version", lambda *args: "1")
+    monkeypatch.setattr(module, "running_slot", lambda: "b" if outcome == "different_boot" else "a")
+    monkeypatch.setattr(module, "path_is_ram_backed", lambda _: False)
+    monkeypatch.setattr(module, "free_bytes", lambda _: 0 if outcome == "low_space" else 10**10)
+    monkeypatch.setattr(module, "update_status", lambda **changes: changes)
+    images = {name: name.encode() for name in ("vmlinuz", "initrd.img", "filesystem.squashfs")}
+    sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in images.items())
+    if outcome == "corrupt":
+        sums = ("0" * 64) + sums[64:]
+    archive = tmp_path / "payload.tar.gz"
+    with tarfile.open(archive, "w:gz") as payload:
+        for name, data in {**images, "SHA256SUMS": sums.encode(), "unneeded": b"unused"}.items():
+            entry = tarfile.TarInfo("dist/pve-thin-client-installer/live/" + name)
+            entry.size = len(data)
+            payload.addfile(entry, io.BytesIO(data))
+    monkeypatch.setattr(module, "download_payload", lambda *_: (archive, "2"))
+    feed = {"available": True, "latest_version": "2"}
+    if outcome in {"valid", "pending_boot"}:
+        result = module.stage_update(feed, {})
+        if outcome == "valid":
+            assert result["staged_slot"] == "b"
+            assert (live_dir / "b" / "vmlinuz").read_bytes() == images["vmlinuz"]
+            assert not (live_dir / "b" / "unneeded").exists()
+        else:
+            assert result == status
+    else:
+        with pytest.raises(RuntimeError, match={"low_space": "free space", "corrupt": "checksum", "different_boot": "booted slot"}[outcome]):
+            module.stage_update(feed, {})
+    if outcome != "valid":
+        assert (live_dir / "b" / "vmlinuz").read_bytes() == b"b"
+    assert (live_dir / "a" / "vmlinuz").read_bytes() == b"a"
+    assert (live_dir / "current").readlink() == Path("a")
+    assert not (live_dir / ".update-b").exists()
