@@ -534,6 +534,11 @@ install_beagle_stream_client_into_rootfs() {
     patchelf --set-rpath '\$ORIGIN/../lib:/opt/beagle-stream-client/usr/lib' "$binary"
   done
 
+  if [[ "$DEBIAN_ARCH" == amd64 ]]; then
+    install -Dm0644 "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/lib/tmpfiles.d/beagle-stream-drivers.conf" \
+      "$ROOTFS_DIR/usr/lib/tmpfiles.d/beagle-stream-drivers.conf"
+  fi
+
   cat > "$wrapper_path" <<'EOF'
 #!/bin/sh
 set -eu

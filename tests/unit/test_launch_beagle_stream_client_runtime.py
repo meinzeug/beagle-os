@@ -19,12 +19,20 @@ def test_launcher_has_audio_host_down_recovery_logic() -> None:
 
 
 def test_launcher_forces_repair_when_running_stream_reports_app_or_tls_error() -> None:
-    text = LAUNCHER.read_text(encoding="utf-8")
-    assert "beagle-stream-client.repair-trigger" in text
-    assert "reason=applist-or-pairing" in text
-    assert '"applist" request failed' in text
-    assert "Failed to find application" in text
-    assert "Server certificate mismatch" in text
+    script = """
+        set -eu
+        RUNTIME_SCRIPT_DIR=$1
+        source "$RUNTIME_SCRIPT_DIR/beagle_stream_client_runtime_exec.sh"
+        exec 3<<<"$2"
+        restart_reason=""
+        beagle_stream_read_status 3 0
+        printf '%s' "$restart_reason"
+    """
+    for message in ('"applist" request failed', "Failed to find application", "Server certificate mismatch"):
+        result = subprocess.check_output(
+            ["bash", "-c", script, "bash", str(LAUNCHER.parent), message], text=True
+        )
+        assert result == "applist-or-pairing"
 
 
 def _write_executable(path: Path, text: str) -> None:
@@ -160,6 +168,7 @@ def test_launcher_restores_wireguard_peer_with_base64_padding_from_state_file(tm
     runtime_exec_sh = stubs / "runtime_exec.sh"
     runtime_exec_sh.write_text(
         "#!/usr/bin/env bash\n"
+        "beagle_stream_read_status() { return 0; }\n"
         "build_stream_args() {\n"
         "  local -n out_ref=$1\n"
         "  out_ref=(\"$(beagle_stream_client_bin)\" stream \"$(beagle_stream_client_app)\")\n"

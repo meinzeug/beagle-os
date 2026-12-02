@@ -469,3 +469,13 @@ def test_vm_restores_printer_only_on_its_configured_agent(tmp_path, monkeypatch)
     assert client.restore_pinned_printers("10.88.1.1", 47100, empty) == restored
     assert client.restore_pinned_printers("10.88.1.1", 47100, restored) == restored
     assert calls == [("10.88.1.1", 47100, {**device, "op": "add_static", "port": 631, "rp": "ipp/print"})]
+
+def test_local_quality_survives_managed_profile_refresh(tmp_path) -> None:
+    agent = _load(AGENT, "beagle_netbridge_local_profile")
+    managed = tmp_path / "stream-profile.env"
+    agent.MANAGED_STREAM_PROFILE = str(managed)
+    agent.STREAM_PROFILE_FILE = str(tmp_path / "stream-local-profile.env")
+    assert agent._write_stream_profile({"profile": "smooth"})["ok"]
+    managed.write_text("export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FPS=30\n")
+    assert agent._stream_profile_status()["values"]["fps"] == "60"
+    assert Path(agent.STREAM_PROFILE_FILE).stat().st_mode & 0o777 == 0o644

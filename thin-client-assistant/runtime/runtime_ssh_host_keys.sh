@@ -74,9 +74,9 @@ persist_runtime_ssh_host_keys() {
   for key_path in "$ssh_dir"/ssh_host_*_key; do
     [[ -s "$key_path" ]] || continue
     base_name="$(basename "$key_path")"
-    install -m 0600 "$key_path" "$persistent_key_dir/$base_name"
+    install -C -m 0600 "$key_path" "$persistent_key_dir/$base_name"
     if [[ -s "$key_path.pub" ]]; then
-      install -m 0644 "$key_path.pub" "$persistent_key_dir/$base_name.pub"
+      install -C -m 0644 "$key_path.pub" "$persistent_key_dir/$base_name.pub"
     fi
   done
 }

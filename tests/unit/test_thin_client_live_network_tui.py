@@ -271,7 +271,9 @@ def test_runtime_getty_override_uses_systemd_safe_user_escape() -> None:
 def test_live_ssh_hostkey_prepare_degrades_when_state_dir_is_read_only() -> None:
     script = SSH_HOSTKEY_PREPARE.read_text(encoding="utf-8")
 
-    assert 'if ! install -d -m 0700 "$KEY_DIR" >/dev/null 2>&1; then' in script
+    assert '[[ ! -d "$KEY_DIR" ]] && ! install -d -m 0700 "$KEY_DIR"' in script
+    assert 'cmp -s "$key_path" "$KEY_DIR/$base_name"' in script
+    assert script == (ROOT / "beagle-os/overlay/usr/local/sbin/beagle-ssh-hostkeys-prepare").read_text()
     assert 'KEY_DIR=""' in script
 
 

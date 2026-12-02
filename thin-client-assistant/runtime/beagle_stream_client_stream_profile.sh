@@ -18,6 +18,18 @@ if [[ -r "$BEAGLE_STREAM_PROFILE_OVERRIDE_ENV" ]]; then
   source "$BEAGLE_STREAM_PROFILE_OVERRIDE_ENV"
 fi
 
+# The local display preference survives manager check-ins and A/B updates.
+beagle_stream_local_file="${BEAGLE_NETBRIDGE_STREAM_PROFILE_FILE:-}"
+if [[ -z "$beagle_stream_local_file" ]]; then
+  beagle_stream_local_dir="/run/live/medium/pve-thin-client/state"
+  [[ -d "$beagle_stream_local_dir" ]] || beagle_stream_local_dir="$(dirname "$BEAGLE_STREAM_PROFILE_OVERRIDE_ENV")"
+  beagle_stream_local_file="$beagle_stream_local_dir/stream-local-profile.env"
+fi
+if [[ -r "$beagle_stream_local_file" ]]; then
+  # shellcheck disable=SC1090
+  source "$beagle_stream_local_file"
+fi
+
 beagle_stream_client_video_decoder() {
   local configured
   configured="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VIDEO_DECODER:-auto}"
@@ -357,7 +369,12 @@ beagle_stream_apply_link_safety_profile() {
 
   # A negotiated 100 Mbit/s Ethernet link can carry the Full HD desktop
   # profile. Keep headroom for the tunnel, audio and other household traffic.
-  if (( link_mbps >= 40 )); then
+  if (( link_mbps >= 80 )) && [[ "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PRESET:-auto}" =~ ^(smooth|lan-ultra)$ ]]; then
+    # Explicit motion profiles can use up to 40% of a Fast Ethernet link.
+    max_fps=60
+    max_bitrate=$((link_mbps * 400))
+    max_packet_size=1152
+  elif (( link_mbps >= 40 )); then
     max_fps=30
     max_bitrate=16000
     max_packet_size=1152
