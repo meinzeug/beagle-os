@@ -34,6 +34,27 @@ Die Werte gelten für diese Hardware und diesen Anschluss. Eine erneute Verbindu
 
 Jeder Wechsel wird alle 40 ms über rund 1,25 s abgetastet. Das Programm vergleicht den Grünkanal auf einem festen Raster in 8 × 8 Blöcken. `first_stable_95_ms` bezeichnet die erste Probe, ab der alle weiteren Proben mindestens 0,95 erreichen. Mit `--require-stable` liefert eine verfehlte Schwelle den Exitcode 1. Für einen Lasttest ohne erzwungenes Qualitätsziel lässt sich die Option weglassen. Mit `--duration-ms 4000` werden langsamer scharf werdende Bilder vier Sekunden lang gemessen. Die tatsächlichen Einzelwerte stehen in der JSON-Ausgabe.
 
+### Zwischen zwei Anwendungen wechseln
+
+Auf der VM ein Testdokument in LibreOffice Writer und ein statisches Testbild in Chrome öffnen. Zuerst Chrome und danach Writer in den Vordergrund holen. Die beiden angegebenen Titelfragmente müssen die Fenster eindeutig bezeichnen. Der Referenzlauf prüft den Fokus vor jeder Aufnahme und kehrt zum ersten Fenster zurück.
+
+```bash
+sleep 5 && python3 measure.py reference /tmp/app-reference.json \
+  --applications 'Beagle-Fensterprobe' 'Beagle · Fensterwechsel · Bild'
+```
+
+Die Referenzdatei auf den Thin Client kopieren und den nativen Stream fokussieren. Der Client sendet Alt+Tab und vergleicht seine Bildausgabe mit dem erwarteten Anwendungsfenster. Die Zeitmessung beginnt beim Drücken von Alt.
+
+```bash
+DISPLAY=:0 python3 measure.py measure /tmp/app-reference.json \
+  --applications 'Beagle-Fensterprobe' 'Beagle · Fensterwechsel · Bild' \
+  --y-offset 60 --count 6 --duration-ms 2500 --require-stable
+```
+
+Am 3. Dezember 2026 erreichten sechs geprüfte Wechsel auf der physischen Strecke dauerhaft SSIM 0,95. Das Writer-Dokument brauchte 384–520 ms, das Foto in Chrome 1130–1212 ms. Für jede Einzelmessung wurden die beiden Testfenster in die Umschaltreihenfolge gebracht und das gewählte Fenster nach dem Tastendruck auf der VM bestätigt.
+
+Bei einer weiteren Messung mit laufendem Systemdownload erhöhte eine zusätzliche Verzögerung die gemessene Netzrundlaufzeit von 30 auf 75 ms. Der Client zeigte 30,03 Bildwechsel/s. Alle 18 Tastendrücke kamen an, der Median der sichtbaren Reaktion betrug 135 ms und der höchste Wert 437 ms. Nach Ende des Tests betrug die Rundlaufzeit wieder 29 ms.
+
 ## Historischer Infrastrukturtest vom 19. April 2026
 
 The April checks recorded the following host and guest prerequisites on VM 192.

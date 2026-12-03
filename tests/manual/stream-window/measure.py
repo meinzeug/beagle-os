@@ -51,6 +51,15 @@ class Display:
         self.key_event(self.display, code, 0, 10)
         self.sync(self.display, 0)
 
+    def switch_application(self):
+        alt = self.keycode(self.display, 0xffe9)  # XK_Alt_L
+        tab = self.keycode(self.display, 0xff09)  # XK_Tab
+        # Hold the modifier across several input polls at either end of the stream.
+        for keycode, pressed, pause in ((alt, 1, .10), (tab, 1, .08), (tab, 0, .10), (alt, 0, 0)):
+            self.key_event(self.display, keycode, pressed, 0)
+            self.sync(self.display, 0)
+            time.sleep(pause)
+
     def capture(self):
         image = self.get_image(self.display, self.root, 120, 216 + self.y_offset, WIDTH, HEIGHT, 0xffffffff, 2)
         if not image:
@@ -96,22 +105,29 @@ def active_property(name):
     return subprocess.check_output(["xprop", "-id", active, name], text=True)
 
 
-def reference(display):
-    if "Beagle · Fensterwechsel" not in active_property("_NET_WM_NAME"):
+def reference(display, titles=None):
+    if not titles and "Beagle · Fensterwechsel" not in active_property("_NET_WM_NAME"):
         raise ValueError("open the fullscreen window-switch fixture first")
     result = []
-    for key, title in (("1", "Tabelle"), ("2", "Bild"), ("1", "Tabelle")):
-        display.send(key)
+    if titles:
+        expected = [titles[0], titles[1], titles[0]]
+    else:
+        expected = [f"Beagle · Fensterwechsel · {scene}" for scene in ("Tabelle", "Bild", "Tabelle")]
+    for index, title in enumerate(expected):
+        if not titles:
+            display.send(("1", "2", "1")[index])
+        elif index:
+            display.switch_application()
         time.sleep(0.6)
-        if f"Beagle · Fensterwechsel · {title}" not in active_property("_NET_WM_NAME"):
-            raise ValueError(f"fixture did not display {title}, check focus and the installed wallpaper")
+        if title not in active_property("_NET_WM_NAME"):
+            raise ValueError(f"expected foreground window containing {title!r}, check focus and switching order")
         result.append(display.capture())
     if similarity(blocks(result[0]), blocks(result[2])) < 0.998 or similarity(blocks(result[0]), blocks(result[1])) > 0.7:
         raise ValueError("fixture did not switch between two stable, distinct views")
     return [base64.b64encode(frame).decode("ascii") for frame in result[:2]]
 
 
-def measure(display, references, count, duration_ms):
+def measure(display, references, count, duration_ms, titles=None):
     results = []
     for index in range(count):
         if "BeagleStream" not in active_property("WM_CLASS"):
@@ -128,14 +144,18 @@ def measure(display, references, count, duration_ms):
         settle_ms = round((time.monotonic() - settle_start) * 1000)
         frames = []
         start = time.monotonic()
-        display.send("b")
+        if titles:
+            display.switch_application()
+        else:
+            display.send("b")
         for frame_nr in range(1 + duration_ms // 40):
             time.sleep(max(0, start + frame_nr * .04 - time.monotonic()))
             image = display.capture()
             frames.append((round((time.monotonic() - start) * 1000, 1), image))
         scores = [(t, similarity(blocks(frame), target)) for t, frame in frames]
         stable = next((t for n, (t, _) in enumerate(scores) if all(s >= .95 for _, s in scores[n:])), None)
-        results.append({"window": "image" if index % 2 == 0 else "table", "first_stable_95_ms": stable,
+        label = (titles or ("table", "image"))[(index + 1) % 2]
+        results.append({"window": label, "first_stable_95_ms": stable,
                         "baseline_ssim": round(baseline, 5), "baseline_wait_ms": settle_ms,
                         "final_ssim": round(scores[-1][1], 5), "series": [(t, round(s, 4)) for t, s in scores]})
     return results
@@ -147,19 +167,25 @@ def main():
     parser.add_argument("references", type=Path)
     parser.add_argument("--y-offset", type=int, default=0, help="top letterbox height in physical pixels")
     parser.add_argument("--count", type=int, default=8)
+    parser.add_argument("--applications", nargs=2, metavar=("FIRST_TITLE", "SECOND_TITLE"),
+                        help="alternate two real application windows with Alt+Tab, starting in the first")
     parser.add_argument("--duration-ms", type=int, default=1240, help="sample each transition for 200 to 10000 milliseconds")
     parser.add_argument("--require-stable", action="store_true", help="fail if any view misses 0.95 within the sampled window")
     args = parser.parse_args()
+    if args.applications:
+        first, second = args.applications
+        if not first.strip() or not second.strip() or first in second or second in first:
+            parser.error("supply two distinct window title fragments")
     display = Display(args.y_offset)
     if args.mode == "reference":
-        args.references.write_text(json.dumps(reference(display)) + "\n")
+        args.references.write_text(json.dumps(reference(display, args.applications)) + "\n")
     else:
         references = [blocks(base64.b64decode(v, validate=True)) for v in json.loads(args.references.read_text())]
         if len(references) != 2 or not 1 <= args.count <= 100:
             parser.error("two references and 1 to 100 switches required")
         if not 200 <= args.duration_ms <= 10000:
             parser.error("duration must be 200 to 10000 milliseconds")
-        results = measure(display, references, args.count, args.duration_ms)
+        results = measure(display, references, args.count, args.duration_ms, args.applications)
         print(json.dumps(results))
         if args.require_stable and any(row["first_stable_95_ms"] is None for row in results):
             raise SystemExit(1)
