@@ -553,7 +553,7 @@ installer_ui_is_text() {
 
 resolve_tty_path() {
   local path="/dev/tty"
-  if [[ -r "$path" && -w "$path" ]]; then
+  if [[ -c "$path" ]] && ( : <>"$path" ) 2>/dev/null; then
     printf '%s\n' "$path"
     return 0
   fi

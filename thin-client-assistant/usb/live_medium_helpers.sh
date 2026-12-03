@@ -71,6 +71,8 @@ candidate_live_asset_dir() {
     live_dir="$target/pve-thin-client/live"
   elif [[ -z "$live_dir" && -f "$target/filesystem.squashfs" ]]; then
     live_dir="$target"
+  elif [[ -z "$live_dir" && -f "$target/live/filesystem.squashfs" ]]; then
+    live_dir="$target/live"
   fi
 
   if [[ -z "$live_dir" ]]; then
