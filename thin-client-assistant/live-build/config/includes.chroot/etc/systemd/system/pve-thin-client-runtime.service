@@ -11,10 +11,8 @@ Wants=plymouth-quit-wait.service network.target pve-thin-client-network-menu.ser
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/lib/pve-thin-client/runtime/runtime_getty_session_owner.sh
-StandardInput=tty-force
 StandardOutput=journal
 StandardError=journal
-TTYPath=/dev/tty1
 
 [Install]
 WantedBy=multi-user.target

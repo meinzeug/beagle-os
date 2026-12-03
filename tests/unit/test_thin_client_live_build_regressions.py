@@ -184,12 +184,16 @@ def test_runtime_service_bootstraps_getty_session_without_owning_x11_tty() -> No
     assert "ExecStart=/usr/local/lib/pve-thin-client/runtime/runtime_getty_session_owner.sh" in unit
     assert "Wants=plymouth-quit-wait.service network.target pve-thin-client-network-menu.service beagle-thin-client-prepare.service getty@tty1.service" in unit
     assert "Conflicts=getty@tty1.service" not in unit
+    assert "StandardInput=tty" not in unit
+    assert "TTYPath=" not in unit
     assert "User=thinclient" not in unit
     assert "ExecStart=/usr/local/bin/pve-thin-client-start-x11" not in unit
     assert owner_script.exists()
     assert owner_script.stat().st_mode & 0o111
     assert '"$SYSTEMCTL_BIN" cat "$GETTY_UNIT"' in owner_script.read_text(encoding="utf-8")
     assert 'list-unit-files "$GETTY_UNIT"' not in owner_script.read_text(encoding="utf-8")
+    assert '"$SYSTEMCTL_BIN" start --no-block "$GETTY_UNIT"' in owner_script.read_text(encoding="utf-8")
+    assert 'restart --no-block "$GETTY_UNIT"' not in owner_script.read_text(encoding="utf-8")
     assert 'PVE_THIN_CLIENT_X11_RESTART_ON_EXIT:-1' in login_shell_text
     assert 'PVE_THIN_CLIENT_X11_RESTART_DELAY:-3' in login_shell_text
     assert login_shell_text.index('/usr/local/bin/pve-thin-client-start-x11') < login_shell_text.index('exec /bin/bash --login')

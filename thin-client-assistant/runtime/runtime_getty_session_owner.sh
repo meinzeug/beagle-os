@@ -31,10 +31,6 @@ fi
 "$SYSTEMCTL_BIN" unmask "$GETTY_UNIT" >/dev/null 2>&1 || true
 "$SYSTEMCTL_BIN" enable "$GETTY_UNIT" >/dev/null 2>&1 || true
 
-if "$SYSTEMCTL_BIN" is-active --quiet "$GETTY_UNIT"; then
-  "$SYSTEMCTL_BIN" restart --no-block "$GETTY_UNIT"
-else
-  "$SYSTEMCTL_BIN" start --no-block "$GETTY_UNIT"
-fi
+"$SYSTEMCTL_BIN" start --no-block "$GETTY_UNIT"
 
 log_event "state=active unit=${GETTY_UNIT} mode=${boot_mode}"
