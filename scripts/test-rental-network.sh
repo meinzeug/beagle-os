@@ -61,10 +61,13 @@ listener public 8080
 sleep .35
 check() {
   local expected=$1 ns=$2 destination=$3 outcome=blocked
-  if ip netns exec "$ns" curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 "http://$destination/" >/dev/null 2>&1; then outcome=allowed; fi
+  local -a scope=()
+  if [[ "$ns" != host ]]; then scope=(ip netns exec "$ns"); fi
+  if "${scope[@]}" curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 "http://$destination/" >/dev/null 2>&1; then outcome=allowed; fi
   printf '%-7s -> %-23s %s\n' "$ns" "$destination" "$outcome"
   [[ "$outcome" == "$expected" ]]
 }
+check allowed host 192.168.123.12:47989
 check allowed peer1 192.168.123.12:47989
 check allowed peer2 192.168.123.13:47989
 check allowed vm1 10.88.1.1:47103

@@ -79,8 +79,9 @@ def render(configs, manager, wg="wg-beagle"):
     iifname "bgr*" jump guest
   }}
   chain guest {{
-    ether type arp arp daddr ip {GATEWAY} accept
-    ether type arp iifname . arp daddr ip @tap_ips accept
+    ether type arp iifname . arp saddr ip @tap_ips arp daddr ip {GATEWAY} accept
+    ether type arp iifname . arp saddr ip @tap_ips iifname . arp daddr ip @tap_ips accept
+    ether type arp arp operation request arp saddr ip 0.0.0.0 iifname . arp daddr ip @tap_ips accept
     ether type ip ip saddr 0.0.0.0 udp sport 68 udp dport 67 accept
     ether type ip iifname . ip saddr @tap_ips accept
     drop
@@ -106,6 +107,7 @@ table inet beagle_rental {{
     iifname "{wg}" ip saddr @client_ips drop
   }}
   chain guest_to_host {{
+    ct direction reply ct state established accept
     ip daddr {GATEWAY} udp dport {{ 53, 67 }} accept
     ip daddr {GATEWAY} tcp dport 53 accept
     tcp dport 443 accept
