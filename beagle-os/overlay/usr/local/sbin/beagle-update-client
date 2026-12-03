@@ -953,7 +953,16 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
         args.extend(["--speed-limit", str(PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT), "--speed-time", str(PAYLOAD_DOWNLOAD_LOW_SPEED_TIME)])
     args.extend(["-o", str(partial), payload_url])
     try:
-        subprocess.run(args, check=True)
+        for attempt in range(3):
+            try:
+                subprocess.run(args, check=True)
+                break
+            except subprocess.CalledProcessError as transfer_error:
+                # curl's default retry list excludes partial transfers and TLS read EOFs.
+                if transfer_error.returncode not in {18, 52, 55, 56} or attempt == 2:
+                    raise
+                log("update connection interrupted; resuming the same payload")
+                time.sleep(3)
     except subprocess.CalledProcessError as exc:
         if exc.returncode in {33, 36}:
             partial.unlink(missing_ok=True)

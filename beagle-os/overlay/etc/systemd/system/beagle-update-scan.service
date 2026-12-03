@@ -7,6 +7,6 @@ After=beagle-live-medium.service
 Wants=beagle-live-medium.service
 
 [Service]
-Type=oneshot
+Type=exec
 TimeoutStartSec=20min
 ExecStart=/usr/local/sbin/beagle-update-client scan --auto-apply-if-idle

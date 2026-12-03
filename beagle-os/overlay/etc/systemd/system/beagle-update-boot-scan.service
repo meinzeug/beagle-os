@@ -4,7 +4,7 @@ After=beagle-thin-client-prepare.service beagle-healthcheck.service network-onli
 Wants=beagle-healthcheck.service network-online.target
 
 [Service]
-Type=oneshot
+Type=exec
 TimeoutStartSec=20min
 ExecStart=/usr/local/sbin/beagle-update-client scan --force --auto-apply-if-idle
 

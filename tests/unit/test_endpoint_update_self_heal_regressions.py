@@ -225,6 +225,10 @@ def test_management_timers_run_after_prepare_network_and_health() -> None:
     boot_scan_service = (ROOT / "beagle-os" / "overlay" / "etc" / "systemd" / "system" / "beagle-update-boot-scan.service").read_text(encoding="utf-8")
     assert "TimeoutStartSec=20min" in scan_service
     assert "TimeoutStartSec=20min" in boot_scan_service
+    # A throttled transfer can take longer. Once exec succeeds, it must neither
+    # block boot nor be killed by the unit's startup timeout.
+    assert "Type=exec" in scan_service
+    assert "Type=exec" in boot_scan_service
 
 
 def test_healthcheck_marks_update_status_for_repair_reporting() -> None:
@@ -1000,17 +1004,22 @@ def test_throttled_update_resumes_only_the_same_verified_revision(tmp_path, monk
         if len(events) == 1:
             part.write_bytes(revision[:4])
             raise module.subprocess.CalledProcessError(28, ["curl"])
-        part.write_bytes(data + revision[4:])
+        if len(events) == 2:
+            part.write_bytes(revision[:9])
+            raise module.subprocess.CalledProcessError(56, ["curl"])
+        part.write_bytes(data + revision[len(data):])
     monkeypatch.setattr(module, "CACHE_ROOT", tmp_path)
     monkeypatch.setattr(module, "is_idle_for_reboot", lambda: False)
     monkeypatch.setattr(module, "guard_volatile_download", lambda _: 0)
     monkeypatch.setattr(module.subprocess, "run", fetch)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    monkeypatch.setattr(module, "log", lambda *_: None)
     feed = {"latest_version": version, "payload_sha256": sha, "payload_url": url,
             "payload_filename": filename, "payload_size": len(revision)}
     config = {"PVE_THIN_CLIENT_BEAGLE_MANAGER_URL": "https://srv1/beagle-api"}
     with pytest.raises(RuntimeError, match="timed out"):
         module.download_payload(feed, config)
     path, _ = module.download_payload(feed, config)
-    assert events == [b"", revision[:4]]
+    assert events == [b"", revision[:4], revision[:9]]
     assert path.read_bytes() == revision
     assert not (cache / "payload.part").exists()
