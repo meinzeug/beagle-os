@@ -639,6 +639,15 @@ def normalized_version(value: object) -> str:
     return version
 
 
+def numeric_version(value: object) -> tuple[int, ...] | None:
+    """Compare stable numeric versions without guessing about other formats."""
+    version = normalized_version(value)
+    if not re.fullmatch(r"\d+(?:\.\d+){1,3}", version):
+        return None
+    parts = tuple(int(part) for part in version.split("."))
+    return parts + (0,) * (4 - len(parts))
+
+
 def current_version(config: dict[str, str], medium: Path) -> str:
     manifest = read_install_manifest(medium)
     version = normalized_version(manifest.get("project_version", ""))
@@ -756,6 +765,14 @@ def normalize_host_feed(update: dict, config: dict[str, str], installed: str, ho
         update["payload_size"] = host_size or advertised_size
         if version == installed:
             update["available"] = False
+    pin = str(update.get("version_pin", "")).strip().lower()
+    installed_numeric = numeric_version(installed)
+    target_numeric = numeric_version(update.get("latest_version", ""))
+    if (pin in {"", "latest"} and installed_numeric is not None and target_numeric is not None
+            and target_numeric < installed_numeric):
+        # A host may temporarily advertise an older released image while a
+        # newer image is installed. Never auto-downgrade unless explicitly pinned.
+        update["available"] = False
     return update
 
 

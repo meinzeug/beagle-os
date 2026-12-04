@@ -931,6 +931,19 @@ def test_host_status_supplies_size_only_when_version_and_hash_match():
     with pytest.raises(RuntimeError, match='version does not match'):
         module.normalize_host_feed(feed, config, '8.3.19', {**status, 'version': '8.3.21'})
 
+
+def test_stable_feed_does_not_automatically_downgrade_newer_endpoint():
+    module = _load_update_client_module()
+    name = 'pve-thin-client-usb-payload-latest.tar.gz'
+    config = {'PVE_THIN_CLIENT_BEAGLE_MANAGER_URL': 'https://srv1.beagle-os.com/beagle-api'}
+    feed = {'latest_version': '8.3.20', 'payload_filename': name,
+            'payload_url': 'https://srv1.beagle-os.com/beagle-downloads/' + name,
+            'payload_sha256': 'c' * 64, 'available': True, 'version_pin': ''}
+    assert module.normalize_host_feed(feed, config, '8.3.21')['available'] is False
+    assert module.normalize_host_feed(feed, config, '8.3.19')['available'] is True
+    assert module.normalize_host_feed({**feed, 'version_pin': '8.3.20'}, config, '8.3.21')['available'] is True
+    assert module.normalize_host_feed({**feed, 'latest_version': 'preview-build'}, config, '8.3.21')['available'] is True
+
 @pytest.mark.parametrize("outcome", ["valid", "corrupt", "low_space", "different_boot", "pending_boot"])
 def test_real_archive_stage_preserves_existing_boot_slots(tmp_path, monkeypatch, outcome):
     import hashlib
