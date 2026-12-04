@@ -146,6 +146,72 @@ unbind_usb_device 1-2.1
                 os.killpg(proc.pid, signal.SIGTERM)
                 proc.wait(timeout=3)
 
+    def test_guest_distinguishes_bus_id_prefixes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            commands = {
+                'modprobe': 'exit 0',
+                'sleep': 'exec /bin/sleep 10',
+                'usbip': r'''case "$*" in
+                  *" list "*) printf "    1-2: phone\\n    1-2.1: attached\\n" ;;
+                  "port") printf "usbip://127.0.0.1:3240/1-2.1\\n" ;;
+                  *" attach "*) printf "%s\\n" "$*" >> "$CALLS" ;;
+                esac''',
+            }
+            for name, content in commands.items():
+                path = root / name
+                path.write_text('#!/bin/sh\n' + content + '\n')
+                path.chmod(0o755)
+            env = dict(os.environ, PATH=f'{root}:' + os.environ['PATH'], CALLS=str(root / 'calls'),
+                       BEAGLE_USB_ATTACH_PORT='3240')
+            proc = subprocess.Popen(['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                import time
+                for _ in range(100):
+                    if (root / 'calls').exists():
+                        break
+                    time.sleep(.02)
+                calls = (root / 'calls').read_text().splitlines()
+                self.assertEqual(len(calls), 1)
+                self.assertTrue(calls[0].endswith('-b 1-2'))
+            finally:
+                import signal
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=3)
+
+    def test_guest_does_not_confuse_local_port_with_remote_bus_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            commands = {
+                'modprobe': 'exit 0',
+                'sleep': 'exec /bin/sleep 10',
+                'usbip': r'''case "$*" in
+                  *" list "*) printf "    3-2: new phone\\n" ;;
+                  "port") printf "  3-2 -> usbip://127.0.0.1:3240/1-2\\n" ;;
+                  *" attach "*) printf "%s\\n" "$*" >> "$CALLS" ;;
+                esac''',
+            }
+            for name, content in commands.items():
+                path = root / name
+                path.write_text('#!/bin/sh\n' + content + '\n')
+                path.chmod(0o755)
+            env = dict(os.environ, PATH=f'{root}:' + os.environ['PATH'], CALLS=str(root / 'calls'),
+                       BEAGLE_USB_ATTACH_PORT='3240')
+            proc = subprocess.Popen(['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                import time
+                for _ in range(100):
+                    if (root / 'calls').exists():
+                        break
+                    time.sleep(.02)
+                self.assertTrue((root / 'calls').read_text().strip().endswith('-b 3-2'))
+            finally:
+                import signal
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=3)
+
 
 if __name__ == '__main__':
     unittest.main()

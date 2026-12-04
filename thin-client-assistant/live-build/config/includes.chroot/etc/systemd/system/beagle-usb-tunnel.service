@@ -2,6 +2,8 @@
 Description=Maintain secure Beagle USB reverse tunnel
 After=network-online.target ssh.service
 Wants=network-online.target
+Wants=beagle-usbip-mux.service beagle-android-usb-monitor.service
+After=beagle-usbip-mux.service beagle-android-usb-monitor.service
 
 [Service]
 Type=simple

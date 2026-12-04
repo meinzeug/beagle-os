@@ -194,6 +194,7 @@ any_source_newer_than() {
 populate_live_rootfs_stage_from_repo() {
   local rootfs_stage="$1"
   local rsync_chown="${2:-0}"
+  local android_usb_extender
   local -a rsync_args
 
   rsync_args=(-a --delete)
@@ -241,14 +242,29 @@ populate_live_rootfs_stage_from_repo() {
   install -D -m 0755 \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/sbin/beagle-ssh-hostkeys-prepare" \
     "$rootfs_stage/usr/local/sbin/beagle-ssh-hostkeys-prepare"
+  android_usb_extender="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")"
+  install -D -m 0755 "$android_usb_extender" "$rootfs_stage/usr/local/bin/beagle-usbip-extender"
+  install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-MIT" "$rootfs_stage/usr/share/doc/beagle-usbip-extender/LICENSE-MIT"
+  install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-APACHE" "$rootfs_stage/usr/share/doc/beagle-usbip-extender/LICENSE-APACHE"
+  install -D -m 0644 \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/beagle-android-usb.toml" \
+    "$rootfs_stage/etc/beagle-android-usb.toml"
   for unit_path in \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-live-medium.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-netbridge-agent.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-ssh-hostkeys.service" \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-usb-tunnel.service" \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-android-usb-exporter.service" \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-android-usb-monitor.service" \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-usbip-mux.service" \
     "$ROOT_DIR/beagle-os/overlay/etc/systemd/system/beagle-update-scan.service" \
     "$ROOT_DIR/beagle-os/overlay/etc/systemd/system/beagle-update-confirm.service"
   do
     install -D -m 0644 "$unit_path" "$rootfs_stage/etc/systemd/system/$(basename "$unit_path")"
+  done
+  install -d -m 0755 "$rootfs_stage/etc/systemd/system/multi-user.target.wants"
+  for unit_path in beagle-android-usb-exporter.service beagle-android-usb-monitor.service beagle-usbip-mux.service; do
+    ln -sfn "/etc/systemd/system/$unit_path" "$rootfs_stage/etc/systemd/system/multi-user.target.wants/$unit_path"
   done
   for script_path in \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-endpoint-report" \
@@ -281,6 +297,17 @@ usr/local/sbin/beagle-ssh-hostkeys-prepare
 etc/systemd/system/beagle-live-medium.service
 etc/systemd/system/beagle-netbridge-agent.service
 etc/systemd/system/beagle-ssh-hostkeys.service
+etc/systemd/system/beagle-usb-tunnel.service
+etc/systemd/system/beagle-android-usb-exporter.service
+etc/systemd/system/beagle-android-usb-monitor.service
+etc/systemd/system/beagle-usbip-mux.service
+etc/systemd/system/multi-user.target.wants/beagle-android-usb-exporter.service
+etc/systemd/system/multi-user.target.wants/beagle-android-usb-monitor.service
+etc/systemd/system/multi-user.target.wants/beagle-usbip-mux.service
+etc/beagle-android-usb.toml
+usr/local/bin/beagle-usbip-extender
+usr/share/doc/beagle-usbip-extender/LICENSE-MIT
+usr/share/doc/beagle-usbip-extender/LICENSE-APACHE
 etc/systemd/system/beagle-update-scan.service
 etc/systemd/system/beagle-update-confirm.service
 usr/local/sbin/beagle-endpoint-report
@@ -747,6 +774,9 @@ ensure_current_packaged_artifacts() {
     "$ROOT_DIR/thin-client-assistant/templates"
     "$ROOT_DIR/thin-client-assistant/usb"
     "$ROOT_DIR/scripts/build-thin-client-installer.sh"
+    "$ROOT_DIR/scripts/build-beagle-usbip-extender.sh"
+    "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh"
+    "$ROOT_DIR/third_party/usbip-extender"
     "$ROOT_DIR/scripts/package.sh"
     "$ROOT_DIR/scripts/prepare-host-downloads.sh"
   )

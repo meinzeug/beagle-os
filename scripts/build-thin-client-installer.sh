@@ -280,6 +280,10 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   rsync \
   curl \
   ca-certificates \
+  build-essential \
+  cmake \
+  pkg-config \
+  libudev-dev \
   libegl1 \
   libopengl0 \
   patchelf
@@ -302,6 +306,10 @@ prepare_rootfs_stage() {
   # live-build can fail before chroot includes are copied into the rootfs.
   # Normalize ownership here so the staged filesystem matches a real image.
   rsync -a --chown=root:root "$BUILD_DIR/config/includes.chroot/" "$ROOTFS_STAGE_DIR/"
+  install -d -m 0755 "$ROOTFS_STAGE_DIR/etc/systemd/system/multi-user.target.wants"
+  for unit_path in beagle-android-usb-exporter.service beagle-android-usb-monitor.service beagle-usbip-mux.service; do
+    ln -sfn "/etc/systemd/system/$unit_path" "$ROOTFS_STAGE_DIR/etc/systemd/system/multi-user.target.wants/$unit_path"
+  done
   install -d -m 0755 \
     "$ROOTFS_STAGE_DIR/usr/local/lib/pve-thin-client/runtime" \
     "$ROOTFS_STAGE_DIR/usr/local/lib/pve-thin-client/installer" \
@@ -615,6 +623,15 @@ rm -rf "$BUILD_DIR"
 install -d -m 0755 "$BUILD_DIR" "$DIST_DIR/live"
 rsync -a --delete "$LB_TEMPLATE_DIR/" "$BUILD_DIR/"
 
+[[ "$THINCLIENT_ARCH" == amd64 && "$(uname -m)" == x86_64 ]] || {
+  echo 'Android USB/IP backend requires an x86_64 builder and amd64 image' >&2
+  exit 1
+}
+ANDROID_USB_EXTENDER="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")"
+install -D -m 0755 "$ANDROID_USB_EXTENDER" "$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-usbip-extender"
+install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-MIT" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-MIT"
+install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-APACHE" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-APACHE"
+
 install -d -m 0755 "$BUILD_DIR/config/includes.chroot/usr/local/lib"
 rsync -a --delete \
   --exclude '__pycache__/' \
@@ -649,6 +666,9 @@ while (( attempt <= THINCLIENT_LB_BUILD_ATTEMPTS )); do
     # Re-sync the template so auto/config is present for the next attempt.
     popd >/dev/null
     rsync -a --delete "$LB_TEMPLATE_DIR/" "$BUILD_DIR/"
+    install -D -m 0755 "$ANDROID_USB_EXTENDER" "$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-usbip-extender"
+    install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-MIT" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-MIT"
+    install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-APACHE" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-APACHE"
     pushd "$BUILD_DIR" >/dev/null
     chmod +x auto/config
   fi

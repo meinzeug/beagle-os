@@ -33,10 +33,21 @@ load_vhci() {
 #   Port 00: <Port in Use> at Full Speed(12Mbps)
 #            unknown vendor : unknown product (1bcf:0215)
 #        1-2.1.3 used by port 0
-# We match the busid string anywhere in the output.
+# Match a complete bus ID, so 1-2 cannot be mistaken for 1-2.1 or 1-20.
 already_attached() {
   local busid="$1"
-  usbip port 2>/dev/null | grep -qF "$busid"
+  usbip port 2>/dev/null | awk -v id="$busid" '
+    { for (i = 1; i <= NF; i++) {
+        if ($i ~ /^usbip:\/\//) {
+          value = $i
+          sub(/^.*\//, "", value)
+          if (value == id) found = 1
+        }
+        if ($i == id && $(i+1) == "used" && $(i+2) == "by" && $(i+3) == "port") found = 1
+      }
+    }
+    END { exit !found }
+  '
 }
 
 # ── attach all available devices ──────────────────────────────────────────────

@@ -261,7 +261,7 @@ PY
 )
 
 source_entries=(
-  beagle-kiosk beagle-host beagle-os core docs extension providers scripts
+  beagle-kiosk beagle-host beagle-os core docs extension providers scripts third_party
   server-installer thin-client-assistant website README.md LICENSE CHANGELOG.md VERSION .gitignore
 )
 beagle_write_source_tar_gz "$DIST_DIR/$TARBALL_NAME" "$ROOT_DIR" "$PACKAGE_RUNTIME_DIR" "${source_entries[@]}"
@@ -277,6 +277,7 @@ rsync -a --delete \
   beagle_write_tar_gz "$DIST_DIR/$USB_PAYLOAD_LATEST_NAME" \
     -C "$ROOT_DIR" thin-client-assistant \
     -C "$ROOT_DIR" scripts \
+    -C "$ROOT_DIR" third_party \
     -C "$ROOT_DIR" README.md \
     -C "$ROOT_DIR" LICENSE \
     -C "$ROOT_DIR" CHANGELOG.md \

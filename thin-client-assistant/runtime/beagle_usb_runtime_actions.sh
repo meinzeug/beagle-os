@@ -188,7 +188,7 @@ usb_status_json() {
 run_usb_tunnel_daemon() {
   local ssh_cmd camera_pid=""
   local tunnel_user tunnel_host tunnel_attach_host tunnel_port tunnel_audio_port=""
-  local rc
+  local rc usb_local_port=3240
   local ssh_output=""
   local -a reverse_forwards=()
 
@@ -210,7 +210,10 @@ run_usb_tunnel_daemon() {
   auto_bind_eligible_devices || true
   sync_bound_devices
   start_audio_input_bridge || true
-  reverse_forwards+=("-R" "${tunnel_attach_host}:${tunnel_port}:127.0.0.1:3240")
+  if systemctl is-active --quiet beagle-usbip-mux.service; then
+    usb_local_port=3242
+  fi
+  reverse_forwards+=("-R" "${tunnel_attach_host}:${tunnel_port}:127.0.0.1:${usb_local_port}")
   if audio_input_bridge_enabled; then
     tunnel_audio_port="$(audio_input_remote_port)"
     reverse_forwards+=("-R" "${tunnel_attach_host}:${tunnel_audio_port}:127.0.0.1:$(audio_input_local_port)")
@@ -247,7 +250,8 @@ run_usb_tunnel_daemon() {
     local -a stale_tunnel_pids=()
     local -a _audio_pids=()
     pgrep_cmd="$(pgrep_bin)"
-    mapfile -t stale_tunnel_pids < <("$pgrep_cmd" -f "ssh .*${tunnel_user}@${tunnel_host}.*-R ${tunnel_attach_host}:${tunnel_port}:127.0.0.1:3240" 2>/dev/null || true)
+    # Also reap the previous backend after upgrading or falling back.
+    mapfile -t stale_tunnel_pids < <("$pgrep_cmd" -f "ssh .*${tunnel_user}@${tunnel_host}.*-R ${tunnel_attach_host}:${tunnel_port}:127.0.0.1:(3240|3242)" 2>/dev/null || true)
     if [[ -n "$tunnel_audio_port" ]]; then
       mapfile -t _audio_pids < <("$pgrep_cmd" -f "ssh .*${tunnel_user}@${tunnel_host}.*-R ${tunnel_attach_host}:${tunnel_audio_port}:127.0.0.1:$(audio_input_local_port)" 2>/dev/null || true)
       stale_tunnel_pids+=("${_audio_pids[@]}")

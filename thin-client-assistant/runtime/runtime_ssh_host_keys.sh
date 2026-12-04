@@ -45,22 +45,11 @@ remove_empty_runtime_ssh_keys() {
   done
 }
 
-runtime_ssh_host_keys_present() {
-  local ssh_dir key_path
-  ssh_dir="$(runtime_ssh_dir)"
-
-  for key_path in "$ssh_dir"/ssh_host_*_key; do
-    [[ -s "$key_path" ]] || continue
-    return 0
-  done
-
-  return 1
-}
-
 generate_runtime_ssh_host_keys_if_missing() {
   local ssh_keygen_bin
   ssh_keygen_bin="$(runtime_ssh_keygen_bin)"
-  runtime_ssh_host_keys_present && return 0
+  # -A leaves existing keys untouched and creates each missing key type.
+  # A present RSA key must not prevent creation/persistence of ED25519.
   "$ssh_keygen_bin" -A >/dev/null 2>&1 || true
 }
 

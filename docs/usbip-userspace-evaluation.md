@@ -71,3 +71,31 @@ again after six seconds. This is an attached-device reconnect test, not a
 physical unplug/replug or reboot test. Both temporary services use runtime
 files and are lost when their respective systems reboot; they are not the
 update/installation integration described above.
+
+## Android forwarding integration — 2026-12-04
+
+The thin-client image build now compiles the patched, pinned extender and ships
+it with a loopback-only server, a device monitor and a USB/IP multiplexer. The
+multiplexer combines the ordinary kernel exporter and the Android exporter on
+the existing per-VM SSH reverse tunnel. It withholds duplicate bus IDs and
+closes a phone session when its USB address disappears or changes, allowing
+the guest auto-attach service to reconnect it. The exporter never listens on a
+public interface. Its root-only control socket is in `/run/beagle-android-usb`.
+
+The monitor only exports devices exposing an ADB interface whose other
+interfaces are MTP/PTP or vendor-specific. It rejects keyboards, mice, hubs,
+audio, video, mass storage, Bluetooth and devices with unknown interfaces.
+Android USB debugging therefore needs to be enabled; ordinary MTP-only phones
+remain on the existing kernel USB/IP path. Do not start a local ADB server on
+the thin client while exporting the phone: the phone can be owned by only one
+USB client at a time. Android debugging authorization belongs to the guest.
+
+On a Redmi 14C the phone and an existing USB serial adapter appeared together
+in the VM through the existing tunnel; an ADB command, a checksum-verified
+256 KiB read, an exporter service restart, and physical unplug/replug were
+tested. This is not a full reboot or fresh-image acceptance test. Image builds
+need a C/C++ toolchain, CMake, pkg-config, libudev development headers and
+network access for the pinned Rust toolchain and Cargo dependencies; the source
+archive and Rust installer are checksum-verified. The resulting image and
+reconnect after reboot must still be verified on a real thin client before
+declaring the deployment complete.

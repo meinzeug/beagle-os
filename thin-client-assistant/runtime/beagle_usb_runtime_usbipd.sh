@@ -46,6 +46,18 @@ _usb_device_has_storage_interface() {
   return 1
 }
 
+_usb_device_has_android_adb_interface() {
+  local busid="$1" iface class subclass protocol
+  for iface in /sys/bus/usb/devices/${busid}:*; do
+    [[ -r "$iface/bInterfaceClass" && -r "$iface/bInterfaceSubClass" && -r "$iface/bInterfaceProtocol" ]] || continue
+    class="$(tr '[:upper:]' '[:lower:]' < "$iface/bInterfaceClass")"
+    subclass="$(tr '[:upper:]' '[:lower:]' < "$iface/bInterfaceSubClass")"
+    protocol="$(tr '[:upper:]' '[:lower:]' < "$iface/bInterfaceProtocol")"
+    [[ "$class:$subclass:$protocol" == 'ff:42:01' ]] && return 0
+  done
+  return 1
+}
+
 _usb_device_has_block_child() {
   local busid="$1"
   local devpath="/sys/bus/usb/devices/$busid"
@@ -92,6 +104,11 @@ _is_eligible_for_autobind() {
   local class iface_class_file iface_class has_useful has_interface
 
   [[ -f "$devpath/bDeviceClass" ]] || return 1
+  # When the Android userspace backend is installed, let it own ADB devices;
+  # kernel usbip-host resets some phones during configuration.
+  if [[ -x /usr/local/bin/beagle-usbip-extender ]] && _usb_device_has_android_adb_interface "$busid"; then
+    return 1
+  fi
   _usb_device_has_block_child "$busid" && return 1
   _usb_device_has_storage_interface "$busid" && return 1
   _usb_device_has_mounted_block_child "$busid" && return 1

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Keep host-key verification strict and stop retrying until a changed key is verified.
+set -uo pipefail
+: "${BEAGLE_ADB_SSH_KEY:?missing SSH identity}"
+: "${BEAGLE_ADB_KNOWN_HOSTS:?missing known_hosts file}"
+: "${BEAGLE_ADB_SSH_TARGET:?missing SSH target}"
+log=$(mktemp "${TMPDIR:-/tmp}/beagle-adb-tunnel.XXXXXXXX") || exit 1
+trap 'rm -f -- "$log"' EXIT
+"${BEAGLE_ADB_SSH_BIN:-/usr/bin/ssh}" -N -T -o BatchMode=yes -o IdentitiesOnly=yes \
+  -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$BEAGLE_ADB_KNOWN_HOSTS" \
+  -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -o ConnectTimeout=5 -i "$BEAGLE_ADB_SSH_KEY" \
+  -L 127.0.0.1:5038:127.0.0.1:5037 "$BEAGLE_ADB_SSH_TARGET" 2>"$log"
+status=$?
+cat "$log" >&2
+if [[ $status -ne 0 ]] && grep -Fq 'Host key verification failed.' "$log"; then
+  echo 'Beagle ADB: verify the thin-client host key independently, update known_hosts, then restart this service.' >&2
+  exit 78
+fi
+exit "$status"
