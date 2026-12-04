@@ -38,6 +38,7 @@ jobs:
             cryptography \
             aiohttp \
             requests \
+            PyYAML \
             boto3
 
       - name: Run pytest with coverage

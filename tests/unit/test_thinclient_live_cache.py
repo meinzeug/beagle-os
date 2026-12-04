@@ -39,13 +39,13 @@ def test_fingerprint_tracks_image_sources_and_options(tmp_path, monkeypatch):
     image.mkdir()
     (image / "runtime").write_text("one")
     git("add", ".")
-    git("commit", "-qm", "image")
+    git("commit", "-q", "-m", "image")
     head = git("rev-parse", "HEAD")
     fingerprint = cache.fingerprint(tmp_path, head)
     assert fingerprint
     (tmp_path / "portal").write_text("host-only")
     git("add", ".")
-    git("commit", "-qm", "portal")
+    git("commit", "-q", "-m", "portal")
     assert not cache.fingerprint(tmp_path, head)
     head = git("rev-parse", "HEAD")
     assert cache.fingerprint(tmp_path, head) == fingerprint
