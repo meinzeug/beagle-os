@@ -96,7 +96,9 @@ in the VM through the existing tunnel; an ADB command, a checksum-verified
 tested. A separately built live image was checksum-verified and booted twice
 in a network-isolated QEMU guest; all three Android USB services were enabled
 and active on both boots. No physical phone was attached to that test guest,
-so a real thin-client reboot with the new image remains to be verified. Image builds
+so a real thin-client reboot with the new image remains to be verified. With
+a persistent test state directory, the ED25519 SSH host-key fingerprint also
+matched before and after a reboot. Image builds
 need a C/C++ toolchain, CMake, pkg-config, libudev development headers and
 network access for the pinned Rust toolchain and Cargo dependencies; the source
 archive and Rust installer are checksum-verified. The resulting image and
