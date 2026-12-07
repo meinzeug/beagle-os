@@ -530,6 +530,7 @@ PY
 
 main() {
   local guest_script guest_ip install_mode native_artifact_dir native_source_archive native_deps_archive
+  local camera_receive_script_b64 camera_receive_service_b64
   local usb_attach_script_b64 usb_attach_service_b64 mic_bridge_script_b64 mic_bridge_service_b64
 
   require_tool ssh
@@ -565,6 +566,12 @@ main() {
     echo "Missing required asset: $SCRIPT_DIR/lib/beagle-tc-mic-bridge.service" >&2
     exit 1
   }
+  [[ "$BEAGLE_CAMERA_STREAM_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$BEAGLE_CAMERA_STREAM_PORT >= 1 && 10#$BEAGLE_CAMERA_STREAM_PORT <= 65535 )) || {
+    echo "Invalid camera stream port" >&2
+    return 1
+  }
+  camera_receive_script_b64="$(base64 -w0 "$SCRIPT_DIR/lib/beagle-camera-receive")"
+  camera_receive_service_b64="$(base64 -w0 "$SCRIPT_DIR/lib/beagle-camera-receive.service")"
   usb_attach_script_b64="$(base64 -w0 "$SCRIPT_DIR/lib/beagle-usb-attach")"
   usb_attach_service_b64="$(base64 -w0 "$SCRIPT_DIR/lib/beagle-usb-attach.service")"
   mic_bridge_script_b64="$(base64 -w0 "$SCRIPT_DIR/lib/beagle-tc-mic-bridge")"
@@ -646,7 +653,6 @@ BEAGLE_STREAM_SERVER_HEALTHCHECK_INTERVAL_SEC='${BEAGLE_STREAM_SERVER_HEALTHCHEC
 BEAGLE_STREAM_SERVER_HEALTHCHECK_BOOT_DELAY_SEC='${BEAGLE_STREAM_SERVER_HEALTHCHECK_BOOT_DELAY_SEC}'
 BEAGLE_STREAM_SERVER_GUARD_INTERVAL_SEC='${BEAGLE_STREAM_SERVER_GUARD_INTERVAL_SEC}'
 BEAGLE_STREAM_SERVER_GUARD_REBOOT_THRESHOLD='${BEAGLE_STREAM_SERVER_GUARD_REBOOT_THRESHOLD}'
-BEAGLE_CAMERA_STREAM_PORT='${BEAGLE_CAMERA_STREAM_PORT}'
 BEAGLE_USB_ATTACH_SCRIPT_B64='${usb_attach_script_b64}'
 BEAGLE_USB_ATTACH_SERVICE_B64='${usb_attach_service_b64}'
 BEAGLE_TC_MIC_BRIDGE_SCRIPT_B64='${mic_bridge_script_b64}'
@@ -1910,89 +1916,25 @@ else
   systemctl enable --now usbipd.service >/dev/null 2>&1 || true
 fi
 
-# ── Camera stream receive: TC webcam via ffmpeg + v4l2loopback ────────────────
-# UVC webcams forwarded via USB/IP fail with isoc transfer errors.  Instead the
-# TC streams the camera via ffmpeg (TCP:BEAGLE_CAMERA_STREAM_PORT) and the VM receives it through a
-# v4l2loopback virtual device so browsers see a normal /dev/video10 camera.
+# Receive the per-VM MJPEG stream on a dedicated local V4L2 device.
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  ffmpeg v4l2loopback-dkms v4l2loopback-utils 2>/dev/null || true
-
-# Ensure beagle desktop user is in the video group
-usermod -aG video beagle 2>/dev/null || true
-
-cat > /usr/local/bin/beagle-camera-receive << 'CAMRECV_EOF'
-#!/usr/bin/env bash
-set -uo pipefail
-ENV_FILE="/etc/beagle/camera-receive.env"
-[[ -r "\$ENV_FILE" ]] && source "\$ENV_FILE"
-STREAM_HOST="\${BEAGLE_CAMERA_STREAM_HOST:-192.168.123.1}"
-STREAM_PORT="\${BEAGLE_CAMERA_STREAM_PORT:-${BEAGLE_CAMERA_STREAM_PORT}}"
-LOOPBACK_NR="\${BEAGLE_CAMERA_LOOPBACK_DEV:-10}"
-CAMERA_W="\${BEAGLE_CAMERA_WIDTH:-640}"
-CAMERA_H="\${BEAGLE_CAMERA_HEIGHT:-480}"
-CAMERA_FPS="\${BEAGLE_CAMERA_FPS:-15}"
-CAMERA_GROUP="\${BEAGLE_CAMERA_GROUP:-video}"
-POLL_INTERVAL=5
-LOOPBACK_DEV="/dev/video\${LOOPBACK_NR}"
-setup_loopback() {
-  if ! lsmod | grep -q v4l2loopback; then
-    modprobe v4l2loopback devices=1 video_nr="\$LOOPBACK_NR" card_label="Beagle Camera" exclusive_caps=1 2>/dev/null || return 1
-    sleep 1
-  fi
-  if [[ ! -e "\$LOOPBACK_DEV" ]]; then
-    command -v v4l2loopback-ctl >/dev/null 2>&1 && v4l2loopback-ctl add -n "Beagle Camera" -x 1 "\$LOOPBACK_DEV" || return 1
-  fi
-  [[ "\$(cat "/sys/class/video4linux/video\${LOOPBACK_NR}/name" 2>/dev/null)" == "Beagle Camera" ]] || return 1
-  [[ -e "\$LOOPBACK_DEV" ]] && chown root:"\$CAMERA_GROUP" "\$LOOPBACK_DEV" && chmod 660 "\$LOOPBACK_DEV" || true
-  id beagle &>/dev/null && usermod -aG "\$CAMERA_GROUP" beagle 2>/dev/null || true
-  return 0
-}
-echo "beagle-camera-receive: \${STREAM_HOST}:\${STREAM_PORT} → \${LOOPBACK_DEV}"
-while true; do
-  setup_loopback || { sleep "\$POLL_INTERVAL"; continue; }
-  ffmpeg -nostdin -loglevel error \
-    -rw_timeout 5000000 \
-    -f mjpeg \
-    -i "tcp://\${STREAM_HOST}:\${STREAM_PORT}" \
-    -vf "scale=\${CAMERA_W}:\${CAMERA_H},format=yuv420p" \
-    -f v4l2 -pix_fmt yuv420p "\$LOOPBACK_DEV" 2>/dev/null || true
-  sleep "\$POLL_INTERVAL"
-done
-CAMRECV_EOF
+  ffmpeg v4l2loopback-dkms v4l2loopback-utils
+printf '%s' '${camera_receive_script_b64}' | base64 -d > /usr/local/bin/beagle-camera-receive
 chmod 0755 /usr/local/bin/beagle-camera-receive
-
-cat > /etc/systemd/system/beagle-camera-receive.service << 'CAMSVCC_EOF'
-[Unit]
-Description=Beagle Camera Receive (TC webcam via v4l2loopback)
-After=network.target
-Wants=network.target
-
-[Service]
-Type=simple
-EnvironmentFile=-/etc/beagle/camera-receive.env
-ExecStart=/usr/local/bin/beagle-camera-receive
-Restart=always
-RestartSec=10
-StandardOutput=journal
-StandardError=journal
-
-[Install]
-WantedBy=multi-user.target
-CAMSVCC_EOF
-
-cat > /etc/beagle/camera-receive.env <<CAMENV_EOF
-BEAGLE_CAMERA_STREAM_HOST=192.168.123.1
-BEAGLE_CAMERA_STREAM_PORT=\${BEAGLE_CAMERA_STREAM_PORT}
-BEAGLE_CAMERA_LOOPBACK_DEV=10
-BEAGLE_CAMERA_WIDTH=640
-BEAGLE_CAMERA_HEIGHT=480
-BEAGLE_CAMERA_FPS=15
-BEAGLE_CAMERA_GROUP=video
-CAMENV_EOF
-
-systemctl daemon-reload >/dev/null 2>&1 || true
-systemctl enable --now beagle-camera-receive.service >/dev/null 2>&1 || true
-echo "[beagle] Camera receive service enabled (v4l2loopback /dev/video10)"
+printf '%s' '${camera_receive_service_b64}' | base64 -d > /etc/systemd/system/beagle-camera-receive.service
+camera_env=/etc/beagle/camera-receive.env
+camera_tmp=\$(mktemp /etc/beagle/camera-receive.env.XXXXXX)
+if [[ -f "\$camera_env" ]]; then
+  sed '/^BEAGLE_CAMERA_STREAM_HOST=/d; /^BEAGLE_CAMERA_STREAM_PORT=/d' "\$camera_env" > "\$camera_tmp"
+else
+  echo BEAGLE_CAMERA_LOOPBACK_DEV=auto > "\$camera_tmp"
+fi
+printf '%s\n' 'BEAGLE_CAMERA_STREAM_HOST=${USB_ATTACH_HOST}' 'BEAGLE_CAMERA_STREAM_PORT=${BEAGLE_CAMERA_STREAM_PORT}' >> "\$camera_tmp"
+chmod 0644 "\$camera_tmp"
+mv -f "\$camera_tmp" "\$camera_env"
+systemctl daemon-reload
+systemctl enable beagle-camera-receive.service
+systemctl restart beagle-camera-receive.service
 EOF
 )"
 

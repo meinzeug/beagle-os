@@ -1,3 +1,4 @@
+import base64
 from pathlib import Path
 import subprocess
 import sys
@@ -76,3 +77,20 @@ def test_reconfiguration_cannot_change_existing_guest_policy():
     service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
     with pytest.raises(ValueError, match="provisioning"):
         service.update_ubuntu_beagle_vm(123, {"guest_access": "vm-admin"})
+
+
+@pytest.mark.parametrize('ports,expected', [
+    (None, 53321),
+    ({'usb_tunnel_port': 44001, 'usb_tunnel_audio_input_port': 44101, 'usb_tunnel_camera_port': 39442}, 39442),
+])
+def test_seed_installs_camera_receiver_for_assigned_port(tmp_path, ports, expected):
+    install = render_seed(tmp_path, 'customer', '$6$synthetic', tunnel_ports=ports)
+    files = {f['path']: f for f in install['user-data']['write_files']}
+    config = files['/etc/beagle/camera-receive.env']['content'].splitlines()
+    assert f'BEAGLE_CAMERA_STREAM_PORT={expected}' in config
+    assert 'BEAGLE_CAMERA_STREAM_HOST=192.168.123.1' in config
+    for target in ('/usr/local/bin/beagle-camera-receive', '/etc/systemd/system/beagle-camera-receive.service'):
+        assert base64.b64decode(files[target]['content']) == (ROOT / 'scripts/lib' / Path(target).name).read_bytes()
+    firstboot = files['/usr/local/sbin/beagle-ubuntu-firstboot.sh']['content']
+    assert 'ffmpeg v4l2loopback-dkms v4l2loopback-utils' in firstboot
+    assert 'systemctl enable --now beagle-usb-attach.service beagle-camera-receive.service' in firstboot

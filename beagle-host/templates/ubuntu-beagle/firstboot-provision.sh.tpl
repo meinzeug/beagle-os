@@ -1878,6 +1878,7 @@ if [[ ! -f "$DONE_FILE" ]]; then
   apt_retry apt-get install -y --fix-missing --no-install-recommends \
     qemu-guest-agent \
     linux-generic linux-tools-generic \
+    ffmpeg v4l2loopback-dkms v4l2loopback-utils \
     openssh-server \
     curl \
     ca-certificates \
@@ -4340,7 +4341,7 @@ EOF
     sleep 1
   done
   configure_stream_port_guard
-  systemctl enable --now beagle-usb-attach.service
+  systemctl enable --now beagle-usb-attach.service beagle-camera-receive.service
   install_beagle_guest_updater
   install_usb_microphone_normalizer
   install_thinclient_microphone_bridge

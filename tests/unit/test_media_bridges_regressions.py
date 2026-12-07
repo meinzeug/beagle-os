@@ -56,7 +56,39 @@ def test_camera_sender_and_guest_receivers_agree_on_wire_format():
     provisioner = (ROOT / 'scripts/configure-beagle-stream-server-guest.sh').read_text()
     assert '-f mjpeg' in sender and 'tcp://127.0.0.1:${STREAM_PORT}' in sender
     assert '-f mjpeg' in receiver and 'v4l2loopback-ctl add' in receiver
-    assert '-f mjpeg' in provisioner and 'v4l2loopback-ctl add' in provisioner
+    assert 'base64 -w0 "$SCRIPT_DIR/lib/beagle-camera-receive"' in provisioner
+
+
+@pytest.mark.parametrize('ssh_exit,expected', [(255, 255), (0, 75)])
+def test_camera_forward_requests_its_own_listener_and_retries(tmp_path, ssh_exit, expected):
+    runtime = ROOT / 'thin-client-assistant/runtime'
+    ssh = tmp_path / 'ssh'
+    ssh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS"\nexit "$SSH_EXIT"\n')
+    ssh.chmod(0o755)
+    key = tmp_path / 'key'
+    key.write_text('fixture')
+    env = {
+        **os.environ, 'RUNTIME_SCRIPT_DIR': str(runtime), 'BEAGLE_SSH_BIN': str(ssh),
+        'ARGS': str(tmp_path / 'args'), 'SSH_EXIT': str(ssh_exit),
+        'PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_PRIVATE_KEY_FILE': str(key),
+        'PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_KNOWN_HOSTS_FILE': str(key),
+        'PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_HOST': 'manager.invalid',
+        'PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_PORT': '43007',
+        'PVE_THIN_CLIENT_BEAGLE_USB_ATTACH_HOST': '192.0.2.1',
+        'PVE_THIN_CLIENT_BEAGLE_CAMERA_STREAM_PORT': '54007',
+        'PVE_THIN_CLIENT_BEAGLE_CAMERA_LOCAL_STREAM_PORT': '8191',
+    }
+    command = 'source "$1/beagle_usb_runtime_env.sh"; source "$1/beagle_usb_runtime_actions.sh"; run_camera_tunnel'
+    result = subprocess.run(['bash', '-euc', command, 'test', str(runtime)], env=env, timeout=5)
+    assert result.returncode == expected
+    args = (tmp_path / 'args').read_text().splitlines()
+    assert args.count('-R') == 1
+    assert args[args.index('-R') + 1] == '192.0.2.1:54007:127.0.0.1:8191'
+    assert 'ExitOnForwardFailure=yes' in args and 'StrictHostKeyChecking=yes' in args
+    (tmp_path / 'args').unlink()
+    env['PVE_THIN_CLIENT_BEAGLE_USB_CAMERA_TUNNEL_ENABLED'] = '0'
+    subprocess.run(['bash', '-euc', command, 'test', str(runtime)], env=env, timeout=5, check=True)
+    assert not (tmp_path / 'args').exists()
 
 
 def test_extender_builder_rejects_unverified_source(tmp_path):

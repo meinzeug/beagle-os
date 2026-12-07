@@ -43,6 +43,23 @@ __FIRSTBOOT_SCRIPT__
         permissions: '0644'
         encoding: b64
         content: __USB_ATTACH_UNIT_B64__
+      - path: /usr/local/bin/beagle-camera-receive
+        owner: root:root
+        permissions: '0755'
+        encoding: b64
+        content: __CAMERA_RECEIVE_SCRIPT_B64__
+      - path: /etc/systemd/system/beagle-camera-receive.service
+        owner: root:root
+        permissions: '0644'
+        encoding: b64
+        content: __CAMERA_RECEIVE_UNIT_B64__
+      - path: /etc/beagle/camera-receive.env
+        owner: root:root
+        permissions: '0644'
+        content: |
+          BEAGLE_CAMERA_STREAM_HOST=__USB_ATTACH_HOST__
+          BEAGLE_CAMERA_STREAM_PORT=__CAMERA_STREAM_PORT__
+          BEAGLE_CAMERA_LOOPBACK_DEV=auto
       - path: /etc/beagle/usb-attach.env
         owner: root:root
         permissions: '0644'

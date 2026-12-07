@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from vm_secret_bootstrap import camera_port_for_usb_tunnel
+
 
 class UbuntuBeagleProvisioningService:
     def __init__(
@@ -904,6 +906,7 @@ class UbuntuBeagleProvisioningService:
         if tunnel_ports:
             usb_port = tunnel_ports["usb_tunnel_port"]
             mic_port = tunnel_ports["usb_tunnel_audio_input_port"]
+        camera_port = (tunnel_ports or {}).get("usb_tunnel_camera_port") or camera_port_for_usb_tunnel(vmid, usb_port)
         firstboot_script = self.render_template_file(
             self._template_dir / "firstboot-provision.sh.tpl",
             {
@@ -976,6 +979,9 @@ class UbuntuBeagleProvisioningService:
                 "__USB_ATTACH_UNIT_B64__": base64.b64encode((lib_dir / "beagle-usb-attach.service").read_bytes()).decode("ascii"),
                 "__USB_ATTACH_HOST__": self._usb_tunnel_attach_host,
                 "__USB_ATTACH_PORT__": str(usb_port),
+                "__CAMERA_RECEIVE_SCRIPT_B64__": base64.b64encode((lib_dir / "beagle-camera-receive").read_bytes()).decode("ascii"),
+                "__CAMERA_RECEIVE_UNIT_B64__": base64.b64encode((lib_dir / "beagle-camera-receive.service").read_bytes()).decode("ascii"),
+                "__CAMERA_STREAM_PORT__": str(camera_port),
                 "__GUEST_GROUPS__": "audio, video, plugdev, dialout" + (", sudo" if guest_access == "vm-admin" else ""),
                 "__IDENTITY_LOCALE__": identity_locale,
                 "__IDENTITY_KEYMAP__": identity_keymap,
@@ -1461,6 +1467,8 @@ class UbuntuBeagleProvisioningService:
             beagle_stream_server_password = str(secret.get("beagle_stream_server_password", "") or "").strip()
             if not beagle_stream_server_user or not beagle_stream_server_password:
                 raise RuntimeError("beagle-stream-server credentials are missing for guest reconfiguration")
+            usb_port = int(secret.get("usb_tunnel_port") or self._default_usb_tunnel_port(vmid))
+            camera_port = secret.get("usb_tunnel_camera_port") or camera_port_for_usb_tunnel(vmid, usb_port)
             configure_command = [
                 str(self._configure_beagle_stream_server_guest_script),
                 "--beagle-host",
@@ -1476,7 +1484,9 @@ class UbuntuBeagleProvisioningService:
                 "--usb-attach-host",
                 self._usb_tunnel_attach_host,
                 "--usb-attach-port",
-                str(secret.get("usb_tunnel_port") or self._default_usb_tunnel_port(vmid)),
+                str(usb_port),
+                "--beagle-camera-stream-port",
+                str(camera_port),
                 "--identity-locale",
                 identity_locale,
                 "--identity-keymap",

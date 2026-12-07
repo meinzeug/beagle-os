@@ -1,0 +1,11 @@
+[Unit]
+Description=Forward the thin client webcam to its VM
+After=network-online.target beagle-usb-tunnel.service
+PartOf=beagle-usb-tunnel.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/pve-thin-client/runtime/beagle-usbctl.sh camera-tunnel
+Restart=on-failure
+RestartSec=5s

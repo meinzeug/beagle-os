@@ -185,8 +185,25 @@ usb_status_json() {
   render_usb_status_json "$(usb_tunnel_state)"
 }
 
+run_camera_tunnel() {
+  require_enabled
+  [[ "${PVE_THIN_CLIENT_BEAGLE_USB_CAMERA_TUNNEL_ENABLED:-1}" == "1" ]] || return 0
+  if [[ -z "$(usb_host)" || -z "$(usb_port)" || -z "$(usb_user)" ||
+        ! -s "$(usb_key_file)" || ! -s "$(usb_known_hosts_file)" ]]; then
+    echo "beagle-camera-forward: waiting for tunnel enrollment" >&2
+    return 75
+  fi
+  "$(ssh_bin)" -NT -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile="$(usb_known_hosts_file)" -i "$(usb_key_file)" \
+    -R "$(usb_attach_host):$(camera_tunnel_port):127.0.0.1:$(camera_local_stream_port)" \
+    "$(usb_user)@$(usb_host)" || return $?
+  # A clean SSH disconnect also needs a fresh listener.
+  return 75
+}
+
 run_usb_tunnel_daemon() {
-  local ssh_cmd camera_pid=""
+  local ssh_cmd
   local tunnel_user tunnel_host tunnel_attach_host tunnel_port tunnel_audio_port=""
   local rc usb_local_port=3240
   local ssh_output=""
@@ -223,25 +240,6 @@ run_usb_tunnel_daemon() {
   # A systemd stop must terminate the retry loop after SSH exits.
   trap 'exit 0' INT TERM
 
-  # Keep camera forwarding optional so a busy remote camera port does not break
-  # USB passthrough for microphones or other attached USB peripherals.
-  if [[ "${PVE_THIN_CLIENT_BEAGLE_USB_CAMERA_TUNNEL_ENABLED:-1}" == "1" ]]; then
-    local camera_remote_port="${PVE_THIN_CLIENT_BEAGLE_CAMERA_STREAM_PORT:-8091}"
-    local camera_local_port="${PVE_THIN_CLIENT_BEAGLE_CAMERA_LOCAL_STREAM_PORT:-8091}"
-    "$ssh_cmd" -N \
-      -o BatchMode=yes \
-      -o ExitOnForwardFailure=no \
-      -o ServerAliveInterval=20 \
-      -o ServerAliveCountMax=3 \
-      -o StrictHostKeyChecking=yes \
-      -o UserKnownHostsFile="$(usb_known_hosts_file)" \
-      -i "$(usb_key_file)" \
-      -R "${tunnel_attach_host}:${camera_remote_port}:127.0.0.1:${camera_local_port}" \
-      "${tunnel_user}@${tunnel_host}" >/dev/null 2>&1 &
-    camera_pid="$!"
-    trap '[[ -n "${camera_pid:-}" ]] && kill "${camera_pid}" >/dev/null 2>&1 || true' EXIT
-  fi
-
   reap_stale_tunnel_clients() {
     # Stale ssh tunnel clients can survive abrupt restarts and keep remote
     # reverse ports occupied. Reap matching local tunnel clients first.
@@ -261,13 +259,11 @@ run_usb_tunnel_daemon() {
     fi
     for pid in "${stale_tunnel_pids[@]}"; do
       [[ "$pid" == "$$" ]] && continue
-      [[ -n "${camera_pid:-}" && "$pid" == "${camera_pid}" ]] && continue
       kill "$pid" >/dev/null 2>&1 || true
     done
     "$(sleep_bin)" 1
     for pid in "${stale_tunnel_pids[@]}"; do
       [[ "$pid" == "$$" ]] && continue
-      [[ -n "${camera_pid:-}" && "$pid" == "${camera_pid}" ]] && continue
       kill -0 "$pid" >/dev/null 2>&1 || continue
       kill -9 "$pid" >/dev/null 2>&1 || true
     done

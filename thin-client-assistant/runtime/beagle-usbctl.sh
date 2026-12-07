@@ -17,6 +17,9 @@ case "${1:-}" in
   daemon)
     run_usb_tunnel_daemon
     ;;
+  camera-tunnel)
+    run_camera_tunnel
+    ;;
   list-json)
     usb_list_json
     ;;
@@ -32,7 +35,7 @@ case "${1:-}" in
     unbind_usb_device "$2"
     ;;
   *)
-    echo "usage: $0 {daemon|list-json|status-json|bind BUSID|unbind BUSID}" >&2
+    echo "usage: $0 {daemon|camera-tunnel|list-json|status-json|bind BUSID|unbind BUSID}" >&2
     exit 1
     ;;
 esac

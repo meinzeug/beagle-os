@@ -2,6 +2,7 @@
 Description=Maintain secure Beagle USB reverse tunnel
 After=network-online.target ssh.service
 Wants=network-online.target
+Wants=beagle-camera-forward.service beagle-camera-stream.service
 
 [Service]
 Type=simple

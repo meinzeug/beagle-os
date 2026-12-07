@@ -254,6 +254,8 @@ populate_live_rootfs_stage_from_repo() {
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-netbridge-agent.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-ssh-hostkeys.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-usb-tunnel.service" \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-camera-forward.service" \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-camera-stream.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-android-usb-exporter.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-android-usb-monitor.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-usbip-mux.service" \
@@ -298,6 +300,8 @@ etc/systemd/system/beagle-live-medium.service
 etc/systemd/system/beagle-netbridge-agent.service
 etc/systemd/system/beagle-ssh-hostkeys.service
 etc/systemd/system/beagle-usb-tunnel.service
+etc/systemd/system/beagle-camera-forward.service
+etc/systemd/system/beagle-camera-stream.service
 etc/systemd/system/beagle-android-usb-exporter.service
 etc/systemd/system/beagle-android-usb-monitor.service
 etc/systemd/system/beagle-usbip-mux.service

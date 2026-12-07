@@ -23,6 +23,14 @@ from typing import Any, Callable
 TUNNEL_PORT_FIELDS = ("usb_tunnel_port", "usb_tunnel_audio_input_port", "usb_tunnel_camera_port")
 
 
+def camera_port_for_usb_tunnel(vmid: int, usb_port: int) -> int:
+    candidate = usb_port + 10000
+    if 1024 <= candidate <= 65535:
+        return candidate
+    # Fallback into high, non-privileged range while keeping VM-scoped spread.
+    return 53000 + (int(vmid) % 1000)
+
+
 class VmSecretBootstrapService:
     def __init__(
         self,
@@ -81,11 +89,7 @@ class VmSecretBootstrapService:
         base_port = int(usb_tunnel_port or 0)
         if base_port <= 0:
             base_port = self.default_usb_tunnel_port(vmid)
-        candidate = base_port + 10000
-        if 1024 <= candidate <= 65535:
-            return candidate
-        # Fallback into high, non-privileged range while keeping VM-scoped spread.
-        return 53000 + (int(vmid) % 1000)
+        return camera_port_for_usb_tunnel(vmid, base_port)
 
     def default_usb_audio_input_port(self, vmid: int, usb_tunnel_port: int | None = None) -> int:
         base_port = int(usb_tunnel_port or 0)

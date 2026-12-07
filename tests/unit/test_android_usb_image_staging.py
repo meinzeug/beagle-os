@@ -35,4 +35,9 @@ bash() {
                  'beagle-usbip-mux.service'):
         assert (units / name).is_file()
         assert (units / 'multi-user.target.wants' / name).is_symlink()
-    assert 'beagle-usbip-mux.service' in (units / 'beagle-usb-tunnel.service').read_text()
+    tunnel = (units / 'beagle-usb-tunnel.service').read_text()
+    assert 'beagle-usbip-mux.service' in tunnel
+    assert 'Wants=beagle-camera-forward.service beagle-camera-stream.service' in tunnel
+    forward = (units / 'beagle-camera-forward.service').read_text()
+    assert 'Restart=on-failure' in forward and 'beagle-usbctl.sh camera-tunnel' in forward
+    assert (units / 'beagle-camera-stream.service').is_file()
