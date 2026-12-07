@@ -435,10 +435,17 @@ install_project_payload() {
 }
 
 install_thin_client_runtime() {
-  local install_root
+  local install_root unit_dir
 
   install_root="$ROOTFS_DIR/usr/local/lib/beagle-thin-client"
   install -d -m 0755 "$install_root/runtime" "$install_root/installer" "$install_root/templates"
+
+  # The packaged systemd units use the same runtime path as the live image.
+  if [[ ! -e "$ROOTFS_DIR/usr/local/lib/pve-thin-client" ]]; then
+    ln -sfn beagle-thin-client "$ROOTFS_DIR/usr/local/lib/pve-thin-client"
+  fi
+  unit_dir="$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system"
+  install -m 0644 "$unit_dir/beagle-camera-stream.service" "$unit_dir/beagle-camera-forward.service" "$ROOTFS_DIR/etc/systemd/system/"
 
   rsync -a --chown=root:root "$ROOT_DIR/thin-client-assistant/runtime/" "$install_root/runtime/"
   rsync -a --chown=root:root "$ROOT_DIR/thin-client-assistant/installer/" "$install_root/installer/"

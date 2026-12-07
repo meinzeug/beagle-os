@@ -102,3 +102,20 @@ def test_extender_builder_rejects_unverified_source(tmp_path):
     assert result.returncode != 0
     assert 'checksum' in result.stderr
     assert not (tmp_path / 'extender').exists()
+
+
+def test_native_image_installs_camera_units_and_executables(tmp_path):
+    builder = (ROOT / 'scripts/build-beagle-os.sh').read_text()
+    function = builder[builder.index('install_thin_client_runtime() {'):builder.index('\nseed_endpoint_profile()')]
+    units = tmp_path / 'etc/systemd/system'
+    units.mkdir(parents=True)
+    (tmp_path / 'usr/local/sbin').mkdir(parents=True)
+    subprocess.run(
+        ['bash', '-euc', function + '\ninstall_thin_client_runtime'],
+        env={**os.environ, 'ROOT_DIR': str(ROOT), 'ROOTFS_DIR': str(tmp_path)}, check=True, timeout=30,
+    )
+    for unit in ('beagle-camera-stream.service', 'beagle-camera-forward.service'):
+        command = next(line for line in (units / unit).read_text().splitlines() if line.startswith('ExecStart='))
+        executable = command.removeprefix('ExecStart=').split()[0]
+        assert os.access(tmp_path / executable.lstrip('/'), os.X_OK)
+    assert 'ffmpeg' in (ROOT / 'beagle-os/packages/base.list').read_text().splitlines()

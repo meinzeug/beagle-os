@@ -47,6 +47,7 @@ xauth
 xfonts-base
 xfonts-terminus
 pulseaudio
+ffmpeg
 mesa-utils
 mesa-va-drivers
 mesa-vdpau-drivers
