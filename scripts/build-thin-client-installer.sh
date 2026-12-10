@@ -509,7 +509,7 @@ build_live_assets_from_stage() {
   )
 }
 
-stage_beagle_stream_client_assets() {
+stage_beagle_stream_client_assets() (
   local work_dir target_dir beagle_stream_client_wrapper_path beagle_wrapper_path appimage_url
 
   work_dir="$(mktemp -d)"
@@ -517,10 +517,7 @@ stage_beagle_stream_client_assets() {
   beagle_stream_client_wrapper_path="$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-stream-client"
   beagle_wrapper_path="$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-stream"
 
-  cleanup_stage() {
-    rm -rf "$work_dir"
-  }
-  trap cleanup_stage RETURN
+  trap 'rm -rf -- "$work_dir"' EXIT
 
   validate_beagle_stream_client_bundle() {
     local appdir="$1"
@@ -619,7 +616,7 @@ EOF
   else
     rm -f "$beagle_wrapper_path"
   fi
-}
+)
 
 cleanup_stale_build_mounts() {
   beagle_unmount_recursive_path "$BUILD_DIR/chroot"

@@ -63,3 +63,30 @@ def test_native_staging_uses_the_configured_desktop_account(tmp_path):
     for file in ('beagle-os/packages/base.list',
                  'thin-client-assistant/live-build/config/package-lists/pve-thin-client.list.chroot'):
         assert 'adb' in (ROOT / file).read_text().splitlines()
+
+
+def test_retry_can_stage_stream_bundle_without_leaking_a_cleanup_trap(tmp_path):
+    builder = (ROOT / 'scripts/build-thin-client-installer.sh').read_text()
+    start = builder.index('stage_beagle_stream_client_assets()')
+    end = builder.index('\ncleanup_stale_build_mounts()', start)
+    appimage = tmp_path / 'fixture'
+    appimage.write_text('#!/bin/sh\nmkdir -p squashfs-root/usr/bin\n'
+                        'cp /bin/true squashfs-root/usr/bin/beagle-stream\n')
+    temp = tmp_path / 'work'
+    temp.mkdir()
+    build = tmp_path / 'build'
+    command = '''
+set -euo pipefail
+curl() { while [[ "$1" != -o ]]; do shift; done; cp "$FIXTURE" "$2"; }
+verify_sha256() { :; }
+patchelf() { :; }
+''' + builder[start:end] + '''
+stage_live_runtime() { stage_beagle_stream_client_assets; }
+stage_live_runtime
+stage_live_runtime
+'''
+    env = dict(os.environ, TMPDIR=str(temp), BUILD_DIR=str(build), FIXTURE=str(appimage),
+               BEAGLE_STREAM_CLIENT_URL='fixture', BEAGLE_STREAM_CLIENT_SHA256='fixture')
+    subprocess.run(['bash', '-c', command], env=env, check=True, timeout=15)
+    assert (build / 'config/includes.chroot/opt/beagle-stream-client/usr/bin/beagle-stream').is_file()
+    assert not list(temp.iterdir())
