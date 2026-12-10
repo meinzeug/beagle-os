@@ -39,6 +39,11 @@ if [[ "${BEAGLE_EXTENDER_BOOTSTRAP_RUST:-0}" == 1 ]]; then
   rustup toolchain install 1.100.1 --profile minimal >&2
 fi
 command -v cargo >/dev/null || { echo 'Rust/Cargo is required to build the Android USB/IP backend' >&2; exit 1; }
+# Build for the image's amd64 baseline. Newer builders may default to
+# x86-64-v3 even in native dependencies' CPU detection routines.
+export CFLAGS="${CFLAGS:+$CFLAGS }-march=x86-64 -mtune=generic"
+export CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-march=x86-64 -mtune=generic"
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=x86-64"
 cargo build --manifest-path "$src/extender/Cargo.toml" --release --locked -p extender-cli
 target_dir="${CARGO_TARGET_DIR:-$src/extender/target}"
 # Thin-client images currently use Debian 13 (glibc 2.41). Do not publish a

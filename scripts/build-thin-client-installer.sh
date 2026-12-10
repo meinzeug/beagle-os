@@ -271,6 +271,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   live-build \
   debootstrap \
   squashfs-tools \
+  qemu-user \
   xorriso \
   grub2-common \
   grub-pc-bin \
@@ -405,6 +406,11 @@ EOF
     DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS_STAGE_DIR" apt-get -o Acquire::Retries=3 install -y adb
     chroot "$ROOTFS_STAGE_DIR" /usr/bin/adb version >/dev/null
   fi
+
+  # Exercise the native library constructors with the target image libraries
+  # and an amd64 CPU without AVX before publishing the installer.
+  qemu-x86_64 -cpu qemu64 -L "$ROOTFS_STAGE_DIR" \
+    "$ROOTFS_STAGE_DIR/usr/local/bin/beagle-usbip-extender" --version
 
   chroot "$ROOTFS_STAGE_DIR" /bin/sh -lc "
     command -v grub-install >/dev/null 2>&1
