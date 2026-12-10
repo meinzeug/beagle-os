@@ -27,6 +27,7 @@ on:
           - installimage
           - iso
           - both
+          - thin-client
 
 jobs:
   detect-artifact-changes:
