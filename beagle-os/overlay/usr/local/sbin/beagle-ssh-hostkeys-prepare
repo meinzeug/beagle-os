@@ -31,6 +31,11 @@ if [[ -n "$STATE_DIR" ]]; then
     /run/live/medium|/lib/live/mount/medium|/run/beagle-live-medium)
       mount -o remount,rw "$mount_target" >/dev/null 2>&1 || true ;;
   esac
+  # The ADB daemon writes its own private keys as the desktop user.
+  if [[ ! -e "$STATE_DIR/adb-home" && ! -L "$STATE_DIR/adb-home" ]] && id thinclient >/dev/null 2>&1; then
+    install -d -m 0700 -o thinclient "$STATE_DIR/adb-home" ||
+      echo "ADB pairing storage unavailable on this live medium" >&2
+  fi
   if [[ ! -d "$KEY_DIR" ]] && ! install -d -m 0700 "$KEY_DIR" >/dev/null 2>&1; then
     KEY_DIR=""
   fi
