@@ -16,7 +16,7 @@ INPUTS = (
     "VERSION", "thin-client-assistant", "beagle-os/overlay", "beagle-kiosk",
     "beagle-host/netbridge", "assets", "scripts/build-thin-client-installer.sh",
     "scripts/build-beagle-usbip-extender.sh", "scripts/ensure-beagle-usbip-extender.sh",
-    "third_party/usbip-extender",
+    "third_party/usbip-extender", "scripts/lib/stage-android-usb.sh",
     "scripts/lib/artifact_lock.sh", "scripts/lib/disk_guardrails.sh", "scripts/lib/trace-guard.sh",
 )
 LIVE_FILES = {"vmlinuz", "initrd.img", "filesystem.squashfs"}

@@ -154,6 +154,7 @@ install_dependencies() {
     xz-utils \
     tar \
     build-essential \
+    cmake pkg-config libudev-dev git \
     debhelper \
     bc \
     bison \
@@ -712,6 +713,9 @@ main() {
   install_project_payload
   install_thin_client_runtime
   apply_profile_overlay
+  local android_extender
+  android_extender="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")"
+  bash "$ROOT_DIR/scripts/lib/stage-android-usb.sh" "$ROOTFS_DIR" "$android_extender" "$RUNTIME_USER"
   seed_endpoint_profile
   install_beagle_stream_client_into_rootfs
   chroot_run_rootfs "/usr/local/sbin/beagle-render-config"

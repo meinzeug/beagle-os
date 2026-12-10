@@ -1,0 +1,21 @@
+[Unit]
+Description=Beagle local Android Debug Bridge
+After=local-fs.target beagle-ssh-hostkeys.service
+Wants=beagle-adb-reconnect.timer
+Before=display-manager.service beagle-kiosk.service
+ConditionFileIsExecutable=/usr/bin/adb
+StartLimitIntervalSec=0
+
+[Service]
+User=thinclient
+Environment=ADB_USB=0
+Environment=ADB_MDNS_OPENSCREEN=1
+Environment=ADB_MDNS_AUTO_CONNECT=adb-tls-connect
+PrivateDevices=yes
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 /usr/local/lib/pve-thin-client/runtime/beagle_adb_listener.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

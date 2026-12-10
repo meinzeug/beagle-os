@@ -5,6 +5,7 @@ Wants=network-online.target
 Wants=beagle-camera-forward.service beagle-camera-stream.service
 Wants=beagle-usbip-mux.service beagle-android-usb-monitor.service
 After=beagle-usbip-mux.service beagle-android-usb-monitor.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

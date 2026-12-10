@@ -12,6 +12,42 @@ ACTIONS = ROOT / 'thin-client-assistant/runtime/beagle_usb_runtime_actions.sh'
 
 
 class UsbStabilityTests(unittest.TestCase):
+    def test_mux_can_restart_while_tunnel_starts(self):
+        script = r'''source "$1"
+systemctl() { [[ "$*" == "show -p LoadState --value beagle-usbip-mux.service" ]] && echo "$LOAD"; }
+LOAD=loaded
+usb_forward_backend_port /bin/true
+usb_forward_backend_port /missing/extender
+LOAD=not-found
+usb_forward_backend_port /bin/true
+'''
+        result = subprocess.run(['bash', '-ec', script, 'test', str(ACTIONS)], check=True,
+                                capture_output=True, text=True, env=dict(os.environ, RUNTIME_SCRIPT_DIR=str(RUNTIME.parent)))
+        self.assertEqual(result.stdout.splitlines(), ['3242', '3240', '3240'])
+
+    def test_clean_usb_tunnel_disconnect_requests_a_restart(self):
+        script = r'''source "$1/beagle_usb_runtime_env.sh"
+source "$1/beagle_usb_runtime_actions.sh"
+require_enabled() { :; }
+usb_host() { echo example; }
+usb_port() { echo 43100; }
+usb_key_file() { echo "$ENROLLED"; }
+usb_known_hosts_file() { echo "$ENROLLED"; }
+auto_bind_eligible_devices() { :; }
+sync_bound_devices() { :; }
+start_audio_input_bridge() { :; }
+audio_input_bridge_enabled() { return 1; }
+append_extra_reverse_forwards() { :; }
+ssh_bin() { echo true; }
+pgrep_bin() { echo false; }
+run_usb_tunnel_daemon
+'''
+        # Reuse a non-empty local fixture as the enrolled file in this shell test.
+        result = subprocess.run(['bash', '-ec', script, 'test', str(RUNTIME.parent)],
+                                capture_output=True, text=True, env=dict(os.environ,
+                                RUNTIME_SCRIPT_DIR=str(RUNTIME.parent), ENROLLED=str(ACTIONS)))
+        self.assertEqual(result.returncode, 75, result.stderr)
+
     def test_already_attached_device_is_not_rebound_or_daemon_restarted(self):
         script = r'''
 source "$1"

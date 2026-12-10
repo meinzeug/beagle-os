@@ -1,11 +1,12 @@
 [Unit]
 Description=Beagle Android Debug Bridge SSH tunnel
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=%h/.config/beagle/adb-tunnel.env
 ExecStart=%h/.local/bin/beagle-adb-tunnel
-Restart=on-failure
+Restart=always
 RestartPreventExitStatus=78
 RestartSec=10
 

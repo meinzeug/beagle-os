@@ -3,12 +3,13 @@ Description=Beagle Android userspace USB/IP exporter
 After=local-fs.target
 Before=beagle-android-usb-monitor.service beagle-usb-tunnel.service
 ConditionFileIsExecutable=/usr/local/bin/beagle-usbip-extender
+StartLimitIntervalSec=0
 
 [Service]
 RuntimeDirectory=beagle-android-usb
 RuntimeDirectoryMode=0700
 ExecStart=/usr/local/bin/beagle-usbip-extender daemon --listen 127.0.0.1 --port 13240 --api-socket /run/beagle-android-usb/extender.sock --config /etc/beagle-android-usb.toml
-Restart=on-failure
+Restart=always
 RestartSec=3
 
 [Install]

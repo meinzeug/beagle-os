@@ -42,6 +42,18 @@ class AndroidUsbExportTests(unittest.TestCase):
         self.assertEqual(calls, [('unbind', '1-1'), ('bind', '1-1')])
         self.assertEqual(result, new)
 
+    def test_busy_phone_is_retried_without_rebinding_second_phone(self):
+        ready = {'1-2': ('healthy',)}
+        attached = {**ready, '1-1': ('busy',)}
+        attempts = []
+        def bind(verb, bus):
+            attempts.append((verb, bus))
+            return len(attempts) > 1
+        previous = export.reconcile(ready, attached, set(ready), bind)
+        self.assertEqual(previous, ready)
+        self.assertEqual(export.reconcile(previous, attached, set(ready), bind), attached)
+        self.assertEqual(attempts, [('bind', '1-1'), ('bind', '1-1')])
+
     def test_failed_unbind_is_retried_without_forgetting_old_identity(self):
         old = {'1-1': ('old',)}
         calls = []

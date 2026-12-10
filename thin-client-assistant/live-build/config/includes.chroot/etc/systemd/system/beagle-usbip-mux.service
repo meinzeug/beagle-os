@@ -3,6 +3,7 @@ Description=Combine local Beagle USB/IP exporters
 Before=beagle-usb-tunnel.service
 ConditionPathExists=/usr/local/lib/pve-thin-client/runtime/beagle_usbip_mux.py
 ConditionFileIsExecutable=/usr/local/bin/beagle-usbip-extender
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/python3 /usr/local/lib/pve-thin-client/runtime/beagle_usbip_mux.py

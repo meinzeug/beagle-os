@@ -202,10 +202,20 @@ run_camera_tunnel() {
   return 75
 }
 
+usb_forward_backend_port() {
+  local extender=${1:-/usr/local/bin/beagle-usbip-extender}
+  # A restarting mux keeps its address. Legacy installations use kernel USB/IP.
+  if [[ -x "$extender" && "$(systemctl show -p LoadState --value beagle-usbip-mux.service 2>/dev/null)" == loaded ]]; then
+    echo 3242
+  else
+    echo 3240
+  fi
+}
+
 run_usb_tunnel_daemon() {
   local ssh_cmd
   local tunnel_user tunnel_host tunnel_attach_host tunnel_port tunnel_audio_port=""
-  local rc usb_local_port=3240
+  local rc usb_local_port
   local ssh_output=""
   local -a reverse_forwards=()
 
@@ -227,9 +237,7 @@ run_usb_tunnel_daemon() {
   auto_bind_eligible_devices || true
   sync_bound_devices
   start_audio_input_bridge || true
-  if systemctl is-active --quiet beagle-usbip-mux.service; then
-    usb_local_port=3242
-  fi
+  usb_local_port="$(usb_forward_backend_port)"
   reverse_forwards+=("-R" "${tunnel_attach_host}:${tunnel_port}:127.0.0.1:${usb_local_port}")
   if audio_input_bridge_enabled; then
     tunnel_audio_port="$(audio_input_remote_port)"
@@ -285,7 +293,8 @@ run_usb_tunnel_daemon() {
     rc=$?
     set -e
     if [[ "$rc" -eq 0 ]]; then
-      break
+      echo "beagle-usb-tunnel: SSH disconnected; waiting to reconnect" >&2
+      return 75
     fi
     if [[ -n "$ssh_output" ]]; then
       printf '%s\n' "$ssh_output" >&2

@@ -243,12 +243,7 @@ populate_live_rootfs_stage_from_repo() {
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/sbin/beagle-ssh-hostkeys-prepare" \
     "$rootfs_stage/usr/local/sbin/beagle-ssh-hostkeys-prepare"
   android_usb_extender="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")"
-  install -D -m 0755 "$android_usb_extender" "$rootfs_stage/usr/local/bin/beagle-usbip-extender"
-  install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-MIT" "$rootfs_stage/usr/share/doc/beagle-usbip-extender/LICENSE-MIT"
-  install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-APACHE" "$rootfs_stage/usr/share/doc/beagle-usbip-extender/LICENSE-APACHE"
-  install -D -m 0644 \
-    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/beagle-android-usb.toml" \
-    "$rootfs_stage/etc/beagle-android-usb.toml"
+  bash "$ROOT_DIR/scripts/lib/stage-android-usb.sh" "$rootfs_stage" "$android_usb_extender"
   for unit_path in \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-live-medium.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-netbridge-agent.service" \
@@ -256,17 +251,10 @@ populate_live_rootfs_stage_from_repo() {
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-usb-tunnel.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-camera-forward.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-camera-stream.service" \
-    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-android-usb-exporter.service" \
-    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-android-usb-monitor.service" \
-    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-usbip-mux.service" \
     "$ROOT_DIR/beagle-os/overlay/etc/systemd/system/beagle-update-scan.service" \
     "$ROOT_DIR/beagle-os/overlay/etc/systemd/system/beagle-update-confirm.service"
   do
     install -D -m 0644 "$unit_path" "$rootfs_stage/etc/systemd/system/$(basename "$unit_path")"
-  done
-  install -d -m 0755 "$rootfs_stage/etc/systemd/system/multi-user.target.wants"
-  for unit_path in beagle-android-usb-exporter.service beagle-android-usb-monitor.service beagle-usbip-mux.service; do
-    ln -sfn "/etc/systemd/system/$unit_path" "$rootfs_stage/etc/systemd/system/multi-user.target.wants/$unit_path"
   done
   for script_path in \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-endpoint-report" \
@@ -302,9 +290,13 @@ etc/systemd/system/beagle-ssh-hostkeys.service
 etc/systemd/system/beagle-usb-tunnel.service
 etc/systemd/system/beagle-camera-forward.service
 etc/systemd/system/beagle-camera-stream.service
+etc/systemd/system/beagle-adb-local.service
+etc/systemd/system/beagle-adb-reconnect.timer
+etc/systemd/system/beagle-adb-reconnect.service
 etc/systemd/system/beagle-android-usb-exporter.service
 etc/systemd/system/beagle-android-usb-monitor.service
 etc/systemd/system/beagle-usbip-mux.service
+etc/systemd/system/multi-user.target.wants/beagle-adb-local.service
 etc/systemd/system/multi-user.target.wants/beagle-android-usb-exporter.service
 etc/systemd/system/multi-user.target.wants/beagle-android-usb-monitor.service
 etc/systemd/system/multi-user.target.wants/beagle-usbip-mux.service
@@ -778,6 +770,7 @@ ensure_current_packaged_artifacts() {
     "$ROOT_DIR/thin-client-assistant/templates"
     "$ROOT_DIR/thin-client-assistant/usb"
     "$ROOT_DIR/scripts/build-thin-client-installer.sh"
+    "$ROOT_DIR/scripts/lib/stage-android-usb.sh"
     "$ROOT_DIR/scripts/build-beagle-usbip-extender.sh"
     "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh"
     "$ROOT_DIR/third_party/usbip-extender"

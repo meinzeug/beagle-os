@@ -1,12 +1,13 @@
 [Unit]
 Description=Export supported Android USB devices
-Requires=beagle-android-usb-exporter.service
+Wants=beagle-android-usb-exporter.service
 After=beagle-android-usb-exporter.service
 ConditionFileIsExecutable=/usr/local/bin/beagle-usbip-extender
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/python3 /usr/local/lib/pve-thin-client/runtime/beagle_android_usb_export.py
-Restart=on-failure
+Restart=always
 RestartSec=5
 
 [Install]

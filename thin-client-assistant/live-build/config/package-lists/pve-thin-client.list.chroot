@@ -22,6 +22,7 @@ openssh-client
 openssh-server
 usbip
 usbutils
+adb
 ffmpeg
 dbus
 dbus-user-session

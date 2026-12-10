@@ -54,9 +54,14 @@ def candidates(sysfs=SYSFS, kernel_exports=KERNEL_EXPORTS):
     return result
 
 
-def call(*args):
+def call(*args, timeout=8):
     return subprocess.run([EXTENDER, '--socket', SOCKET, *args], check=True,
-                          capture_output=True, text=True, timeout=8).stdout
+                          capture_output=True, text=True, timeout=timeout).stdout
+
+
+def exported_busids(timeout=8):
+    data = json.loads(call('--format', 'json', 'status', timeout=timeout))
+    return {item['bus_id'] for item in data['exported_devices']}
 
 
 def reconcile(previous, available, exported, action):
@@ -83,8 +88,7 @@ def main():
     while True:
         try:
             available = candidates()
-            data = json.loads(call('--format', 'json', 'status'))
-            exported = {item['bus_id'] for item in data['exported_devices']}
+            exported = exported_busids()
 
             def action(verb, busid):
                 try:

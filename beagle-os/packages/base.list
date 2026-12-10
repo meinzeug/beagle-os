@@ -63,5 +63,7 @@ firmware-misc-nonfree
 firmware-iwlwifi
 firmware-realtek
 pciutils
+usbip
 usbutils
+adb
 htop

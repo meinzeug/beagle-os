@@ -1,0 +1,8 @@
+[Unit]
+Description=Retry the enrolled Android wireless connection
+PartOf=beagle-adb-local.service
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=30s
+AccuracySec=5s

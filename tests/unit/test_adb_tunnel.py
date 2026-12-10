@@ -32,6 +32,8 @@ def test_network_error_remains_retryable(tmp_path):
     assert result.returncode == 255
 
 
-def test_success_does_not_retry(tmp_path):
+def test_clean_disconnect_is_restarted_by_systemd(tmp_path):
     result, _ = run_tunnel(tmp_path, '', 0)
     assert result.returncode == 0
+    unit = (ROOT / 'scripts/lib/beagle-adb-tunnel.service').read_text()
+    assert 'Restart=always' in unit and 'RestartPreventExitStatus=78' in unit

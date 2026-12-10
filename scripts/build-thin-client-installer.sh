@@ -307,7 +307,7 @@ prepare_rootfs_stage() {
   # Normalize ownership here so the staged filesystem matches a real image.
   rsync -a --chown=root:root "$BUILD_DIR/config/includes.chroot/" "$ROOTFS_STAGE_DIR/"
   install -d -m 0755 "$ROOTFS_STAGE_DIR/etc/systemd/system/multi-user.target.wants"
-  for unit_path in beagle-android-usb-exporter.service beagle-android-usb-monitor.service beagle-usbip-mux.service; do
+  for unit_path in beagle-adb-local.service beagle-android-usb-exporter.service beagle-android-usb-monitor.service beagle-usbip-mux.service; do
     ln -sfn "/etc/systemd/system/$unit_path" "$ROOTFS_STAGE_DIR/etc/systemd/system/multi-user.target.wants/$unit_path"
   done
   install -d -m 0755 \
@@ -398,6 +398,13 @@ EOF
     usermod -U root >/dev/null 2>&1 || passwd -u root >/dev/null 2>&1 || true
     install -d -m 0755 -o '$THINCLIENT_USER' -g '$THINCLIENT_USER' '/home/$THINCLIENT_USER'
   "
+
+  # A partial live-build may leave an older chroot for the fallback image.
+  if ! chroot "$ROOTFS_STAGE_DIR" /usr/bin/adb version >/dev/null 2>&1; then
+    chroot "$ROOTFS_STAGE_DIR" apt-get -o Acquire::Retries=3 update
+    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS_STAGE_DIR" apt-get -o Acquire::Retries=3 install -y adb
+    chroot "$ROOTFS_STAGE_DIR" /usr/bin/adb version >/dev/null
+  fi
 
   chroot "$ROOTFS_STAGE_DIR" /bin/sh -lc "
     command -v grub-install >/dev/null 2>&1
@@ -628,18 +635,19 @@ rsync -a --delete "$LB_TEMPLATE_DIR/" "$BUILD_DIR/"
   exit 1
 }
 ANDROID_USB_EXTENDER="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")"
-install -D -m 0755 "$ANDROID_USB_EXTENDER" "$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-usbip-extender"
-install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-MIT" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-MIT"
-install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-APACHE" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-APACHE"
+stage_live_runtime() {
+  bash "$ROOT_DIR/scripts/lib/stage-android-usb.sh" "$BUILD_DIR/config/includes.chroot" "$ANDROID_USB_EXTENDER"
 
-install -d -m 0755 "$BUILD_DIR/config/includes.chroot/usr/local/lib"
-rsync -a --delete \
-  --exclude '__pycache__/' \
-  --exclude '*.pyc' \
-  "$ROOT_DIR/thin-client-assistant/" \
-  "$BUILD_DIR/config/includes.chroot/usr/local/lib/pve-thin-client/"
-stage_beagle_stream_client_assets
-chmod 0755 "$BUILD_DIR"
+  install -d -m 0755 "$BUILD_DIR/config/includes.chroot/usr/local/lib"
+  rsync -a --delete \
+    --exclude '__pycache__/' \
+    --exclude '*.pyc' \
+    "$ROOT_DIR/thin-client-assistant/" \
+    "$BUILD_DIR/config/includes.chroot/usr/local/lib/pve-thin-client/"
+  stage_beagle_stream_client_assets
+  chmod 0755 "$BUILD_DIR"
+}
+stage_live_runtime
 
 # Validate XML configurations before building
 validate_thinclient_xml_configs "$BUILD_DIR/config/includes.chroot" || exit 1
@@ -666,9 +674,7 @@ while (( attempt <= THINCLIENT_LB_BUILD_ATTEMPTS )); do
     # Re-sync the template so auto/config is present for the next attempt.
     popd >/dev/null
     rsync -a --delete "$LB_TEMPLATE_DIR/" "$BUILD_DIR/"
-    install -D -m 0755 "$ANDROID_USB_EXTENDER" "$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-usbip-extender"
-    install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-MIT" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-MIT"
-    install -D -m 0644 "$ROOT_DIR/third_party/usbip-extender/LICENSE-APACHE" "$BUILD_DIR/config/includes.chroot/usr/share/doc/beagle-usbip-extender/LICENSE-APACHE"
+    stage_live_runtime
     pushd "$BUILD_DIR" >/dev/null
     chmod +x auto/config
   fi

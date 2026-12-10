@@ -1,0 +1,12 @@
+[Unit]
+Description=Reconnect an explicitly configured wireless Android phone
+After=beagle-adb-local.service
+Requisite=beagle-adb-local.service
+
+[Service]
+Type=oneshot
+User=thinclient
+PrivateDevices=yes
+NoNewPrivileges=yes
+TimeoutStartSec=15s
+ExecStart=/usr/bin/python3 /usr/local/lib/pve-thin-client/runtime/beagle_adb_reconnect.py
