@@ -182,7 +182,7 @@ def test_usb_writer_uses_legacy_bios_visible_mbr_layout() -> None:
     assert 'usb_partition="$(partition_suffix "$TARGET_DEVICE" 1)"' in writer
     assert 'grub-install --target=i386-pc --boot-directory="$mount_dir/boot" "$TARGET_DEVICE"' in writer
     assert 'grub-install \\\n    --target=x86_64-efi' in writer
-    assert 'mklabel gpt' not in writer.split('write_usb() {', 1)[1].split('mkfs.vfat', 1)[0]
+    assert 'mklabel gpt' not in writer.split('write_usb()', 1)[1].split('mkfs.vfat', 1)[0]
     assert 'bios_grub on' not in writer
 
 

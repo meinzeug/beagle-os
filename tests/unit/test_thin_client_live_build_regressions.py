@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import stat
+import subprocess
 from pathlib import Path
 
 
@@ -42,6 +43,34 @@ USB_RUNTIME_USBIPD = ROOT / "thin-client-assistant" / "runtime" / "beagle_usb_ru
 AUDIO_INPUT_BRIDGE = ROOT / "thin-client-assistant" / "runtime" / "beagle_audio_input_bridge.py"
 APPLY_ENROLLMENT_CONFIG = ROOT / "thin-client-assistant" / "runtime" / "apply_enrollment_config.py"
 ENSURE_XDG_RUNTIME_DIR = ROOT / "thin-client-assistant" / "live-build" / "config" / "includes.chroot" / "usr" / "local" / "sbin" / "beagle-ensure-xdg-runtime-dir"
+
+
+def test_final_live_assets_reject_missing_stream_player(tmp_path):
+    source = (ROOT / "scripts/build-thin-client-installer.sh").read_text()
+    build = source[source.index("build_live_assets_from_stage() {"):source.index("stage_beagle_stream_client_assets()")]
+    boot = tmp_path / "chroot/boot"
+    boot.mkdir(parents=True)
+    for name in ("vmlinuz-test", "initrd.img-test"):
+        (boot / name).write_bytes(b"boot")
+    dist = tmp_path / "dist/live"
+    dist.mkdir(parents=True)
+    wrapper = tmp_path / "root/usr/local/bin/beagle-stream-client"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.touch(mode=0o755)
+    command = ["bash", "-ec", build + '''
+        BUILD_DIR=$1; DIST_DIR=$1/dist; ROOTFS_STAGE_DIR=$1/root
+        prepare_rootfs_stage() { :; }
+        mksquashfs() { echo image > "$2"; }
+        build_live_assets_from_stage
+    ''', "bash", str(tmp_path)]
+    failed = subprocess.run(command, capture_output=True, text=True)
+    assert failed.returncode != 0 and "native streaming client" in failed.stderr
+    assert not list(dist.iterdir())
+    player = tmp_path / "root/opt/beagle-stream-client/usr/bin/beagle-stream"
+    player.parent.mkdir(parents=True)
+    player.touch(mode=0o755)
+    subprocess.run(command, check=True, capture_output=True)
+    assert (dist / "SHA256SUMS").is_file()
 
 
 def test_thin_client_live_image_bundles_wireguard_runtime_dependencies() -> None:

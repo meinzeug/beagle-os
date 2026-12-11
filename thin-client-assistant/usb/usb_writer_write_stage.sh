@@ -30,13 +30,10 @@ release_target_device() {
 write_usb_manifest() {
   local mount_dir="$1"
   local payload_source installer_sha payload_sha bundled_payload_relpath
-  local live_dir
 
   if [[ "$USB_WRITER_VARIANT" == "live" ]]; then
-    live_dir="$mount_dir/live"
     bundled_payload_relpath="live"
   else
-    live_dir="$mount_dir/pve-thin-client/live"
     bundled_payload_relpath="pve-thin-client/live"
   fi
   payload_source="$(resolve_usb_install_payload_source "$REPO_ROOT")"
@@ -45,7 +42,7 @@ write_usb_manifest() {
   else
     installer_sha=""
   fi
-  payload_sha="$(sha256sum "$live_dir/filesystem.squashfs" | awk '{print $1}')"
+  payload_sha="$(sha256sum "$ASSET_DIR/filesystem.squashfs" | awk '{print $1}')"
 
   python3 "$(usb_manifest_helper)" write-usb-manifest \
     --path "$mount_dir/.pve-dcv-usb-manifest.json" \
@@ -314,7 +311,20 @@ Result:
 EOF
 }
 
-write_usb() {
+verify_written_usb() {
+  local usb_partition="$1" mount_dir="$2" live_mount_dir="$3"
+  sync -f "$mount_dir"
+  umount "$mount_dir"
+  blockdev --flushbufs "$usb_partition"
+  mount -o ro,nosuid,nodev "$usb_partition" "$mount_dir"
+  if ! cmp "$ASSET_DIR/SHA256SUMS" "$live_mount_dir/SHA256SUMS" ||
+     ! (cd "$live_mount_dir" && sha256sum --strict -c SHA256SUMS); then
+    echo "USB read-back failed on $usb_partition. The written files differ from the verified download. Check the stick and USB port before installing." >&2
+    return 1
+  fi
+}
+
+write_usb() (
   local mount_dir usb_partition usb_uuid runtime_ip_args
   local live_mount_dir hostname_value network_mode network_static_address network_static_prefix network_gateway network_interface
   local grub_default_index="0" grub_timeout="5"
@@ -325,7 +335,7 @@ write_usb() {
   fi
 
   mount_dir="$(mktemp -d)"
-  trap 'umount "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir" >/dev/null 2>&1 || true' RETURN
+  trap 'if mountpoint -q "$mount_dir"; then umount "$mount_dir"; fi; rmdir "$mount_dir"' EXIT
 
   release_target_device
   wipefs -a "$TARGET_DEVICE"
@@ -555,10 +565,6 @@ EOF
     fi
   fi
 
-  (
-    cd "$live_mount_dir" || exit
-    sha256sum -c SHA256SUMS
-  )
-
-  sync
-}
+  verify_written_usb "$usb_partition" "$mount_dir" "$live_mount_dir"
+  umount "$mount_dir"
+)

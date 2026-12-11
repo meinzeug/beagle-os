@@ -496,13 +496,20 @@ build_live_assets_from_stage() {
 
   if [[ "${#kernel_images[@]}" -eq 0 || "${#initrd_images[@]}" -eq 0 ]]; then
     echo "Thin client build did not produce a bootable kernel and initrd." >&2
-    exit "${BUILD_RC:-1}"
+    return 1
   fi
 
   kernel_image="${kernel_images[0]}"
   initrd_image="${initrd_images[0]}"
 
   prepare_rootfs_stage
+
+  if [[ ! -x "$ROOTFS_STAGE_DIR/usr/local/bin/beagle-stream-client" ||
+        ( ! -x "$ROOTFS_STAGE_DIR/opt/beagle-stream-client/usr/bin/beagle-stream-client" &&
+          ! -x "$ROOTFS_STAGE_DIR/opt/beagle-stream-client/usr/bin/beagle-stream" ) ]]; then
+    echo "Final thin-client rootfs is missing the native streaming client or its launcher." >&2
+    return 1
+  fi
 
   install -m 0644 "$kernel_image" "$DIST_DIR/live/vmlinuz"
   install -m 0644 "$initrd_image" "$DIST_DIR/live/initrd.img"
