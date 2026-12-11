@@ -51,7 +51,10 @@ def test_live_usb_boot_entries_include_ryzen_usb_compatibility_guards() -> None:
     assert writer.count(" toram ") == 4
     assert "usbcore.autosuspend=-1 idle=nomwait processor.max_cstate=1" in local_installer
     assert "copy to RAM compatibility mode" in local_installer
-    assert 'compatibility_live_args="live-media-timeout=30 ignore_uuid toram' in local_installer
+    assert 'live_args="live-media-timeout=30 ignore_uuid ${ryzen_usb_args}"' in local_installer
+    grub = local_installer.split("write_grub_cfg() {", 1)[1].split("write_efi_grub_stub()", 1)[0]
+    ram_entries = [entry.split("'", 2)[1] for entry in grub.split("menuentry ")[1:] if " toram " in entry]
+    assert ram_entries == ["Beagle OS Desktop (copy to RAM compatibility mode)"]
     assert "usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1" in windows_installer
     assert "copy to RAM compatibility mode" in windows_installer
     assert '$runtimeBootMediaArgs = "live-media=removable live-media-path=live live-media-timeout=5 ignore_uuid' in windows_installer
