@@ -111,6 +111,25 @@ download_install_payload_from_server() {
   return 0
 }
 
+verify_install_assets() (
+  local dir="$1" manifest="$2"
+  # Never follow additional paths from a removable medium's manifest.
+  LC_ALL=C awk '
+    NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ { exit 1 }
+    $2 != "vmlinuz" && $2 != "initrd.img" && $2 != "filesystem.squashfs" { exit 1 }
+    seen[$2]++ { exit 1 }
+    END { if (NR != 3) exit 1 }
+  ' "$manifest" || { echo "Invalid or incomplete installer SHA256SUMS." >&2; exit 1; }
+  cd "$dir" || exit 1
+  for file in vmlinuz initrd.img filesystem.squashfs; do
+    [[ -s "$file" && -f "$file" && ! -L "$file" ]] || {
+      echo "Missing or invalid installer file: $file" >&2
+      exit 1
+    }
+  done
+  sha256sum --strict -c "$manifest"
+)
+
 prepare_install_assets() {
   INSTALL_LIVE_ASSET_DIR="$LIVE_ASSET_DIR"
   INSTALL_ROOT_DIR="$ROOT_DIR"

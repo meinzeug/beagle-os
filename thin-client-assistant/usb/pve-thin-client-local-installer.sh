@@ -14,6 +14,8 @@ TEMP_LOG_PERSIST_MOUNT=""
 REMOTE_PAYLOAD_TMP_DIR=""
 TARGET_MOUNT="/mnt/pve-thin-client-target"
 EFI_MOUNT="$TARGET_MOUNT/boot/efi"
+TARGET_IS_MOUNTED=0
+EFI_IS_MOUNTED=0
 LIVE_ASSET_DIR=""
 INSTALL_LIVE_ASSET_DIR=""
 INSTALL_ROOT_DIR="$ROOT_DIR"
@@ -161,10 +163,9 @@ cleanup() {
     privileged_run umount "$TEMP_LIVE_MEDIUM_MOUNT" >/dev/null 2>&1 || true
     rmdir "$TEMP_LIVE_MEDIUM_MOUNT" >/dev/null 2>&1 || true
   fi
-  umount "$EFI_MOUNT" >/dev/null 2>&1 || true
-  umount "$TARGET_MOUNT" >/dev/null 2>&1 || true
-  rmdir "$EFI_MOUNT" >/dev/null 2>&1 || true
-  rmdir "$TARGET_MOUNT" >/dev/null 2>&1 || true
+  # Queries from another console must never unmount an ongoing installation.
+  if (( EFI_IS_MOUNTED )); then umount "$EFI_MOUNT" >/dev/null 2>&1 || true; fi
+  if (( TARGET_IS_MOUNTED )); then umount "$TARGET_MOUNT" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
@@ -239,7 +240,7 @@ ensure_apt_dns() {
 require_tools() {
   local missing=()
   local tool
-  for tool in grub-install mkfs.vfat mkfs.ext4 parted partprobe partx udevadm blockdev lsblk blkid findmnt python3 curl tar; do
+  for tool in grub-install mkfs.vfat mkfs.ext4 parted partprobe partx udevadm blockdev lsblk blkid findmnt python3 curl tar sha256sum cmp; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       missing+=("$tool")
     fi
@@ -1058,7 +1059,7 @@ for line in output.splitlines():
     device = f"/dev/{entry['NAME']}"
     if device == live_disk:
         continue
-    if any(device.startswith(prefix) for prefix in ("/dev/loop", "/dev/sr", "/dev/ram", "/dev/zram")):
+    if any(device.startswith(prefix) for prefix in ("/dev/loop", "/dev/sr", "/dev/ram", "/dev/zram", "/dev/fd", "/dev/nbd")):
         continue
     if re.match(r"^/dev/mmcblk\d+(boot\d+|rpmb)$", device):
       continue
@@ -1103,7 +1104,7 @@ choose_target_disk() {
   while IFS=$'\x1f' read -r name size model type rm transport; do
     [[ "$type" == "disk" ]] || continue
     device="/dev/${name}"
-    [[ "$device" == /dev/loop* || "$device" == /dev/sr* || "$device" == /dev/ram* || "$device" == /dev/zram* ]] && continue
+    [[ "$device" == /dev/loop* || "$device" == /dev/sr* || "$device" == /dev/ram* || "$device" == /dev/zram* || "$device" == /dev/fd* || "$device" == /dev/nbd* ]] && continue
     [[ "$device" == /dev/mmcblk*boot* || "$device" == /dev/mmcblk*rpmb* ]] && continue
     live_flag="0"
     if printf '%s\n' "${live_disks[@]}" | grep -Fxq "$device"; then
@@ -1209,6 +1210,20 @@ for item in payload.get("blockdevices", []):
     exit 1
   }
   printf '%s\n' "${menu_items[$(( (answer - 1) * 2 ))]}"
+}
+
+validate_install_target() {
+  local device="$1" source="" mounts=""
+  [[ -b "$device" && "$device" == /dev/* ]] || return 1
+  [[ "$(lsblk -dnro TYPE "$device")" == disk && "$(blockdev --getro "$device")" == 0 ]] || return 1
+  [[ "$device" != /dev/fd* && "$device" != /dev/nbd* && "$device" != /dev/ram* && "$device" != /dev/zram* ]] || return 1
+  [[ ! "$device" =~ ^/dev/mmcblk[0-9]+(boot[0-9]+|rpmb)$ ]] || return 1
+  mounts="$(lsblk -nr -o MOUNTPOINTS "$device")" || return 1
+  [[ -z "$mounts" ]] || return 1
+  while IFS= read -r source; do
+    [[ "$source" != "$device" ]] || return 1
+  done < <(current_live_disks)
+  return 0
 }
 
 confirm_wipe() {
@@ -2158,19 +2173,28 @@ main() {
   tty_note "Detecting target disks..."
   target_disk="$(choose_target_disk)"
   [[ -n "$target_disk" ]] || exit 130
+  target_disk="$(readlink -f "$target_disk")"
+  validate_install_target "$target_disk" || { tty_note "Unsafe, mounted or unavailable target: $target_disk"; exit 1; }
+  local target_id
+  target_id="$(lsblk -dno MAJ:MIN,SIZE,SERIAL,WWN "$target_disk")"
   confirm_wipe "$target_disk" || exit 130
   tty_note "Preparing installation assets..."
   prepare_install_assets
 
-  if [[ ! -f "$INSTALL_LIVE_ASSET_DIR/filesystem.squashfs" ]]; then
-    log_msg "missing installer assets under $INSTALL_LIVE_ASSET_DIR"
-    echo "Install assets were not found under $INSTALL_LIVE_ASSET_DIR" >&2
+  tty_note "Checking installation files before erasing $target_disk..."
+  if ! verify_install_assets "$INSTALL_LIVE_ASSET_DIR" "$INSTALL_LIVE_ASSET_DIR/SHA256SUMS" >>"$LOG_FILE" 2>&1; then
+    log_msg "Installation files are missing or damaged. The target disk was not erased."
+    tty_note "Installation files are missing or damaged. The target disk was not erased."
     exit 1
   fi
 
   boot_part="$(partition_suffix "$target_disk" 1)"
   root_part="$(partition_suffix "$target_disk" 2)"
 
+  if ! validate_install_target "$target_disk" || [[ "$(lsblk -dno MAJ:MIN,SIZE,SERIAL,WWN "$target_disk")" != "$target_id" ]]; then
+    tty_note "Target changed after confirmation. Installation cancelled."
+    exit 1
+  fi
   run_logged_step "wiping target disk $target_disk" wipefs -a "$target_disk"
   # Old laptop BIOSes often refuse GPT-only disks even when GRUB can embed via
   # bios_grub. Install Beagle OS onto a classic active MBR layout by default:
@@ -2188,16 +2212,31 @@ main() {
   run_logged_step_with_retry "formatting EFI partition $boot_part" 5 1 mkfs.vfat -F 32 -n BEAGLEBOOT "$boot_part"
   run_logged_step_with_retry "formatting root partition $root_part" 5 1 mkfs.ext4 -F -L BEAGLEROOT "$root_part"
 
-  run_logged install -d -m 0755 "$TARGET_MOUNT" "$EFI_MOUNT"
+  run_logged install -d -m 0755 "$TARGET_MOUNT"
   run_logged mount "$root_part" "$TARGET_MOUNT"
+  TARGET_IS_MOUNTED=1
   run_logged install -d -m 0755 "$EFI_MOUNT" "$TARGET_MOUNT/boot/grub"
   run_logged mount "$boot_part" "$EFI_MOUNT"
+  EFI_IS_MOUNTED=1
 
   run_logged_function "copying installer assets into target filesystem" copy_assets
   root_uuid="$(blkid -s UUID -o value "$root_part")"
   write_grub_cfg "$root_uuid"
   run_logged_function "installing bootloader onto $target_disk" install_bootloader "$target_disk" "$boot_part" "$root_uuid"
   run_logged sync
+  tty_note "Verifying the installed system on $target_disk..."
+  run_logged umount "$EFI_MOUNT"
+  EFI_IS_MOUNTED=0
+  run_logged umount "$TARGET_MOUNT"
+  TARGET_IS_MOUNTED=0
+  run_logged blockdev --flushbufs "$root_part"
+  run_logged mount -o ro,nosuid,nodev "$root_part" "$TARGET_MOUNT"
+  TARGET_IS_MOUNTED=1
+  run_logged cmp "$INSTALL_LIVE_ASSET_DIR/SHA256SUMS" "$TARGET_MOUNT/live/a/SHA256SUMS"
+  run_logged_function "checking the installed boot files" verify_install_assets \
+    "$TARGET_MOUNT/live/a" "$INSTALL_LIVE_ASSET_DIR/SHA256SUMS"
+  run_logged umount "$TARGET_MOUNT"
+  TARGET_IS_MOUNTED=0
 
   if [[ "$AUTO_INSTALL" == "1" ]]; then
     return 0

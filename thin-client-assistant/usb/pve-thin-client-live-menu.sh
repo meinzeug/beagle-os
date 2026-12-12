@@ -6,6 +6,7 @@ ROOT_DIR="${PVE_THIN_CLIENT_ROOT_DIR:-/usr/local/lib/pve-thin-client}"
 INSTALLER="${PVE_THIN_CLIENT_INSTALLER_BIN:-$SCRIPT_DIR/pve-thin-client-local-installer.sh}"
 BEAGLE_API_HELPER="${PVE_THIN_CLIENT_BEAGLE_API_HELPER:-$SCRIPT_DIR/pve-thin-client-beagle-api.py}"
 LIVE_MEDIUM_HELPERS="$SCRIPT_DIR/live_medium_helpers.sh"
+USB_MANIFEST_HELPER="$SCRIPT_DIR/usb_manifest.py"
 LIVE_MEDIUM_DEFAULT="${LIVE_MEDIUM:-/run/live/medium}"
 TEMP_LIVE_MEDIUM_MOUNT=""
 BOOT_STAMP="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || date +%Y%m%dT%H%M%SZ)"
@@ -58,9 +59,7 @@ privileged_run() {
 }
 
 cleanup() {
-  if [[ "$AUTO_INSTALL_LOCK_HELD" == "1" && -n "$AUTO_INSTALL_LOCK_FD" ]]; then
-    eval "exec ${AUTO_INSTALL_LOCK_FD}>&-"
-  fi
+  release_auto_install_lock
   if [[ -n "$TEMP_LOG_PERSIST_MOUNT" ]]; then
     if [[ "${EUID}" -eq 0 ]]; then
       umount "$TEMP_LOG_PERSIST_MOUNT" >/dev/null 2>&1 || true
@@ -183,6 +182,14 @@ log_msg() {
   printf '[%s] %s\n' "$(date -Is 2>/dev/null || date)" "$*" >>"$LOG_FILE"
 }
 
+release_auto_install_lock() {
+  if [[ -n "$AUTO_INSTALL_LOCK_FD" ]]; then
+    exec {AUTO_INSTALL_LOCK_FD}>&-
+    AUTO_INSTALL_LOCK_FD=""
+  fi
+  AUTO_INSTALL_LOCK_HELD=0
+}
+
 acquire_auto_install_lock() {
   mkdir -p "$WPA_RUNTIME_DIR"
   exec {AUTO_INSTALL_LOCK_FD}>"$AUTO_INSTALL_LOCK_FILE"
@@ -190,7 +197,7 @@ acquire_auto_install_lock() {
     AUTO_INSTALL_LOCK_HELD=1
     return 0
   fi
-  AUTO_INSTALL_LOCK_HELD=0
+  release_auto_install_lock
   return 1
 }
 
@@ -671,6 +678,13 @@ prepare_wifi_network() {
   return 0
 }
 
+bundled_install_available() {
+  local assets=""
+  [[ "$BUNDLED_PRESET_MODE" == 1 && "${PVE_THIN_CLIENT_FORCE_REMOTE_PAYLOAD:-0}" != 1 ]] || return 1
+  assets="$(candidate_live_asset_dir "$LIVE_MEDIUM_DEFAULT" 1)" || return 1
+  [[ -s "$assets/SHA256SUMS" ]]
+}
+
 configure_network_access() {
   local -a items=()
   local choice=""
@@ -685,6 +699,9 @@ configure_network_access() {
   if wifi_interfaces | grep -q .; then
     items+=("wifi" "WLAN")
   fi
+  if bundled_install_available; then
+    items+=("offline" "Install from this USB stick. Connect to the network after reboot.")
+  fi
 
   if (( ${#items[@]} == 0 )); then
     dialog_msgbox "No Network Hardware" "No wired or wireless network interface was detected."
@@ -698,6 +715,10 @@ configure_network_access() {
       ;;
     wifi)
       prepare_wifi_network
+      ;;
+    offline)
+      bundled_install_available || return 1
+      log_msg "operator selected local installation from the bundled USB payload"
       ;;
     *)
       return 1
@@ -914,61 +935,38 @@ PY
 }
 
 resolve_auto_target_disk() {
-  local debug_json=""
   local targets_json=""
+  local -a candidates=()
 
-  debug_json="$(run_installer_as_root --print-debug-json 2>/dev/null || true)"
-  targets_json="$(run_installer_as_root --list-targets-json 2>/dev/null || true)"
-
-  [[ -n "$targets_json" ]] || return 1
-
-  python3 - "$debug_json" "$targets_json" <<'PY'
+  # The installer already excludes its live disk and read-only devices. Do not
+  # silently pick the highest device name when several internal disks exist.
+  targets_json="$(run_installer_as_root --list-targets-json 2>/dev/null)" || return 1
+  mapfile -t candidates < <(python3 - "$targets_json" <<'PY'
 import json
 import re
 import sys
 
-try:
-    debug = json.loads(sys.argv[1]) if sys.argv[1] else {}
-except Exception:
-    debug = {}
-
-try:
-    targets = json.loads(sys.argv[2]) if sys.argv[2] else []
-except Exception:
-    targets = []
-
-live_disk = str(debug.get("live_disk") or "").strip()
-if live_disk and not live_disk.startswith("/dev/"):
-    live_disk = f"/dev/{live_disk}"
-
-valid = []
-for item in targets:
-    device = str(item.get("device") or "").strip()
-    if not device.startswith("/dev/"):
+internal, removable = [], []
+for item in json.loads(sys.argv[1]):
+    device = item["device"]
+    if not re.fullmatch(r"/dev/[A-Za-z0-9._-]+", device):
         continue
-    if re.match(r"^/dev/(loop|sr|ram|zram|nbd)", device):
+    size = str(item.get("size", "")).strip()
+    if not size or size.upper() in ("0", "0B") or str(item.get("read_only", "0")) == "1":
         continue
-    if live_disk and device == live_disk:
-        continue
-    size = str(item.get("size") or "").strip().upper()
-    if size in {"", "0", "0B"}:
-        continue
-    model = str(item.get("model") or "").strip()
-    rm = str(item.get("removable") or "0").strip()
-    tran = str(item.get("transport") or "").strip().lower()
-    score = 0
-    if rm != "1" and tran != "usb":
-        score += 20
-    if model:
-        score += 2
-    valid.append((score, device))
+    model = " ".join(str(item.get("model", "")).split())
+    external = str(item.get("removable", "0")) == "1" or item.get("transport") == "usb"
+    (removable if external else internal).extend([device, f"{size} {model}".strip()])
 
-if not valid:
-    raise SystemExit(1)
-
-valid.sort(reverse=True)
-print(valid[0][1])
+for value in internal or removable:
+    print(value)
 PY
+  )
+  case "${#candidates[@]}" in
+    0) return 1 ;;
+    2) printf '%s\n' "${candidates[0]}" ;;
+    *) dialog_menu "Installation target" "Choose the disk to erase. All data on it will be lost." "${candidates[@]}" ;;
+  esac
 }
 
 install_from_bundled_preset() {
@@ -999,6 +997,7 @@ install_from_bundled_preset() {
   configure_network_access || {
     LAST_INSTALL_EXIT_CODE=1
     sync_logs_to_medium
+    release_auto_install_lock
     return 1
   }
   target_disk="$(resolve_auto_target_disk || true)"
@@ -1006,6 +1005,7 @@ install_from_bundled_preset() {
     dialog_msgbox "Target Disk Missing" "No safe installation target disk was found. Attach an internal disk or use the manual installer."
     LAST_INSTALL_EXIT_CODE=1
     sync_logs_to_medium
+    release_auto_install_lock
     return 1
   fi
   AUTO_INSTALL_ACTIVE=1
@@ -1016,6 +1016,9 @@ install_from_bundled_preset() {
   LAST_INSTALL_EXIT_CODE=$?
   set -e
   sync_logs_to_medium
+  if [[ "$LAST_INSTALL_EXIT_CODE" != 0 ]]; then
+    release_auto_install_lock
+  fi
   return "$LAST_INSTALL_EXIT_CODE"
 }
 
