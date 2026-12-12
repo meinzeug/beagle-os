@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 NETBRIDGE_DIR = ROOT / "beagle-host" / "netbridge"
@@ -112,7 +115,13 @@ def test_thin_client_image_ships_and_enables_agent() -> None:
 
 def _load(path: Path, name: str) -> ModuleType:
     # The scripts have no .py suffix; load them explicitly for functional tests.
-    return SourceFileLoader(name, str(path)).load_module()
+    loader = SourceFileLoader(name, str(path))
+    spec = spec_from_loader(name, loader)
+    assert spec is not None
+    module = module_from_spec(spec)
+    with patch.dict(sys.modules, {name: module}):
+        loader.exec_module(module)
+    return module
 
 
 def test_agent_control_protocol_supports_manage_ops() -> None:
