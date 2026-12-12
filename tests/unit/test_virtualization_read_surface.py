@@ -40,7 +40,7 @@ def test_virtualization_overview_prefers_cluster_inventory_nodes():
     svc = _make_surface(
         build_cluster_inventory=lambda: {
             "nodes": [
-                {"name": "srv1", "label": "srv1", "provider_node_name": "beagle-0", "status": "online", "cpu": 0.2, "mem": 11, "maxmem": 22, "maxcpu": 12},
+                {"name": "srv1", "label": "srv1", "provider_node_name": "beagle-0", "maintenance": True, "vm_count": 0, "status": "online", "cpu": 0.2, "mem": 11, "maxmem": 22, "maxcpu": 12},
                 {"name": "beagle-1", "status": "online", "cpu": 0.3, "mem": 12, "maxmem": 24, "maxcpu": 8},
             ]
         }
@@ -53,6 +53,8 @@ def test_virtualization_overview_prefers_cluster_inventory_nodes():
     assert [node["name"] for node in nodes] == ["srv1", "beagle-1"]
     assert nodes[0]["provider_node_name"] == "beagle-0"
     assert nodes[0]["label"] == "srv1"
+    assert nodes[0]["maintenance"] is True
+    assert nodes[0]["vm_count"] == 0
     assert resp["payload"]["node_count"] == 2
 
 

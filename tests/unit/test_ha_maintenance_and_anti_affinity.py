@@ -131,6 +131,24 @@ class TestMaintenanceModeRejection(unittest.TestCase):
         self.assertEqual(svc._migrate_calls[0][0], 200)  # type: ignore[attr-defined]
         self.assertEqual(svc._migrate_calls[0][1], "beagle-1")  # type: ignore[attr-defined]
 
+    def test_resume_releases_maintenance_and_preserves_other_nodes(self):
+        svc = self._svc()
+        svc._set_node_maintenance("beagle-0", True)
+        svc._set_node_maintenance("beagle-1", True)
+        with svc._operation_lock(), self.assertRaisesRegex(RuntimeError, "already in progress"):
+            svc.resume_node(node_name="beagle-0")
+        for _ in range(2):
+            self.assertFalse(svc.resume_node(node_name="beagle-0")["maintenance_enabled"])
+            self.assertEqual(svc.maintenance_nodes(), ["beagle-1"])
+
+    def test_peer_maintenance_state_excludes_online_destination(self):
+        svc = self._svc(nodes=[
+            {"name": "beagle-0", "status": "online"},
+            {"name": "beagle-1", "status": "online", "maintenance": True},
+        ])
+        with self.assertRaisesRegex(RuntimeError, "no online"):
+            svc._pick_target_node("beagle-0")
+
     def test_pick_target_excludes_maintenance_nodes(self):
         """_pick_target_node must skip nodes already in maintenance."""
         svc = self._svc(

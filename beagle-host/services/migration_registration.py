@@ -13,13 +13,14 @@ LOG = logging.getLogger(__name__)
 
 class MigrationRegistrationService:
     def __init__(self, *, provider, membership, credentials, invalidate, persist_location,
-                 request=ClusterRpcService.request_json):
+                 request=ClusterRpcService.request_json, in_maintenance=lambda node: False):
         self.provider = provider
         self.membership = membership
         self.credentials = credentials
         self.invalidate = invalidate
         self.persist_location = persist_location
         self.request = request
+        self.in_maintenance = in_maintenance
         self._lock = threading.Lock()
         self._timer = None
 
@@ -49,9 +50,15 @@ class MigrationRegistrationService:
         vmid = int(params["vmid"])
         domain_uuid = str(uuid.UUID(params["domain_uuid"]))
         migration_id = str(uuid.UUID(params["migration_id"]))
+        if operation == "restart-guest":
+            result = self.provider.request_registered_restart(vmid, source, target, domain_uuid, migration_id)
+            self.invalidate(vmid, target)
+            return {"power": result}
         if operation == "inspect-repair":
             receipt = self.provider.inspect_migration_repair(vmid, source, target, domain_uuid)
             return {"migration_id": receipt}
+        if operation == "stage" and self.in_maintenance(target):
+            raise RuntimeError(f"Destination {target} is in maintenance")
         if operation in {"stage", "repair"}:
             self.provider.stage_migration(source, target, params, repair=operation == "repair")
             self.schedule_recovery()
@@ -131,6 +138,18 @@ class MigrationRegistrationService:
             with self._lock:
                 self._timer = None
             self.schedule_recovery()
+
+    def restart_at_destination(self, vmid: int, source: str, target: str, *, relocate):
+        departure = self.provider.departure(vmid)
+        if not departure:
+            if not self._peer(target) or not self.provider._libvirt_domain_exists(vmid):
+                raise RuntimeError("Recovery requires a source domain that can be moved or a verified destination registration")
+            relocate(vmid, target, False, False, "ha-manager")
+            departure = self.provider.departure(vmid)
+        if not departure or not departure["forwarded"] or departure["target"] != target:
+            raise RuntimeError("Destination ownership has not been confirmed. Check fencing and storage before recovery.")
+        identity = {k: departure[k] for k in ("vmid", "target", "domain_uuid", "migration_id")}
+        return {"vmid": vmid, "source_node": source, "target_node": target, **self._notify(identity, "restart-guest")}
 
     def repair(self, vmid: int, target: str, expected_uuid: str):
         domain_uuid = str(uuid.UUID(expected_uuid))

@@ -93,7 +93,17 @@ export function bindClusterEvents() {
       if (!nodeName) {
         return;
       }
-      openMaintenanceDrainModal(nodeName, maintenanceTrigger);
+      if (maintenanceTrigger.dataset.maintenanceAction === 'resume') {
+        maintenanceTrigger.disabled = true;
+        postJson('/ha/maintenance/resume', { node_name: nodeName }).then(() => {
+          clusterHooks.setBanner('Wartung auf ' + nodeName + ' beendet.', 'success');
+          return clusterHooks.loadDashboard();
+        }).catch((error) => {
+          clusterHooks.setBanner('Wartung konnte nicht beendet werden. ' + error.message, 'error');
+        }).finally(() => { maintenanceTrigger.disabled = false; });
+      } else {
+        openMaintenanceDrainModal(nodeName, maintenanceTrigger);
+      }
       return;
     }
 
@@ -662,6 +672,7 @@ function openMaintenanceDrainModal(nodeName, triggerEl) {
   }
   clusterHooks.setBanner('Prüfe betroffene VMs auf ' + nodeName + ' ...', 'info');
   postJson('/ha/maintenance/preview', { node_name: nodeName }, { __timeoutMs: 10000 }).then((payload) => {
+    const requestId = globalThis.crypto?.randomUUID?.() || String(Date.now()) + '-' + Math.random().toString(36).slice(2);
     const actions = Array.isArray(payload && payload.actions) ? payload.actions : [];
     const modal = document.createElement('div');
     modal.className = 'modal cluster-job-progress-modal';
@@ -729,7 +740,7 @@ function openMaintenanceDrainModal(nodeName, triggerEl) {
           cancelBtn.disabled = true;
         }
         clusterHooks.setBanner('Maintenance-Drain fuer ' + nodeName + ' wird als Job gestartet ...', 'info');
-        postJson('/ha/maintenance/drain-async', { node_name: nodeName }, { __timeoutMs: 10000 }).then((response) => {
+        postJson('/ha/maintenance/drain-async', { node_name: nodeName, idempotency_key: 'cluster.maintenance.' + nodeName + '.' + requestId }, { __timeoutMs: 10000 }).then((response) => {
           const jobId = String(response && response.job_id ? response.job_id : '').trim();
           if (!jobId) {
             throw new Error('Keine job_id fuer Maintenance-Drain erhalten');
@@ -945,7 +956,8 @@ export function renderClusterPanel() {
     unreachableNodesEl.textContent = String(unreachableCount);
   }
   if (totalVmsEl) {
-    totalVmsEl.textContent = String(vms.length);
+    const countsAvailable = nodes.length > 0 && nodes.every((node) => Number.isInteger(node.vm_count));
+    totalVmsEl.textContent = String(countsAvailable ? nodes.reduce((sum, node) => sum + node.vm_count, 0) : vms.length);
   }
 
   if (!nodes.length) {
@@ -957,13 +969,17 @@ export function renderClusterPanel() {
   body.innerHTML = nodes.map((node) => {
     const nodeName = String(node.name || node.id || '').trim();
     const nodeLabel = String(node.label || nodeName || '-').trim() || '-';
-    const actionNodeName = String(node.provider_node_name || nodeName).trim() || nodeName;
+    const localName = state.clusterStatus?.local_member?.name;
+    const providerName = String(node.provider_node_name || nodeName).trim() || nodeName;
+    const filterName = nodeName === localName && !vmCountByNode[nodeName] ? providerName : nodeName;
+    const haNode = (state.haStatus?.nodes || []).find((item) => item.name === nodeName);
+    const maintenance = Boolean(node.maintenance || haNode?.maintenance);
     const status = String(node.status || 'unknown').trim() || 'unknown';
     const cpuPercent = clampPercent(Number(node.cpu || 0) * 100);
     const ramPercent = clampPercent(
       Number(node.maxmem || 0) > 0 ? (Number(node.mem || 0) / Number(node.maxmem || 1)) * 100 : 0
     );
-    const vmCount = Number(node.vm_count || vmCountByNode[actionNodeName] || vmCountByNode[nodeName] || 0);
+    const vmCount = Number(node.vm_count ?? vmCountByNode[nodeName] ?? vmCountByNode[filterName] ?? 0);
     return (
       '<tr>' +
       '<td>' + escapeHtml(nodeLabel) + '</td>' +
@@ -972,10 +988,10 @@ export function renderClusterPanel() {
       '<td>' + String(ramPercent) + '%</td>' +
       '<td>' + String(vmCount) + '</td>' +
       '<td>' +
-      '<button type="button" class="button ghost small" data-cluster-node="' + escapeHtml(actionNodeName) + '">VMs anzeigen</button> ' +
-      '<button type="button" class="button ghost small" data-cluster-maintenance-node="' + escapeHtml(actionNodeName) + '">In Maintenance versetzen</button> ' +
-      '<button type="button" class="button ghost small" data-cluster-member-edit="' + escapeHtml(actionNodeName) + '">Bearbeiten</button> ' +
-      '<button type="button" class="button ghost small danger" data-cluster-member-remove="' + escapeHtml(actionNodeName) + '">Entfernen</button>' +
+      '<button type="button" class="button ghost small" data-cluster-node="' + escapeHtml(filterName) + '">VMs anzeigen</button> ' +
+      '<button type="button" class="button ghost small" data-cluster-maintenance-node="' + escapeHtml(nodeName) + '" data-maintenance-action="' + (maintenance ? 'resume' : 'drain') + '">' + (maintenance ? 'Wartung beenden' : 'Wartung starten') + '</button> ' +
+      '<button type="button" class="button ghost small" data-cluster-member-edit="' + escapeHtml(nodeName) + '">Bearbeiten</button> ' +
+      '<button type="button" class="button ghost small danger" data-cluster-member-remove="' + escapeHtml(nodeName) + '">Entfernen</button>' +
       '</td>' +
       '</tr>'
     );

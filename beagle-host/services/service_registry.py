@@ -16,7 +16,7 @@ import time
 import threading
 import uuid
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -3219,12 +3219,20 @@ def _cluster_local_rpc_credentials() -> tuple[Path, Path, Path] | None:
     return cert_path, key_path, ca_cert_path
 
 
+def _local_nodes_with_maintenance() -> list[dict[str, Any]]:
+    nodes = list_nodes_inventory()
+    local = (cluster_membership_service().local_member() or {}).get("name", "")
+    aliases = ClusterInventoryService.provider_node_aliases(local, nodes)
+    maintenance = set(maintenance_service().maintenance_nodes())
+    return [{**node, "maintenance": aliases.get(node["name"], node["name"]) in maintenance} for node in nodes]
+
+
 def build_cluster_inventory_snapshot() -> dict[str, Any]:
     local_member = cluster_membership_service().local_member() or {}
     return {
         "local_member_name": str(local_member.get("name") or "").strip(),
         "local_member_api_url": str(local_member.get("api_url") or "").strip(),
-        "nodes": list_nodes_inventory(),
+        "nodes": _local_nodes_with_maintenance(),
         "vms": [
             {
                 "vmid": int(vm.vmid),
@@ -3295,6 +3303,7 @@ def migration_registration_service() -> MigrationRegistrationService:
         MIGRATION_REGISTRATION = MigrationRegistrationService(
             provider=HOST_PROVIDER, membership=cluster_membership_service(),
             credentials=_cluster_local_rpc_credentials, invalidate=invalidate_vm_cache, persist_location=persist_vm_node,
+            in_maintenance=lambda node: maintenance_service().is_node_in_maintenance(node),
         )
     return MIGRATION_REGISTRATION
 
@@ -3313,6 +3322,7 @@ def ensure_cluster_rpc_listener() -> None:
         rpc.register_method("cluster.vm.migration-registration", registration.receive)
         registration.schedule_recovery()
     rpc.register_method("cluster.ping", lambda params, peer: {"node": CLUSTER_NODE_NAME, "peer": peer.common_name})
+    rpc.register_method("cluster.maintenance", _receive_maintenance)
     rpc.register_method("cluster.inventory.snapshot", lambda params, peer: build_cluster_inventory_snapshot())
     rpc.register_method(
         "cluster.member.leave",
@@ -3447,31 +3457,47 @@ def migration_service() -> MigrationService:
     return MIGRATION_SERVICE
 
 
+def _ha_node_aliases() -> dict[str, str]:
+    member = cluster_membership_service().local_member() or {}
+    if not member.get("name"):
+        return {}
+    return ClusterInventoryService.provider_node_aliases(member.get("name", ""), list_nodes_inventory())
+
+
+def _ha_vm_inventory() -> list[VmSummary]:
+    aliases = _ha_node_aliases()
+    return [replace(vm, node=aliases.get(vm.node, vm.node)) for vm in list_vms(refresh=True)]
+
+
+def _ha_vm_config(node: str, vmid: int) -> dict[str, Any]:
+    vm = find_vm(vmid)
+    return HOST_PROVIDER.get_vm_config(vm.node if vm else node, vmid)
+
+
+def _relocate_managed_vm(vmid: int, target: str, live: bool, copy_storage: bool, requester: str) -> dict[str, Any]:
+    select_disks = getattr(HOST_PROVIDER, "migration_local_disks", None)
+    disk_targets = select_disks(vmid) if select_disks else None
+    return migration_service().migrate_vm(
+        vmid, target_node=target, live=live, copy_storage=copy_storage or bool(disk_targets),
+        disk_targets=disk_targets, requester_identity=requester,
+    )
+
+
+def _restart_managed_vm(vmid: int, source: str, target: str) -> dict[str, Any]:
+    if not hasattr(HOST_PROVIDER, "stage_migration"):
+        raise RuntimeError("The provider cannot confirm VM ownership on the destination")
+    return migration_registration_service().restart_at_destination(vmid, source, target, relocate=_relocate_managed_vm)
+
+
 def ha_manager_service() -> HaManagerService:
     global HA_MANAGER_SERVICE
     if HA_MANAGER_SERVICE is None:
-        def cold_restart_vm(vmid: int, source_node: str, target_node: str) -> dict[str, Any]:
-            persist_vm_node(vmid, source_node, target_node)
-            provider_result = HOST_PROVIDER.start_vm(int(vmid), timeout=None)
-            return {
-                "vmid": int(vmid),
-                "source_node": str(source_node or "").strip(),
-                "target_node": str(target_node or "").strip(),
-                "provider_result": str(provider_result or ""),
-            }
-
         HA_MANAGER_SERVICE = HaManagerService(
             list_nodes=_cluster_nodes_for_migration,
-            list_vms=lambda: list_vms(refresh=True),
-            get_vm_config=lambda node, vmid: HOST_PROVIDER.get_vm_config(node, int(vmid)),
-            migrate_vm=lambda vmid, target_node, live, copy_storage, requester_identity: migration_service().migrate_vm(
-                int(vmid),
-                target_node=target_node,
-                live=bool(live),
-                copy_storage=bool(copy_storage),
-                requester_identity=str(requester_identity or ""),
-            ),
-            cold_restart_vm=cold_restart_vm,
+            list_vms=_ha_vm_inventory,
+            get_vm_config=_ha_vm_config,
+            migrate_vm=_relocate_managed_vm,
+            cold_restart_vm=_restart_managed_vm,
             service_name="beagle-control-plane",
             utcnow=utcnow,
             version=VERSION,
@@ -3479,34 +3505,56 @@ def ha_manager_service() -> HaManagerService:
     return HA_MANAGER_SERVICE
 
 
+def _forward_maintenance_to_owner(operation: str, node: str, requester: str):
+    membership = cluster_membership_service()
+    local = (membership.local_member() or {}).get("name")
+    if not local or node == local:
+        return None
+    member = next((m for m in membership.remote_members() if m.get("name") == node), None)
+    if not member:
+        raise ValueError(f"Unknown cluster member {node}")
+    credentials = _cluster_local_rpc_credentials()
+    if not credentials:
+        raise RuntimeError("Cluster RPC credentials are unavailable")
+    cert, key, ca = credentials
+    return ClusterRpcService.request_json(
+        url=member["rpc_url"], ca_cert_path=ca, cert_path=cert, key_path=key, method="cluster.maintenance",
+        params={"node_name": node, "operation": operation, "requester": requester},
+        timeout=3600 if operation == "drain" else 15,
+    )["result"]
+
+
+def _receive_maintenance(params: dict[str, Any], peer) -> dict[str, Any]:
+    membership = cluster_membership_service()
+    local = (membership.local_member() or {}).get("name")
+    if not local or params.get("node_name") != local or not any(
+        m.get("name") == peer.common_name for m in membership.remote_members()
+    ):
+        raise ValueError("Maintenance requires a current peer and the local member as destination")
+    service = maintenance_service()
+    operation = params.get("operation")
+    if operation == "preview":
+        return service.preview_drain_node(node_name=local)
+    if operation == "resume":
+        return service.resume_node(node_name=local)
+    if operation == "drain":
+        return service.drain_node(node_name=local, requester_identity=str(params.get("requester") or peer.common_name))
+    raise ValueError("Unknown maintenance operation")
+
+
 def maintenance_service() -> MaintenanceService:
     global MAINTENANCE_SERVICE
     if MAINTENANCE_SERVICE is None:
         maintenance_state_file = DATA_DIR / "ha-maintenance-state.json"
 
-        def cold_restart_vm(vmid: int, source_node: str, target_node: str) -> dict[str, Any]:
-            persist_vm_node(vmid, source_node, target_node)
-            provider_result = HOST_PROVIDER.start_vm(int(vmid), timeout=None)
-            return {
-                "vmid": int(vmid),
-                "source_node": str(source_node or "").strip(),
-                "target_node": str(target_node or "").strip(),
-                "provider_result": str(provider_result or ""),
-            }
-
         MAINTENANCE_SERVICE = MaintenanceService(
             state_file=maintenance_state_file,
+            forward_to_owner=_forward_maintenance_to_owner,
             list_nodes=_cluster_nodes_for_migration,
-            list_vms=lambda: list_vms(refresh=True),
-            get_vm_config=lambda node, vmid: HOST_PROVIDER.get_vm_config(node, int(vmid)),
-            migrate_vm=lambda vmid, target_node, live, copy_storage, requester_identity: migration_service().migrate_vm(
-                int(vmid),
-                target_node=target_node,
-                live=bool(live),
-                copy_storage=bool(copy_storage),
-                requester_identity=str(requester_identity or ""),
-            ),
-            cold_restart_vm=cold_restart_vm,
+            list_vms=_ha_vm_inventory,
+            get_vm_config=_ha_vm_config,
+            migrate_vm=_relocate_managed_vm,
+            cold_restart_vm=_restart_managed_vm,
             service_name="beagle-control-plane",
             utcnow=utcnow,
             version=VERSION,
@@ -3518,13 +3566,14 @@ def start_vm_checked(vmid: int) -> str:
     vm = find_vm(int(vmid), refresh=True)
     if vm is None:
         raise RuntimeError(f"VM {int(vmid)} not found")
+    node = _ha_node_aliases().get(vm.node, vm.node)
     watchdog_nodes = _load_watchdog_state_nodes()
-    watchdog_item = watchdog_nodes.get(str(vm.node), {})
+    watchdog_item = watchdog_nodes.get(node, watchdog_nodes.get(vm.node, {}))
     if isinstance(watchdog_item, dict):
         watchdog_status = str(watchdog_item.get("status") or "").strip().lower()
         if bool(watchdog_item.get("fencing_active")) or watchdog_status in {"fenced", "fencing"}:
             raise RuntimeError(f"node {vm.node} is fenced; VM start rejected")
-    if maintenance_service().is_node_in_maintenance(str(vm.node)):
+    if maintenance_service().is_node_in_maintenance(node):
         raise RuntimeError(f"node {vm.node} is in maintenance mode; VM start rejected")
     return HOST_PROVIDER.start_vm(int(vmid), timeout=None)
 
@@ -5448,7 +5497,7 @@ def cluster_inventory_service() -> ClusterInventoryService:
             host_provider_kind=BEAGLE_HOST_PROVIDER_KIND,
             list_remote_inventories=_cluster_remote_snapshots,
             list_cluster_members=lambda: cluster_membership_service().list_members() if cluster_membership_service().is_initialized() else [],
-            list_nodes_inventory=list_nodes_inventory,
+            list_nodes_inventory=_local_nodes_with_maintenance,
             service_name="beagle-control-plane",
             utcnow=utcnow,
             version=VERSION,
@@ -5479,9 +5528,9 @@ def _load_watchdog_state_nodes() -> dict[str, dict[str, Any]]:
 
 
 def build_ha_status_payload() -> dict[str, Any]:
-    nodes_raw = HOST_PROVIDER.list_nodes()
-    vms = list_vms(refresh=True)
-    maintenance_nodes = set(maintenance_service().maintenance_nodes())
+    nodes_raw = _cluster_nodes_for_migration()
+    vms = _ha_vm_inventory()
+    maintenance_nodes = {item["name"] for item in nodes_raw if item.get("maintenance")}
     watchdog_nodes = _load_watchdog_state_nodes()
 
     node_status_map: dict[str, str] = {}
@@ -5509,7 +5558,7 @@ def build_ha_status_payload() -> dict[str, Any]:
         if vmid <= 0 or not node:
             continue
         try:
-            config = HOST_PROVIDER.get_vm_config(node, vmid)
+            config = _ha_vm_config(node, vmid)
         except Exception:
             config = {}
         policy = ha_manager_service().normalize_ha_policy(config.get("ha_policy") if isinstance(config, dict) else "")

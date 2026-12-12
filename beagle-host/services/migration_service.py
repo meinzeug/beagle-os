@@ -110,7 +110,7 @@ class MigrationService:
             normalized = self._normalize_node(item)
             if not normalized["name"] or normalized["name"] == source_node or item.get("local"):
                 continue
-            if normalized["status"] != "online":
+            if normalized["status"] != "online" or item.get("maintenance"):
                 continue
             targets.append(normalized)
         return sorted(targets, key=lambda item: item["name"])
@@ -123,6 +123,7 @@ class MigrationService:
         live: bool = True,
         copy_storage: bool = False,
         requester_identity: str = "",
+        disk_targets: list[str] | None = None,
     ) -> dict[str, Any]:
         vm = self._find_vm(int(vmid))
         if vm is None:
@@ -154,7 +155,7 @@ class MigrationService:
         destination_uri = self._build_migration_uri(source_node, normalized_target, int(vmid))
         with self._destination_registration(int(vmid), source_node, normalized_target):
             provider_result, storage_copy_mode = self._move_domain(
-                domain_name, destination_uri, source_node, normalized_target, live, copy_storage
+                domain_name, destination_uri, source_node, normalized_target, live, copy_storage, disk_targets
             )
             self._persist_vm_node(int(vmid), source_node, normalized_target)
         self._invalidate_vm_cache(int(vmid), source_node)
@@ -177,11 +178,13 @@ class MigrationService:
 
     def _move_domain(
         self, domain_name: str, destination_uri: str, source_node: str,
-        normalized_target: str, live: bool, copy_storage: bool,
+        normalized_target: str, live: bool, copy_storage: bool, disk_targets: list[str] | None,
     ) -> tuple[str, str]:
         command = ["migrate", "--persistent", "--undefinesource", "--verbose"]
         if live:
             command.append("--live")
+        if copy_storage and disk_targets:
+            command.extend(["--migrate-disks", ",".join(disk_targets)])
         storage_copy_mode = "none"
         if copy_storage:
             # Prefer incremental storage-copy so sparse qcow2 images do not force

@@ -19,6 +19,7 @@ Handles:
   POST   /api/v1/cluster/join
   POST   /api/v1/cluster/reconcile-membership
   POST   /api/v1/ha/reconcile-failed-node
+  POST   /api/v1/ha/maintenance/resume
   POST   /api/v1/ha/maintenance/preview
   POST   /api/v1/ha/maintenance/drain
   POST   /api/v1/ha/maintenance/drain-async
@@ -57,6 +58,7 @@ class ClusterHttpSurfaceService:
         "/api/v1/cluster/migrate",
         "/api/v1/cluster/reconcile-membership",
         "/api/v1/ha/reconcile-failed-node",
+        "/api/v1/ha/maintenance/resume",
         "/api/v1/ha/maintenance/preview",
         "/api/v1/ha/maintenance/drain",
         "/api/v1/ha/maintenance/drain-async",
@@ -463,6 +465,14 @@ class ClusterHttpSurfaceService:
                 handled_vm_count=int(result.get("handled_vm_count") or 0),
                 username=requester,
             )
+            return self._json(HTTPStatus.OK, {"ok": True, **result})
+
+        if path == "/api/v1/ha/maintenance/resume":
+            try:
+                result = self._maintenance.resume_node(node_name=str(p.get("node_name") or "").strip())
+            except (ValueError, RuntimeError) as exc:
+                return self._json(HTTPStatus.CONFLICT, {"ok": False, "error": str(exc)})
+            self._audit_event("ha.maintenance.resume", "success", node_name=result["node_name"], username=requester)
             return self._json(HTTPStatus.OK, {"ok": True, **result})
 
         if path == "/api/v1/ha/maintenance/drain":

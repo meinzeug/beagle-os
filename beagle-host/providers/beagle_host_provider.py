@@ -644,6 +644,61 @@ class BeagleHostProvider:
             fcntl.flock(lock, mode if blocking else mode | fcntl.LOCK_NB)
             yield
 
+    def migration_local_disks(self, vmid: int) -> list[str]:
+        """Select writable local volumes for a managed drain; leave shared media attached."""
+        domain = ET.fromstring(self._run_virsh("dumpxml", self._libvirt_domain_name(vmid)))
+        disks = []
+        for disk in domain.findall("./devices/disk"):
+            if disk.get("device") != "disk" or disk.find("readonly") is not None or disk.find("shareable") is not None:
+                continue
+            source, target = disk.find("source"), disk.find("target")
+            if source is None or target is None or not target.get("dev"):
+                raise RuntimeError("Cannot identify a writable migration volume")
+            if source.get("protocol"):
+                continue
+            path = source.get("file") or source.get("dev")
+            if not path:
+                raise RuntimeError("The VM has a writable volume with an unknown storage location")
+            filesystem = subprocess.run(
+                ["findmnt", "--noheadings", "--output", "FSTYPE", "--target", path],
+                capture_output=True, text=True, check=True, timeout=10,
+            ).stdout.strip()
+            if filesystem not in {"nfs", "nfs4", "cifs", "ceph", "fuse.ceph", "fuse.glusterfs", "ocfs2", "gfs2"}:
+                disks.append(target.get("dev"))
+        return disks
+
+    def request_registered_restart(self, vmid: int, source: str, target: str, domain_uuid: str, migration_id: str) -> str:
+        # The source can retry a lost acknowledgement. Reuse its first power
+        # request for this handover rather than rebooting the guest again.
+        with self.registration_lock(vmid, outgoing=True), self.registration_lock(vmid):
+            record = self._find_local_vm(vmid)
+            receipt = {"source": source, "uuid": domain_uuid, "migration_id": migration_id}
+            config = self._read_vm_config(target, vmid)
+            if not record or record["node"] != target or config.get("beagle-migration-registration") != receipt:
+                raise VmLocationConflict("Destination has no matching migration registration for this VM")
+            self._require_persistent_domain(vmid, domain_uuid)
+            previous = config.get("beagle-migration-power", {})
+            if previous.get("migration_id") == migration_id:
+                if previous.get("result") == "pending":
+                    raise RuntimeError("The previous power request needs confirmation on the destination")
+                return previous["result"]
+            name = self._libvirt_domain_name(vmid)
+            state = self._run_virsh("domstate", name).strip().lower()
+            if state not in {"running", "shut off"}:
+                raise RuntimeError(f"Destination domain cannot restart in state {state}")
+            if state == "shut off" and "beagle-rental" in str(config.get("tags", "")).split(";"):
+                subprocess.run(["/usr/bin/systemctl", "--no-ask-password", "start", "beagle-rental-network.service"],
+                               check=True, timeout=30)
+            store = JsonStateStore(self._vm_config_path(target, vmid), default_factory=dict)
+            config["beagle-migration-power"] = {"migration_id": migration_id, "result": "pending"}
+            store.save(config)
+            self._run_virsh("reboot" if state == "running" else "start", name)
+            result = "reboot_requested" if state == "running" else "started"
+            config["beagle-migration-power"]["result"] = result
+            store.save(config)
+            self._replace_vm({**record, "status": "running"})
+            return result
+
     def _migration_metadata(self, vmid: int, record: dict[str, Any], domain_uuid: str) -> dict[str, Any]:
         config = JsonStateStore(self._vm_config_path(record["node"], vmid), default_factory=dict).load()
         if not isinstance(config, dict) or not config:

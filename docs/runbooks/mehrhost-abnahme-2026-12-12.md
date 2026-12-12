@@ -98,3 +98,29 @@ der Domäne an der Quelle und die Identität am Ziel. Bei Erfolg liefert er
 `registration.registered=true`. Der Aufruf lässt sich mit derselben UUID
 wiederholen. Anschließend auf beiden Hosts das VM-Inventar und die Zähler pro
 Knoten prüfen.
+
+## Wartung im Zwei-Host-Labor
+
+Der Test verwendete zwei CPX22 mit je eigener libvirt-Instanz und lokaler
+qcow2-Platte. Auf beiden Systemen hieß der lokale Provider-Knoten
+`beagle-0`. Das Dashboard adressiert Wartungsaufträge mit dem eindeutigen
+Mitgliedsnamen. Das betroffene Mitglied führt sie aus und meldet seinen
+Wartungsstatus im Cluster-Inventar. Während eines laufenden Drains sperrt
+es konkurrierende Wartungsänderungen.
+
+| Bedienweg | Beobachtung |
+| --- | --- |
+| Vorschau und Wartung auf A, Richtlinie `fail_over` | Vorschau für VM 297 mit Ziel B. Die Live-Migration übertrug die lokale Platte. Danach lief die persistente Domäne auf B. Beide Inventare zählten genau eine VM. |
+| Wartung auf A über B beenden | Beide API-Aufrufe, einschließlich der Wiederholung, gaben den Knoten wieder frei. Beide Inventare bestätigten den Status. |
+| Wartung von B über das Dashboard-API auf A, Richtlinie `restart` | Nach der Verlagerung meldete A `power=reboot_requested`. Nur A besaß die persistente Domäne. Beide Inventare bestätigten dieselbe UUID-Zuordnung. |
+| Wartung von B im Browser beenden | Ein Benutzer mit Cluster-Berechtigung meldete sich auf A an. Die Schaltfläche für B wechselte von **Wartung beenden** auf **Wartung starten**. Die nächste Vorschau benannte das richtige Mitglied. |
+| Ziel vor dem Umzug unerreichbar | Bei gestoppter Control Plane auf B blieb VM 297 auf A in Betrieb. Der Migrationsaufruf gab HTTP 409 zurück. Nach dem Wiederanlauf von B zählte das Inventar eine VM. |
+
+Zum Wiederholen eine entbehrliche VM mit beschreibbarer lokaler Platte und
+HA-Richtlinie auswählen. Die UUID vor und nach jedem Umzug mit
+`virsh domuuid` prüfen. Im Cluster-Panel die Wartung des Quellknotens
+öffnen, VM und Ziel in der Vorschau prüfen und den Auftrag ausführen.
+Nach Abschluss den Knoten über **Wartung beenden** wieder freigeben.
+Ein Neustartauftrag bei laufendem Gast bezeichnet die Annahme durch
+libvirt. Die Abnahme von Fencing nach einem physischen Hostverlust und
+der Wiederanlauf aus repliziertem Speicher bleiben offen.

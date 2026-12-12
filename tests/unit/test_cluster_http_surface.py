@@ -329,6 +329,14 @@ class TestClusterPostRouting:
         assert resp["status"] == HTTPStatus.OK
         maint.drain_node.assert_called_once_with(node_name="n1", requester_identity="admin")
 
+    def test_ha_maintenance_resume(self):
+        svc, _, _, maint = _make_svc()
+        maint.resume_node.return_value = {"node_name": "n1", "maintenance_enabled": False}
+        response = svc.route_post("/api/v1/ha/maintenance/resume", json_payload={"node_name": "n1"})
+        assert response["status"] == HTTPStatus.OK
+        assert response["payload"]["maintenance_enabled"] is False
+        maint.resume_node.assert_called_once_with(node_name="n1")
+
     def test_ha_maintenance_preview(self):
         svc, _, _, maint = _make_svc()
         resp = svc.route_post(

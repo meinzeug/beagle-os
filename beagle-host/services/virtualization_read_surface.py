@@ -75,6 +75,8 @@ class VirtualizationReadSurfaceService:
             "label": str(item.get("label") or name).strip() or name,
             "provider_node_name": str(item.get("provider_node_name") or "").strip(),
             "status": str(item.get("status", "unknown")).strip() or "unknown",
+            "maintenance": bool(item.get("maintenance")),
+            **({"vm_count": int(item["vm_count"])} if item.get("vm_count") is not None else {}),
             "cpu": float(item.get("cpu", 0) or 0),
             "mem": int(item.get("mem", 0) or 0),
             "maxmem": int(item.get("maxmem", 0) or 0),

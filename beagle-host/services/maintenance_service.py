@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 from pathlib import Path
 from typing import Any, Callable
 
@@ -19,9 +21,11 @@ class MaintenanceService:
         service_name: str,
         utcnow: Callable[[], str],
         version: str,
+        forward_to_owner: Callable[..., dict | None] = lambda *args: None,
     ) -> None:
         self._state_file = Path(state_file)
         self._store = JsonStateStore(self._state_file, default_factory=lambda: {"maintenance_nodes": []})
+        self._forward_to_owner = forward_to_owner
         self._list_nodes = list_nodes
         self._list_vms = list_vms
         self._get_vm_config = get_vm_config
@@ -52,9 +56,6 @@ class MaintenanceService:
             return payload
         return {"maintenance_nodes": []}
 
-    def _write_state(self, payload: dict[str, Any]) -> None:
-        self._store.save(payload)
-
     def maintenance_nodes(self) -> list[str]:
         state = self._read_state()
         nodes = state.get("maintenance_nodes") if isinstance(state.get("maintenance_nodes"), list) else []
@@ -73,12 +74,36 @@ class MaintenanceService:
         node = str(node_name or "").strip()
         if not node:
             return
-        nodes = self.maintenance_nodes()
-        if enabled and node not in nodes:
-            nodes.append(node)
-        if not enabled:
-            nodes = [item for item in nodes if item != node]
-        self._write_state({"maintenance_nodes": sorted(nodes)})
+        def update(state):
+            nodes = set(state.get("maintenance_nodes", []))
+            if enabled:
+                nodes.add(node)
+            else:
+                nodes.discard(node)
+            state["maintenance_nodes"] = sorted(nodes)
+        self._store.update(update)
+
+    @contextmanager
+    def _operation_lock(self):
+        # A concurrent resume must not open admission while a drain is moving guests.
+        self._state_file.parent.mkdir(parents=True, exist_ok=True)
+        with self._state_file.with_suffix(".operation.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError("A maintenance operation is already in progress") from exc
+            yield
+
+    def resume_node(self, *, node_name: str) -> dict[str, Any]:
+        node = str(node_name or "").strip()
+        forwarded = self._forward_to_owner("resume", node, "")
+        if forwarded is not None:
+            return forwarded
+        with self._operation_lock():
+            if node not in {item.get("name") or item.get("node") for item in self._list_nodes()}:
+                raise ValueError(f"Unknown maintenance node {node}")
+            self._set_node_maintenance(node, False)
+            return self._envelope(node_name=node, maintenance_enabled=False, maintenance_nodes=self.maintenance_nodes())
 
     def _pick_target_node(self, source_node: str) -> str:
         source = str(source_node or "").strip()
@@ -90,7 +115,7 @@ class MaintenanceService:
             status = str(item.get("status") or "unknown").strip().lower()
             if not node or node == source:
                 continue
-            if self.is_node_in_maintenance(node):
+            if item.get("maintenance") or self.is_node_in_maintenance(node):
                 continue
             if status != "online":
                 continue
@@ -150,6 +175,9 @@ class MaintenanceService:
         return source_node, actions
 
     def preview_drain_node(self, *, node_name: str) -> dict[str, Any]:
+        forwarded = self._forward_to_owner("preview", node_name, "")
+        if forwarded is not None:
+            return forwarded
         source_node, actions = self._plan_drain_actions(node_name=node_name)
         return self._envelope(
             node_name=source_node,
@@ -162,7 +190,14 @@ class MaintenanceService:
 
     def drain_node(self, *, node_name: str, requester_identity: str = "") -> dict[str, Any]:
         source_node = str(node_name or "").strip()
-        _, planned_actions = self._plan_drain_actions(node_name=node_name)
+        forwarded = self._forward_to_owner("drain", source_node, requester_identity)
+        if forwarded is not None:
+            return forwarded
+        with self._operation_lock():
+            return self._drain_local(source_node, requester_identity)
+
+    def _drain_local(self, source_node: str, requester_identity: str) -> dict[str, Any]:
+        _, planned_actions = self._plan_drain_actions(node_name=source_node)
         self._set_node_maintenance(source_node, True)
         actions: list[dict[str, Any]] = []
 

@@ -63,9 +63,9 @@ Akzeptanz:
 
 Ziel: ein Betreiber kann Daten retten und Updates rueckgaengig machen.
 
-- [ ] Backup echter VM-Disk erstellen.
-- [ ] Restore auf zweitem oder frischem Host fahren.
-- [ ] Boot- und Hash-Check nach Restore.
+- [x] Backup der VM-Disk von CirrOS 296 über die Jobqueue. [Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
+- [x] Disk aus dem Backup auf einem zweiten Host wiederhergestellt. [Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
+- [x] SHA-256 verglichen und den Login-Prompt von der wiederhergestellten Disk erreicht. [Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
 - [ ] Update von Vorversion auf Zielversion testen.
 - [ ] Rollback/Restore nach fehlerhaftem Update testen.
 
@@ -79,10 +79,10 @@ Akzeptanz:
 Ziel: bezahlter Pilotbetrieb mit zwei echten Nodes.
 
 - [ ] Cluster Join auf `srv1` + `srv2`.
-- [ ] Drain/Maintenance mit betroffenen VMs.
+- [x] Wartung mit VM 297 und lokaler Platte auf zwei separaten Cloud-Hosts. Live-Umzug, Neustartauftrag am Ziel und Freigabe über das Webdashboard geprüft. [Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
 - [ ] HA-Recovery/Fencing auf Hardware.
 - [ ] Session-Handover live zwischen Nodes.
-- [ ] WireGuard-Mesh mit Latenzmessung.
+- [x] WireGuard zwischen zwei Cloud-Hosts und die Latenz am dekodierten Bildschirm gemessen. [Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
 
 Akzeptanz:
 

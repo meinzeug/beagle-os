@@ -44,6 +44,7 @@ class ClusterInventoryService:
             "label": str(item.get("label") or "").strip(),
             "provider_node_name": str(item.get("provider_node_name") or "").strip(),
             "status": status,
+            "maintenance": bool(item.get("maintenance")),
             "cpu": float(item.get("cpu") or 0),
             "mem": int(item.get("mem") or 0),
             "maxmem": int(item.get("maxmem") or 0),
@@ -51,7 +52,7 @@ class ClusterInventoryService:
         }
 
     @staticmethod
-    def _canonical_member_name(member_name: str, nodes: list[dict[str, Any]]) -> dict[str, str]:
+    def provider_node_aliases(member_name: str, nodes: list[dict[str, Any]]) -> dict[str, str]:
         normalized_member = str(member_name or "").strip()
         if not normalized_member or len(nodes) != 1:
             return {}
@@ -113,7 +114,7 @@ class ClusterInventoryService:
             break
 
         local_nodes_raw = [item for item in self._list_nodes_inventory() if isinstance(item, dict)]
-        local_alias_map = self._canonical_member_name(local_member_name, local_nodes_raw)
+        local_alias_map = self.provider_node_aliases(local_member_name, local_nodes_raw)
         # A previous owner retains a location record after migration. Count the
         # destination's snapshot when available, including an empty snapshot
         # after deletion. Keep a last-known location while a peer is offline.
@@ -123,7 +124,7 @@ class ClusterInventoryService:
                 continue
             member = self._member_name_from_snapshot(snapshot)
             nodes = snapshot.get("nodes") or []
-            reports.append((member, self._canonical_member_name(member, nodes), snapshot["vms"]))
+            reports.append((member, self.provider_node_aliases(member, nodes), snapshot["vms"]))
         reporting_members = {member for member, _, _ in reports if member}
         identities = set()
         vm_count_by_node: dict[str, int] = {}
@@ -179,7 +180,7 @@ class ClusterInventoryService:
             if not isinstance(snapshot, dict):
                 continue
             remote_nodes = snapshot.get("nodes") if isinstance(snapshot.get("nodes"), list) else []
-            remote_alias_map = self._canonical_member_name(self._member_name_from_snapshot(snapshot), remote_nodes)
+            remote_alias_map = self.provider_node_aliases(self._member_name_from_snapshot(snapshot), remote_nodes)
             for item in remote_nodes:
                 if not isinstance(item, dict):
                     continue
@@ -215,6 +216,7 @@ class ClusterInventoryService:
                     "mem": int(node.get("mem") or 0),
                     "maxmem": int(node.get("maxmem") or 0),
                     "maxcpu": int(node.get("maxcpu") or 0),
+                    "maintenance": bool(node.get("maintenance")),
                     "vm_count": int(vm_count_by_node.get(node_name, 0)),
                 }
             )

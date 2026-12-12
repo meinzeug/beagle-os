@@ -203,6 +203,15 @@ def test_orphaned_offer_released_only_after_source_confirms_ownership(hosts):
     assert not b.provider.has_incoming_migration(VMID)
 
 
+def test_new_arrival_rejected_when_destination_enters_maintenance(hosts):
+    a, b = hosts
+    b.service.in_maintenance = lambda node: node == b.name
+    with pytest.raises(RuntimeError, match="maintenance"), a.migration():
+        pytest.fail("A rejected destination must never receive the domain")
+    assert a.guest == UUID
+    assert not b.provider.has_incoming_migration(VMID)
+
+
 def test_rpc_rejects_nonmember_and_wrong_recipient(hosts):
     a, b = hosts
     with pytest.raises(ValueError, match="current remote"):
@@ -273,3 +282,53 @@ def test_migration_waits_for_inflight_source_configuration_change(hosts, monkeyp
         edit.result(5)
         migrating.result(5)
     assert b.provider.get_vm_config(b.name, VMID)["memory"] == 3008
+
+
+def test_ha_restart_is_only_requested_on_verified_owner_and_is_idempotent(hosts, monkeypatch):
+    a, b = hosts
+    calls = []
+    real_virsh = b.virsh
+
+    def destination_virsh(*args):
+        if args[:1] == ("reboot",):
+            calls.append(args)
+            return "reboot requested"
+        return real_virsh(*args)
+
+    monkeypatch.setattr(b.provider, "_run_virsh", destination_virsh)
+
+    def relocate(*_args):
+        with a.migration():
+            pass
+
+    for _ in range(2):
+        result = a.service.restart_at_destination(VMID, "node-a", "node-b", relocate=relocate)
+        assert result["power"] == "reboot_requested"
+    assert calls == [("reboot", "beagle-297")]
+    assert not a.guest and b.guest == UUID
+
+
+def test_loss_without_disk_and_ownership_proof_never_starts_local_copy(hosts):
+    a, b = hosts
+    a.guest = ""
+    with pytest.raises(RuntimeError, match="verified destination"):
+        a.service.restart_at_destination(VMID, "node-a", "node-b", relocate=Mock(side_effect=AssertionError))
+    assert a.repo.get(VMID)["node"] == "beagle-0"
+    assert b.repo.get(VMID) is None
+
+
+def test_drain_selects_writable_local_disks_only(hosts, monkeypatch):
+    from subprocess import CompletedProcess
+
+    a, _ = hosts
+    xml = """<domain><devices>
+      <disk device="disk"><source file="/local/guest.qcow2"/><target dev="vda"/></disk>
+      <disk device="disk"><source file="/nfs/guest.qcow2"/><target dev="vdb"/></disk>
+      <disk device="disk"><source protocol="rbd"/><target dev="vdc"/></disk>
+      <disk device="cdrom"><source file="/local/install.iso"/><target dev="sda"/></disk>
+    </devices></domain>"""
+    monkeypatch.setattr(a.provider, "_run_virsh", lambda *_args: xml)
+    def filesystem(args, **_opts):
+        return CompletedProcess(args, 0, "nfs4" if args[-1].startswith("/nfs/") else "ext4", "")
+    monkeypatch.setattr("beagle_host_provider.subprocess.run", filesystem)
+    assert a.provider.migration_local_disks(VMID) == ["vda"]

@@ -50,7 +50,7 @@ class HaManagerService:
             status = str(item.get("status") or "unknown").strip().lower()
             if not name or name == source:
                 continue
-            if status != "online":
+            if status != "online" or item.get("maintenance"):
                 continue
             candidates.append(name)
         if not candidates:
