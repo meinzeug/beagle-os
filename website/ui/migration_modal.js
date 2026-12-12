@@ -9,10 +9,11 @@
  */
 
 /* ── IDs ─────────────────────────────────────────────────────────────── */
+import { escapeHtml } from './dom.js';
+
 const MODAL_ID       = 'migrate-modal';
 const TOPOLOGY_ID    = 'migrate-topology';
 const NODE_LIST_ID   = 'migrate-node-list';
-const VM_CHIP_ID     = 'migrate-vm-chip';
 const STATUS_ID      = 'migrate-status';
 const STATUS_TEXT_ID = 'migrate-status-text';
 const MIGRATE_BTN_ID = 'migrate-confirm-btn';
@@ -28,11 +29,6 @@ let _selected = null;
 
 /* ── Helpers ─────────────────────────────────────────────────────────── */
 function qs(id) { return document.getElementById(id); }
-
-function nodeIcon(nodeName, isSource) {
-  if (isSource) return '🖥️';
-  return '🖧';
-}
 
 function formatMem(bytes) {
   if (!bytes) return '';
@@ -62,51 +58,23 @@ function buildTopologyHTML(vmid, vmName, currentNode, nodes) {
       formatMem(node.maxmem),
       formatLoad(node.cpu),
     ].filter(Boolean).join(' · ');
-    return `
-      <div class="${classes}" data-migrate-node="${node.name}" role="${isSource ? 'presentation' : 'button'}" tabindex="${isSource || offline ? -1 : 0}" aria-pressed="false" aria-label="${isSource ? 'Quellknoten ' : 'Zielknoten '}${node.name}">
-        ${isSource ? `<div class="migrate-node-badge">Quelle</div>` : ''}
-        <div class="migrate-node-check" aria-hidden="true">✓</div>
-        <div class="migrate-node-icon">${nodeIcon(node.name, isSource)}</div>
-        <div class="migrate-node-name">${node.name}</div>
-        ${meta ? `<div class="migrate-node-meta">${meta}</div>` : ''}
-        <div class="migrate-node-status-dot${offline ? ' offline' : ''}"></div>
-        ${isSource ? `<div class="migrate-vm-chip" id="${VM_CHIP_ID}">VM ${vmid}</div>` : ''}
-      </div>`;
+    const tag = isSource ? 'div' : 'button';
+    const name = escapeHtml(String(node.name || ''));
+    const control = isSource ? '' : ' type="button" data-migrate-node="' + name + '" aria-pressed="false"' + (offline ? ' disabled' : '');
+    return `<${tag} class="${classes}"${control}>
+      <span class="migrate-node-badge">${isSource ? 'Quelle' : offline ? 'Offline' : 'Zielhost'}</span>
+      <svg class="ui-icon" aria-hidden="true"><use href="#i-services"/></svg>
+      <strong class="migrate-node-name">${name}</strong>
+      ${meta ? '<small class="migrate-node-meta">' + escapeHtml(meta) + '</small>' : ''}
+      ${isSource ? '<span class="migrate-vm-chip">VM ' + escapeHtml(String(vmid)) + '</span>' : '<span class="migrate-node-check" aria-hidden="true">✓</span>'}
+    </${tag}>`;
+
   }
 
-  let html = `<div class="migrate-node-list" id="${NODE_LIST_ID}">`;
-  html += nodeCard(sourceNode, true);
-
-  if (targets.length === 0) {
-    html += `
-      <div class="migrate-arrow-wrap">
-        <div class="migrate-arrow">
-          <div class="migrate-arrow-line"></div>
-          <div class="migrate-arrow-head"></div>
-        </div>
-        <div class="migrate-arrow-label">Migrieren</div>
-      </div>
-      <div class="migrate-node migrate-node-offline migrate-node-empty">
-        <div class="migrate-node-icon">🖧</div>
-        <div class="migrate-node-name">Kein Ziel</div>
-        <div class="migrate-node-meta">Keine online Nodes verfügbar</div>
-      </div>`;
-  } else {
-    html += `
-      <div class="migrate-arrow-wrap">
-        <div class="migrate-arrow">
-          <div class="migrate-arrow-line"></div>
-          <div class="migrate-arrow-head"></div>
-        </div>
-        <div class="migrate-arrow-label">Migrieren nach</div>
-      </div>
-      <div class="migrate-target-list">`;
-    targets.forEach((node) => { html += nodeCard(node, false); });
-    html += `</div>`;
-  }
-
-  html += `</div>`;
-  return html;
+  const targetCards = targets.map(node => nodeCard(node, false)).join('');
+  return '<div class="migrate-node-list" id="' + NODE_LIST_ID + '">' + nodeCard(sourceNode, true) +
+    '<span class="migrate-arrow-wrap" aria-hidden="true"><svg class="ui-icon"><use href="#i-right"/></svg></span>' +
+    '<div class="migrate-target-list">' + (targetCards || '<p class="migrate-empty">Für diesen Cluster ist kein weiterer Host registriert.</p>') + '</div></div>';
 }
 
 /* ── Open modal ──────────────────────────────────────────────────────── */
@@ -147,7 +115,11 @@ export function openMigrateModal(opts) {
 
   // disable confirm button until a target is chosen
   const confirmBtn = qs(MIGRATE_BTN_ID);
-  if (confirmBtn) confirmBtn.disabled = true;
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Zielhost wählen';
+  }
+  qs(CANCEL_BTN_ID).disabled = false;
 
   // wire node clicks
   topology.querySelectorAll('[data-migrate-node]').forEach((card) => {
@@ -156,9 +128,7 @@ export function openMigrateModal(opts) {
     if (card.classList.contains('migrate-node-offline')) return;
 
     card.addEventListener('click', () => _selectTarget(name));
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _selectTarget(name); }
-    });
+
   });
 
   // auto-select if only one target
@@ -219,6 +189,7 @@ function _setStatus(state, text) {
 /* ── Close modal ─────────────────────────────────────────────────────── */
 function _close() {
   const modal = qs(MODAL_ID);
+  if (qs('close-migrate-modal')?.disabled) return;
   if (modal) {
     modal.hidden = true;
     modal.setAttribute('aria-hidden', 'true');
@@ -231,7 +202,7 @@ function _close() {
 
 /* ── Confirm migration ───────────────────────────────────────────────── */
 async function _confirm() {
-  if (!_selected || !_opts) return;
+  if (!_selected || !_opts || qs(MIGRATE_BTN_ID)?.disabled) return;
 
   const liveChk = qs(LIVE_CHK_ID);
   const copyChk = qs(COPY_CHK_ID);
@@ -242,20 +213,26 @@ async function _confirm() {
   const confirmBtn = qs(MIGRATE_BTN_ID);
   const cancelBtn  = qs(CANCEL_BTN_ID);
 
-  if (topology) topology.classList.add('is-migrating');
+  if (topology) topology.inert = true;
+  qs('close-migrate-modal').disabled = true;
   if (confirmBtn) confirmBtn.disabled = true;
   if (cancelBtn)  cancelBtn.disabled  = true;
 
-  _setStatus('running', 'Live-Migration läuft … VM wird nach ' + _selected + ' verschoben.');
+  _setStatus('running', 'VM wird nach ' + _selected + ' verschoben …');
 
   try {
     if (typeof _opts.onMigrate === 'function') {
       await _opts.onMigrate(_selected, live, copyStorage);
     }
     _setStatus('ok', 'VM erfolgreich nach ' + _selected + ' migriert.');
-    window.setTimeout(_close, 1200);
+    window.setTimeout(() => {
+      qs('close-migrate-modal').disabled = false;
+      if (topology) topology.inert = false;
+      _close();
+    }, 1200);
   } catch (err) {
-    if (topology) topology.classList.remove('is-migrating');
+    if (topology) topology.inert = false;
+    qs('close-migrate-modal').disabled = false;
     if (cancelBtn) cancelBtn.disabled = false;
     _setStatus('error', 'Migration fehlgeschlagen: ' + String((err && err.message) || err));
     if (confirmBtn) {

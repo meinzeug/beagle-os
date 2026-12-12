@@ -20,11 +20,11 @@ def test_pool_wizard_collects_pool_type_gpu_and_kiosk_fields() -> None:
     assert "session_extension_options_minutes" in js
     assert "Gaming-Pools brauchen eine GPU-Klasse." in js
     assert "Kiosk-Pools brauchen ein Session-Limit > 0 Minuten." in js
-    assert "Kiosk-Pools brauchen mindestens eine Verlaengerungsstufe." in js
+    assert "Kiosk-Pools brauchen mindestens eine Verlängerungsstufe." in js
     assert "streamNetworkModeLabel" in js
     assert "policy-stream-network-mode" not in html
     assert 'id="pool-stream-network-mode"' in html
-    assert "Streaming-VPN-Modus ist ungueltig." in js
+    assert "Streaming-VPN-Modus ist ungültig." in js
     assert "network_mode: String(qs('pool-stream-network-mode')" in js
     assert "VPN-Modus" in js
     assert 'select id="pool-gpu-class"' in html
@@ -157,7 +157,7 @@ def test_kiosk_controller_uses_request_api_signature() -> None:
 
     assert "request('/pools/kiosk/sessions')" in js
     assert "hasPermission('kiosk:operate')" in js
-    assert "Keine Berechtigung fuer Kiosk-Sessions. Erforderlich: kiosk:operate." in js
+    assert "Für Kiosk-Sitzungen fehlt die Berechtigung <code>kiosk:operate</code>." in js
     assert "request(`/pools/kiosk/sessions/${vmId}/extend`" in js
     assert "request(`/pools/kiosk/sessions/${vmId}/end`, { method: 'POST' })" in js
     assert "if (!state.token)" in js
@@ -169,4 +169,5 @@ def test_kiosk_controller_uses_request_api_signature() -> None:
     assert "gpu_temp_c" in js
     assert "encoder_load" in js
     assert "dropped_frames" in js
-    assert "Beenden + Reset" in js
+    assert "Beenden und zurücksetzen" in js
+    assert "await kioskHooks.requestConfirm(" in js

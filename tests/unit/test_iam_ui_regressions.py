@@ -28,12 +28,14 @@ def test_iam_js_contains_user_role_and_session_guardrails() -> None:
 
     assert "function roleProtected(role)" in js
     assert "viewer', 'kiosk_operator', 'ops', 'admin', 'superadmin'" in js
-    assert "Sessions widerrufen" in js
-    assert "Passwort zuruecksetzen" in js
+    assert "Sitzungen widerrufen" in js
+    assert "Passwort zurücksetzen" in js
+    assert "onclick=" not in js
+    assert "revokeSession(button.dataset.jti)" in js
     assert "admin_revoke_from_web_ui" in js
     assert "request('/auth/users/' + encodeURIComponent(username) + '/revoke-sessions'" in js
     assert "request('/auth/sessions/' + encodeURIComponent(jti), { method: 'DELETE' })" in js
-    assert "Eingebaute Rollen sind geschuetzt" in js
+    assert "Eingebaute Rollen sind geschützt" in js
 
 
 def test_iam_js_contains_idp_scim_tenant_empty_states() -> None:

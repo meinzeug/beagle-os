@@ -1,3 +1,4 @@
+import { bindWorkspaceTabs } from './workspace_tabs.js';
 import {
   MAX_USERNAME_LEN,
   MIN_PASSWORD_LEN,
@@ -18,6 +19,11 @@ const iamHooks = {
 
 export function configureIam(nextHooks) {
   Object.assign(iamHooks, nextHooks || {});
+  bindWorkspaceTabs(qs('iam-section'));
+  qs('iam-sessions-body').addEventListener('click', event => {
+    const button = event.target.closest('button[data-jti]');
+    if (button) revokeSession(button.dataset.jti);
+  });
 }
 
 export function parsePermissions(raw) {
@@ -120,7 +126,7 @@ export function renderPermissionTagEditor(activePermissions) {
     }).join('');
     return '<div class="perm-group"><div class="perm-group-label">' + escapeHtml(String(group.group || '')) + '</div><div class="perm-group-tags">' + checkboxes + '</div></div>';
   }).filter(Boolean).join('');
-  container.innerHTML = html || '<p class="perm-empty">Keine Berechtigungen fuer diesen Filter.</p>';
+  container.innerHTML = html || '<p class="perm-empty">Keine Berechtigungen für diesen Filter.</p>';
   renderIamRoleDiff();
 }
 
@@ -185,7 +191,7 @@ export function renderIamUserDetail() {
   }
   const user = selectedUser();
   if (!user) {
-    container.innerHTML = '<div class="empty-card">Kein User ausgewaehlt.</div>';
+    container.innerHTML = '<div class="empty-card">Kein User ausgewählt.</div>';
     return;
   }
   const groups = Array.isArray(user.groups) && user.groups.length ? user.groups : [];
@@ -194,18 +200,18 @@ export function renderIamUserDetail() {
     ? '<span class="status-chip warn">deaktiviert</span>'
     : '<span class="status-chip ok">aktiv</span>';
   container.innerHTML = '<div class="iam-detail-head">' +
-      '<div><span class="eyebrow">User Detail</span><h3>' + escapeHtml(user.username) + '</h3></div>' + statusChip +
+      '<div><h3>' + escapeHtml(user.username) + '</h3></div>' + statusChip +
     '</div>' +
     '<dl class="iam-detail-grid">' +
       '<div><dt>Rolle</dt><dd>' + escapeHtml(user.role || '-') + '</dd></div>' +
-      '<div><dt>Tenant</dt><dd>' + escapeHtml(user.tenant_id || 'platform') + '</dd></div>' +
+      '<div><dt>Mandant</dt><dd>' + escapeHtml(user.tenant_id || 'platform') + '</dd></div>' +
       '<div><dt>Gruppen</dt><dd>' + escapeHtml(groups.join(', ') || '-') + '</dd></div>' +
-      '<div><dt>Aktive Sessions</dt><dd>' + String(sessionRows.length) + '</dd></div>' +
+      '<div><dt>Aktive Sitzungen</dt><dd>' + String(sessionRows.length) + '</dd></div>' +
     '</dl>' +
     '<div class="iam-detail-actions">' +
       '<button class="button ghost small" id="iam-detail-toggle-enabled" type="button">' + (user.enabled === false ? 'Aktivieren' : 'Deaktivieren') + '</button>' +
-      '<button class="button ghost small" id="iam-detail-revoke" type="button">Sessions widerrufen</button>' +
-      '<button class="button ghost small" id="iam-detail-reset-password" type="button">Passwort zuruecksetzen</button>' +
+      '<button class="button ghost small" id="iam-detail-revoke" type="button">Sitzungen widerrufen</button>' +
+      '<button class="button ghost small" id="iam-detail-reset-password" type="button">Passwort zurücksetzen</button>' +
     '</div>';
   const toggle = qs('iam-detail-toggle-enabled');
   if (toggle) {
@@ -224,7 +230,7 @@ export function renderIamUserDetail() {
       if (qs('iam-user-password')) {
         qs('iam-user-password').focus();
       }
-      iamHooks.setBanner('Neues Passwort im User-Editor eintragen und speichern.', 'info');
+      iamHooks.setBanner('Neues Passwort eintragen und das Benutzerkonto speichern.', 'info');
     });
   }
 }
@@ -240,7 +246,7 @@ export function renderIamUsers() {
   }
   body.innerHTML = state.authUsers.map((user) => {
     const selected = state.selectedAuthUser === user.username ? ' selected' : '';
-    return '<tr class="clickable-row' + selected + '" data-iam-user="' + escapeHtml(user.username) + '"><td>' + escapeHtml(user.username) + '</td><td>' + escapeHtml(user.role || '-') + '</td><td>' + (user.enabled === false ? 'deaktiviert' : 'aktiv') + '</td></tr>';
+    return '<tr class="clickable-row' + selected + '" data-iam-user="' + escapeHtml(user.username) + '"><td><button class="iam-row-link" type="button">' + escapeHtml(user.username) + '</button></td><td>' + escapeHtml(user.role || '-') + '</td><td>' + (user.enabled === false ? 'deaktiviert' : 'aktiv') + '</td></tr>';
   }).join('');
 }
 
@@ -252,13 +258,13 @@ export function renderIamRoleDiff() {
   const role = selectedRole();
   const current = new Set(_collectRolePermissions());
   if (!role) {
-    container.textContent = current.size ? String(current.size) + ' Berechtigungen fuer neue Rolle gewaehlt.' : 'Keine Rolle ausgewaehlt.';
+    container.textContent = current.size ? String(current.size) + ' Berechtigungen für neue Rolle gewählt.' : 'Keine Rolle ausgewählt.';
     return;
   }
   const original = new Set(Array.isArray(role.permissions) ? role.permissions : []);
   const added = Array.from(current).filter((item) => !original.has(item)).sort();
   const removed = Array.from(original).filter((item) => !current.has(item)).sort();
-  const protection = roleProtected(role) ? ' Eingebaute Rolle: geschuetzt.' : '';
+  const protection = roleProtected(role) ? ' Eingebaute Rolle: geschützt.' : '';
   if (!added.length && !removed.length) {
     container.textContent = 'Keine Aenderungen.' + protection;
     return;
@@ -280,8 +286,8 @@ export function renderIamRoles() {
     const permissions = Array.isArray(role.permissions) ? role.permissions : [];
     const preview = permissions.slice(0, 3).join(', ');
     const suffix = permissions.length > 3 ? ' ...' : '';
-    const protectedChip = roleProtected(role) ? ' <span class="status-chip off">built-in</span>' : '';
-    return '<tr class="clickable-row' + selected + '" data-iam-role="' + escapeHtml(role.name) + '"><td>' + escapeHtml(role.name) + protectedChip + '</td><td>' + escapeHtml(preview || '-') + escapeHtml(suffix) + '</td></tr>';
+    const protectedChip = roleProtected(role) ? ' <span class="status-chip off">Systemrolle</span>' : '';
+    return '<tr class="clickable-row' + selected + '" data-iam-role="' + escapeHtml(role.name) + '"><td><button class="iam-row-link" type="button">' + escapeHtml(role.name) + '</button>' + protectedChip + '</td><td>' + escapeHtml(preview || '-') + escapeHtml(suffix) + '</td></tr>';
   }).join('');
 }
 
@@ -343,7 +349,7 @@ export function saveIamUser() {
     return;
   }
   if (!role) {
-    iamHooks.setBanner('Bitte eine Rolle auswaehlen.', 'warn');
+    iamHooks.setBanner('Bitte eine Rolle auswählen.', 'warn');
     return;
   }
   payload = { role, enabled };
@@ -352,7 +358,7 @@ export function saveIamUser() {
     payload.password = password;
   }
   if (!existing && !password) {
-    iamHooks.setBanner('Neue User benoetigen ein Passwort.', 'warn');
+    iamHooks.setBanner('Neue User benötigen ein Passwort.', 'warn');
     return;
   }
   if (password && password.length < MIN_PASSWORD_LEN) {
@@ -382,13 +388,13 @@ export function saveIamUser() {
 export function deleteIamUser() {
   const username = String(qs('iam-user-username') ? qs('iam-user-username').value : '').trim() || state.selectedAuthUser;
   if (!username) {
-    iamHooks.setBanner('Bitte zuerst einen User auswaehlen.', 'warn');
+    iamHooks.setBanner('Bitte zuerst einen User auswählen.', 'warn');
     return;
   }
   iamHooks.requestConfirm({
-    title: 'User loeschen?',
-    message: 'User "' + username + '" wirklich loeschen?',
-    confirmLabel: 'Loeschen',
+    title: 'User löschen?',
+    message: 'User "' + username + '" wirklich löschen?',
+    confirmLabel: 'Löschen',
     danger: true
   }).then((ok) => {
     if (!ok) {
@@ -399,10 +405,10 @@ export function deleteIamUser() {
         method: 'DELETE'
       }).then(() => {
         resetIamUserEditor();
-        iamHooks.setBanner('User geloescht: ' + username, 'ok');
+        iamHooks.setBanner('User gelöscht: ' + username, 'ok');
         return refreshIamData();
       }).catch((error) => {
-        iamHooks.setBanner('User konnte nicht geloescht werden: ' + error.message, 'warn');
+        iamHooks.setBanner('User konnte nicht gelöscht werden: ' + error.message, 'warn');
       });
     });
   });
@@ -411,7 +417,7 @@ export function deleteIamUser() {
 export function revokeIamUserSessions() {
   const username = String(qs('iam-user-username') ? qs('iam-user-username').value : '').trim() || state.selectedAuthUser;
   if (!username) {
-    iamHooks.setBanner('Bitte zuerst einen User auswaehlen.', 'warn');
+    iamHooks.setBanner('Bitte zuerst einen User auswählen.', 'warn');
     return;
   }
   runSingleFlight('iam-user-revoke:' + username, () => {
@@ -420,7 +426,7 @@ export function revokeIamUserSessions() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reason: 'admin_revoke_from_web_ui' })
     }).then(() => {
-      iamHooks.setBanner('Sessions widerrufen fuer: ' + username, 'ok');
+      iamHooks.setBanner('Sitzungen widerrufen für: ' + username, 'ok');
     }).catch((error) => {
       iamHooks.setBanner('Session-Revoke fehlgeschlagen: ' + error.message, 'warn');
     });
@@ -447,7 +453,7 @@ export function saveIamRole() {
     return;
   }
   if (existing && roleProtected(existing)) {
-    iamHooks.setBanner('Eingebaute Rollen sind geschuetzt und koennen nicht geaendert werden.', 'warn');
+    iamHooks.setBanner('Eingebaute Rollen sind geschützt und können nicht geändert werden.', 'warn');
     return;
   }
   runSingleFlight('iam-role-save:' + roleName, () => {
@@ -468,18 +474,18 @@ export function saveIamRole() {
 export function deleteIamRole() {
   const roleName = String(qs('iam-role-name') ? qs('iam-role-name').value : '').trim() || state.selectedAuthRole;
   if (!roleName) {
-    iamHooks.setBanner('Bitte zuerst eine Rolle auswaehlen.', 'warn');
+    iamHooks.setBanner('Bitte zuerst eine Rolle auswählen.', 'warn');
     return;
   }
   const existing = state.authRoles.find((role) => role.name === roleName);
   if (existing && roleProtected(existing)) {
-    iamHooks.setBanner('Eingebaute Rollen sind geschuetzt und koennen nicht geloescht werden.', 'warn');
+    iamHooks.setBanner('Eingebaute Rollen sind geschützt und können nicht gelöscht werden.', 'warn');
     return;
   }
   iamHooks.requestConfirm({
-    title: 'Rolle loeschen?',
-    message: 'Rolle "' + roleName + '" wirklich loeschen?',
-    confirmLabel: 'Loeschen',
+    title: 'Rolle löschen?',
+    message: 'Rolle "' + roleName + '" wirklich löschen?',
+    confirmLabel: 'Löschen',
     danger: true
   }).then((ok) => {
     if (!ok) {
@@ -490,10 +496,10 @@ export function deleteIamRole() {
         method: 'DELETE'
       }).then(() => {
         resetIamRoleEditor();
-        iamHooks.setBanner('Rolle geloescht: ' + roleName, 'ok');
+        iamHooks.setBanner('Rolle gelöscht: ' + roleName, 'ok');
         return refreshIamData();
       }).catch((error) => {
-        iamHooks.setBanner('Rolle konnte nicht geloescht werden: ' + error.message, 'warn');
+        iamHooks.setBanner('Rolle konnte nicht gelöscht werden: ' + error.message, 'warn');
       });
     });
   });
@@ -505,7 +511,7 @@ export function renderIamSessions(sessions) {
   const tbody = document.getElementById('iam-sessions-body');
   if (!tbody) return;
   if (!sessions || !sessions.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Keine aktiven Sessions.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Keine aktiven Sitzungen.</td></tr>';
     return;
   }
   tbody.innerHTML = sessions.map((s) => {
@@ -520,7 +526,7 @@ export function renderIamSessions(sessions) {
       '<td>' + role + '</td>' +
       '<td>' + tenant + '</td>' +
       '<td>' + created + ' – ' + expires + '</td>' +
-      '<td><button class="button danger small" data-jti="' + jti + '" onclick="window._iamRevokeSession(this)">Widerrufen</button></td>' +
+      '<td><button class="button danger small" data-jti="' + jti + '">Widerrufen</button></td>' +
       '</tr>';
   }).join('');
 }
@@ -540,26 +546,22 @@ export function loadIamSessions() {
   });
 }
 
-// exposed as global for inline onclick in table rows
-if (typeof window !== 'undefined') {
-  window._iamRevokeSession = function(btn) {
-    const jti = String(btn.dataset.jti || '').trim();
-    if (!jti) return;
-    iamHooks.requestConfirm({
-      title: 'Session widerrufen?',
-      message: 'Diese Session wirklich sofort beenden?',
-      confirmLabel: 'Widerrufen',
-      danger: true
-    }).then((ok) => {
-      if (!ok) return;
-      request('/auth/sessions/' + encodeURIComponent(jti), { method: 'DELETE' })
-        .then(() => {
-          iamHooks.setBanner('Session widerrufen.', 'ok');
-          loadIamSessions();
-        })
-        .catch((err) => iamHooks.setBanner('Fehler: ' + err.message, 'warn'));
-    });
-  };
+function revokeSession(jti) {
+  if (!jti) return;
+  iamHooks.requestConfirm({
+    title: 'Sitzung widerrufen?',
+    message: 'Der Zugriff über diese Sitzung endet sofort.',
+    confirmLabel: 'Widerrufen',
+    danger: true
+  }).then(ok => {
+    if (!ok) return;
+    return request('/auth/sessions/' + encodeURIComponent(jti), { method: 'DELETE' })
+      .then(() => {
+        iamHooks.setBanner('Sitzung widerrufen.', 'ok');
+        return loadIamSessions();
+      })
+      .catch(error => iamHooks.setBanner('Widerruf fehlgeschlagen: ' + error.message, 'warn'));
+  });
 }
 
 // ===== Tenant List =====
@@ -623,7 +625,7 @@ export function loadIamIdpCards() {
     renderIamIdpCards(Array.isArray(data.providers) ? data.providers : []);
   }).catch(() => {
     const container = document.getElementById('iam-idp-cards');
-    if (container) container.innerHTML = '<p class="empty-cell">IdP-Status nicht verfuegbar.</p>';
+    if (container) container.innerHTML = '<p class="empty-cell">IdP-Status nicht verfügbar.</p>';
   });
 }
 

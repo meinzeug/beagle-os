@@ -101,6 +101,7 @@ import {
   testAuditExportTarget
 } from './ui/audit.js';
 import {
+  loadVmConfig,
   configureVirtualization,
   renderVirtualizationInspector,
   renderVirtualizationOverview,
@@ -129,6 +130,7 @@ import {
   loadDarkModePreference,
   updateDarkModeButton
 } from './ui/theme.js';
+import { initDialogFocus } from './ui/dialog_focus.js';
 import { initCommandPalette } from './ui/command_palette.js';
 import { renderOverview } from './ui/overview.js';
 import {
@@ -172,7 +174,7 @@ function linkFieldBlock(label, valueHtml) {
 function buildUsbDownloadMenuHtml() {
   return (
     '<details class="detail-action-menu">' +
-    '<summary class="btn btn-ghost">USB Sticks</summary>' +
+    '<summary class="btn btn-ghost">USB-Installer</summary>' +
     '<div class="detail-action-menu-panel">' +
     actionButton('download-linux', 'Installer Linux', 'ghost') +
     actionButton('download-windows', 'Installer Windows', 'ghost') +
@@ -256,27 +258,25 @@ function buildConsoleMenuHtml() {
 }
 
 function buildDetailActionsHtml(status) {
-  let html = actionButton('refresh-detail', 'Refresh', 'ghost');
-  if (status === 'stopped' || status === 'shutoff') {
-    html += actionButton('vm-start', 'Starten', 'primary');
-  }
+  const stopped = ['stopped', 'shutoff', 'shut off'].includes(status);
+  let html = actionButton('refresh-detail', 'Aktualisieren', 'ghost');
+  if (stopped) html += actionButton('vm-start', 'Starten', 'primary');
+  if (status === 'running') html += buildConsoleMenuHtml();
+  if (stopped || status === 'running') html += buildUsbDownloadMenuHtml();
+
+  html += '<details class="detail-action-menu"><summary class="btn btn-ghost">Verwalten</summary><div class="detail-action-menu-panel">';
   if (status === 'running') {
-    html += actionButton('vm-migrate', 'VM verschieben', 'ghost');
+    html += actionButton('beagle-stream-server-ui', 'Streaming-Server öffnen', 'ghost');
+    html += actionButton('vm-migrate', 'Auf anderen Host verschieben', 'ghost');
+    html += actionButton('vm-reboot', 'Neu starten', 'ghost');
     html += actionButton('vm-stop', 'Stoppen', 'ghost');
-    html += actionButton('vm-reboot', 'Neustart', 'ghost');
-    html += buildConsoleMenuHtml();
-    html += actionButton('beagle-stream-server-ui', 'Beagle Stream Server', 'ghost');
-    html += buildUsbDownloadMenuHtml();
   }
-  if (status === 'stopped' || status === 'shutoff') {
-    html += actionButton('open-template-builder', 'Als Template', 'ghost');
-    html += buildUsbDownloadMenuHtml();
-  }
+  if (stopped) html += actionButton('open-template-builder', 'Vorlage erstellen', 'ghost');
   if (status === 'installing') {
     html += actionButton('vm-stop', 'Stoppen', 'ghost');
   }
-  html += actionButton('vm-delete', 'VM loeschen', 'danger');
-  return html;
+  html += actionButton('vm-delete', 'VM löschen', 'danger');
+  return html + '</div></details>';
 }
 
 function streamRuntimeVariantLabel(profile) {
@@ -295,63 +295,51 @@ function streamRuntimeVariantBanner(profile) {
   const runtime = profile && profile.stream_runtime ? profile.stream_runtime : {};
   const variant = String(runtime.variant || '').trim().toLowerCase();
   if (variant === 'beagle-stream-server') {
-    return '<div class="banner ok">Diese VM nutzt bereits den echten BeagleStream-Server-Fork.</div>';
+    return '<div class="banner ok">BeagleStream Server ist aktiv.</div>';
   }
   if (variant === 'beagle-stream-server-fallback') {
-    return '<div class="banner warn">Diese VM laeuft noch im Beagle Stream Server-Fallback. Der echte BeagleStream-Server-Fork ist hier noch nicht aktiv.</div>';
+    return '<div class="banner warn">Auf dieser VM ist der Streaming-Ersatzdienst aktiv.</div>';
   }
   return '<div class="banner subtle">Der Stream-Runtime-Status dieser VM wurde noch nicht erkannt.</div>';
 }
 
 function buildSummaryPanelHtml(vmid, profile) {
-  if (!profile) {
-    return '<div class="banner warn">VM ' + vmid + ': Kein Profil verfuegbar.</div>';
-  }
-  const role = String(profile.beagle_role || 'n/a').toUpperCase();
+  if (!profile) return '<div class="banner warn">Profil für VM ' + vmid + ' nicht verfügbar.</div>';
   return (
-    streamRuntimeVariantBanner(profile) +
-    '<div class="detail-section">' +
-    '<h3>Endpoint Profil</h3>' +
-    '<div class="detail-grid">' +
-    fieldBlock('VMID', String(profile.vmid || vmid)) +
-    fieldBlock('Name', profile.name || 'n/a') +
-    fieldBlock('Status', profile.status || 'n/a') +
-    fieldBlock('Node', profile.node || 'n/a') +
-    fieldBlock('Rolle', role) +
-    fieldBlock('Stream-Host', profile.stream_host || 'n/a') +
-    fieldBlock('Beagle Stream Client-Port', profile.beagle_stream_client_port ? String(profile.beagle_stream_client_port) : 'n/a') +
+    '<section class="detail-section"><h3>Desktop</h3><div class="detail-grid">' +
+    fieldBlock('VM-ID', String(profile.vmid || vmid)) +
+    fieldBlock('Desktop-Profil', profile.desktop_label || profile.desktop || '–') +
+    fieldBlock('Installer geeignet', profile.installer_target_eligible ? 'Ja' : 'Nein') +
+    fieldBlock('Letzte Änderung', formatDate(profile.updated_at || profile.provisioned_at || '')) +
+    '</div></section><section class="detail-section"><h3>Streaming</h3>' +
+    streamRuntimeVariantBanner(profile) + '<div class="detail-grid">' +
+    fieldBlock('Stream-Host', profile.stream_host || '–') +
+    fieldBlock('Client-Port', profile.beagle_stream_client_port ? String(profile.beagle_stream_client_port) : '–') +
     fieldBlock('Stream-Runtime', streamRuntimeVariantLabel(profile)) +
     fieldBlock('Stream-Paket', profile.stream_runtime && profile.stream_runtime.package_url ? profile.stream_runtime.package_url : 'n/a') +
-    fieldBlock('Installer geeignet', profile.installer_target_eligible ? 'Ja' : 'Nein') +
-    fieldBlock('Letzte Aenderung', formatDate(profile.updated_at || profile.provisioned_at || '')) +
-    '</div>' +
-    '</div>'
+    '</div></section>'
   );
 }
 
 function buildCredentialsPanelHtml(credentials) {
-  if (!credentials) {
-    return '<div class="banner warn">Credentials nicht verfuegbar.</div>';
-  }
+  if (!credentials) return '<div class="banner info">Für diese VM liegen keine Zugangsdaten vor.</div>';
   return (
-    '<div class="detail-section">' +
-    '<h3>Sensitive Daten</h3>' +
-    '<div class="detail-grid">' +
-    maskedFieldBlock('Thin-Client Passwort', credentials.thinclient_password) +
-    maskedFieldBlock('Guest Passwort', credentials.guest_password) +
-    maskedFieldBlock('Beagle Stream Server Benutzername', credentials.beagle_stream_server_username) +
-    maskedFieldBlock('Beagle Stream Server Passwort', credentials.beagle_stream_server_password) +
-    fieldBlock('USB-Tunnel Host', credentials.usb_tunnel_host || 'n/a') +
-    fieldBlock('USB-Tunnel Benutzer', credentials.usb_tunnel_user || 'n/a') +
-    fieldBlock('USB-Tunnel Port', credentials.usb_tunnel_port ? String(credentials.usb_tunnel_port) : 'n/a') +
-    '</div>' +
-    '</div>'
+    '<section class="detail-section"><h3>Konten</h3><div class="detail-grid">' +
+    maskedFieldBlock('Thin-Client-Passwort', credentials.thinclient_password) +
+    maskedFieldBlock('Gast-Passwort', credentials.guest_password) +
+    maskedFieldBlock('Streaming-Benutzername', credentials.beagle_stream_server_username) +
+    maskedFieldBlock('Streaming-Passwort', credentials.beagle_stream_server_password) +
+    '</div></section><section class="detail-section"><h3>USB-Tunnel</h3><div class="detail-grid">' +
+    fieldBlock('Host', credentials.usb_tunnel_host || '–') +
+    fieldBlock('Benutzername', credentials.usb_tunnel_user || '–') +
+    fieldBlock('Port', credentials.usb_tunnel_port ? String(credentials.usb_tunnel_port) : '–') +
+    '</div></section>'
   );
 }
 
 function buildUpdatesPanelHtml(update) {
   if (!update) {
-    return '<div class="banner info">Keine Update-Informationen verfuegbar.</div>';
+    return '<div class="banner info">Keine Update-Informationen verfügbar.</div>';
   }
   const policy = update.policy || {};
   const endpoint = update.endpoint || {};
@@ -382,7 +370,7 @@ function buildUpdatesPanelHtml(update) {
     '<label class="settings-switch detail-update-switch">' +
     '<input type="checkbox" data-update-policy-toggle data-action="set-update-automation"' + (autoInstall ? ' checked' : '') + '>' +
     '<span class="settings-switch-track" aria-hidden="true"></span>' +
-    '<span><strong>Automatisch installieren</strong><small>' + escapeHtml(autoInstall ? 'Auto-Apply mit Reboot ist aktiv' : 'Aktuell nur manuell/prompt') + '</small></span>' +
+    '<span><strong>Automatisch installieren</strong><small>' + escapeHtml(autoInstall ? 'Neue Versionen werden installiert, anschließend startet das Gerät neu.' : 'Die Installation wird manuell ausgelöst.') + '</small></span>' +
     '</label>' +
     '<div class="detail-channel-control">' +
     '<div><strong>Update-Kanal</strong><span>' + escapeHtml(channel === 'rolling' ? 'Rolling GitHub' : 'Stable Release') + '</span></div>' +
@@ -416,7 +404,7 @@ function buildUpdatesPanelHtml(update) {
     '<div class="banner info"><strong>' + escapeHtml(channel === 'rolling' ? 'Rolling GitHub' : 'Stable Release') + '</strong><br>' +
     escapeHtml(channelAdvisory + ' Ziel: ' + (targetVersion ? formatProductVersion(targetVersion) : 'n/a') + '. ' + sourceMessage) + '</div>' +
     '<div class="detail-section">' +
-    '<h3>Update Policy</h3>' +
+    '<h3>Update-Richtlinie</h3>' +
     channelControl +
     '<div class="detail-grid">' +
     fieldBlock('Update aktiviert', policy.enabled !== false ? 'Ja' : 'Nein') +
@@ -428,11 +416,11 @@ function buildUpdatesPanelHtml(update) {
     fieldBlock('Installiert', endpoint.current_version || 'n/a') +
     fieldBlock('Publiziert', update.published_latest_version || 'n/a') +
     fieldBlock('Status', endpoint.state || 'n/a') +
-    fieldBlock('Pending Reboot', endpoint.pending_reboot ? 'Ja' : 'Nein') +
+    fieldBlock('Neustart ausstehend', endpoint.pending_reboot ? 'Ja' : 'Nein') +
     '</div>' +
     '</div>' +
     '<div class="detail-section">' +
-    '<h3>GitHub / Release Quelle</h3>' +
+    '<h3>Release-Quelle</h3>' +
     '<div class="detail-grid">' +
     fieldBlock('Repo', source.repo_url || 'n/a') +
     fieldBlock('Branch', source.branch || 'n/a') +
@@ -455,7 +443,7 @@ function buildUpdatesPanelHtml(update) {
     '</div>' +
     '</div>' +
     '<div class="button-row section-spaced-tight">' +
-    actionButton('update-check', 'Update pruefen', 'ghost') +
+    actionButton('update-check', 'Nach Updates suchen', 'ghost') +
     actionButton('update-apply', 'Update anwenden', 'primary') +
     '</div>'
   );
@@ -467,24 +455,24 @@ function buildUsbPanelHtml(usb) {
   }
   const attached = Array.isArray(usb.attached) ? usb.attached : [];
   return (
-    '<div class="detail-section"><h3>USB Devices</h3><div class="button-row">' + actionButton('usb-refresh', 'USB aktualisieren', 'ghost') + '</div></div>' +
+    '<div class="detail-section"><h3>Verbundene USB-Geräte</h3><div class="button-row">' + actionButton('usb-refresh', 'USB aktualisieren', 'ghost') + '</div></div>' +
     '<div class="table-wrap compact section-spaced-tight"><table class="vm-table compact-table"><thead><tr><th>Bus-ID</th><th>Name</th><th>Aktion</th></tr></thead><tbody>' +
     (attached.length ? attached.map((d) =>
       '<tr><td>' + escapeHtml(String(d.busid || '')) + '</td><td>' + escapeHtml(String(d.name || '')) + '</td>' +
       '<td><button type="button" class="btn btn-ghost" data-action="usb-detach"' +
       ' data-usb-busid="' + escapeHtml(String(d.busid || '')) + '"' +
-      ' data-usb-port="' + escapeHtml(String(d.port || '')) + '">Detach</button></td></tr>'
-    ).join('') : '<tr><td colspan="3" class="empty-cell">Keine USB-Geraete verbunden.</td></tr>') +
+      ' data-usb-port="' + escapeHtml(String(d.port || '')) + '">Trennen</button></td></tr>'
+    ).join('') : '<tr><td colspan="3" class="empty-cell">Keine USB-Geräte verbunden.</td></tr>') +
     '</tbody></table></div>'
   );
 }
 
 function buildTasksPanelHtml(pendingActions) {
   if (!pendingActions || !pendingActions.length) {
-    return '<div class="banner info">Keine offenen Tasks.</div>';
+    return '<div class="banner info">Die Warteschlange ist leer.</div>';
   }
   return (
-    '<div class="detail-section"><h3>Queue</h3>' +
+    '<div class="detail-section"><h3>Ausstehende Aufträge</h3>' +
     '<div class="table-wrap compact"><table class="vm-table compact-table"><thead><tr><th>Aktion</th><th>Status</th><th>Zeit</th></tr></thead><tbody>' +
     pendingActions.map((a) =>
       '<tr><td>' + escapeHtml(String(a.action || '')) + '</td><td>' + escapeHtml(String(a.status || '')) +
@@ -496,11 +484,11 @@ function buildTasksPanelHtml(pendingActions) {
 
 function buildBundlesPanelHtml(bundles) {
   if (!bundles || !bundles.length) {
-    return '<div class="banner info">Keine Support-Bundles vorhanden.</div>';
+    return '<div class="banner info">Für diese VM liegen keine Support-Pakete vor.</div>';
   }
   return (
-    '<div class="detail-section"><h3>Support Bundles</h3>' +
-    '<div class="table-wrap compact"><table class="vm-table compact-table"><thead><tr><th>Name</th><th>Groesse</th><th>Zeit</th></tr></thead><tbody>' +
+    '<div class="detail-section"><h3>Support-Pakete</h3>' +
+    '<div class="table-wrap compact"><table class="vm-table compact-table"><thead><tr><th>Name</th><th>Größe</th><th>Zeit</th></tr></thead><tbody>' +
     bundles.map((b) =>
       '<tr><td>' + escapeHtml(String(b.name || '')) + '</td><td>' + escapeHtml(String(b.size || '')) +
       '</td><td>' + escapeHtml(formatDate(b.created_at || '')) + '</td></tr>'
@@ -564,7 +552,6 @@ function loadDetail(vmid) {
   showDetailPage(true);
 
   const titleEl = document.getElementById('detail-title');
-  const breadcrumbEl = document.getElementById('vdp-breadcrumb-name');
   const actionsEl = document.getElementById('detail-actions');
   const statusChipEl = document.getElementById('detail-status-chip');
   const stackEl = document.getElementById('detail-stack');
@@ -577,7 +564,6 @@ function loadDetail(vmid) {
     : 'VM ' + numericVmid;
 
   if (titleEl) titleEl.textContent = displayName;
-  if (breadcrumbEl) breadcrumbEl.textContent = displayName;
 
   const status = String((profile && profile.status) || '').toLowerCase();
 
@@ -586,28 +572,14 @@ function loadDetail(vmid) {
     statusChipEl.className = 'chip ' + vmStatusTone(status);
   }
 
-  if (vmMetaEl) {
-    vmMetaEl.innerHTML =
-      (profile && profile.node ? '<span>#' + escapeHtml(String(numericVmid)) + ' &middot; ' + escapeHtml(profile.node) + '</span>' : '') +
-      (profile && profile.beagle_role ? '<span>' + escapeHtml(String(profile.beagle_role).toUpperCase()) + '</span>' : '');
-  }
-
-  // Populate hero stat tiles
-  const tileStatus = document.getElementById('vdp-tile-status');
+  if (vmMetaEl) vmMetaEl.textContent = 'VM-ID ' + numericVmid;
   const tileNode   = document.getElementById('vdp-tile-node');
   const tileRole   = document.getElementById('vdp-tile-role');
   const tileStream = document.getElementById('vdp-tile-stream');
-  const statStatus = document.getElementById('vdp-stat-status');
 
-  if (tileStatus) tileStatus.textContent = humanStatusLabel(status);
   if (tileNode)   tileNode.textContent   = (profile && profile.node)         ? String(profile.node)         : '—';
   if (tileRole)   tileRole.textContent   = (profile && profile.beagle_role)  ? String(profile.beagle_role).toUpperCase() : '—';
   if (tileStream) tileStream.textContent = (profile && profile.stream_host)  ? String(profile.stream_host) + (profile.beagle_stream_client_port ? ':' + profile.beagle_stream_client_port : '') : '—';
-  if (statStatus) {
-    statStatus.classList.remove('vdp-running', 'vdp-installing');
-    if (status === 'running')    statStatus.classList.add('vdp-running');
-    if (status === 'installing') statStatus.classList.add('vdp-installing');
-  }
 
   if (actionsEl) {
     actionsEl.innerHTML = buildDetailActionsHtml(status);
@@ -615,14 +587,14 @@ function loadDetail(vmid) {
 
   if (stackEl) {
     stackEl.innerHTML =
-      '<div class="detail-panel" data-detail-panel="summary">' + buildSummaryPanelHtml(numericVmid, profile) + '</div>' +
-      '<div class="detail-panel" data-detail-panel="metrics"></div>' +
-      '<div class="detail-panel" data-detail-panel="updates"><div class="banner info">Wird geladen...</div></div>' +
-      '<div class="detail-panel" data-detail-panel="tasks"><div class="banner info">Wird geladen...</div></div>' +
-      '<div class="detail-panel" data-detail-panel="usb"><div class="banner info">Wird geladen...</div></div>' +
-      '<div class="detail-panel" data-detail-panel="credentials"><div class="banner info">Wird geladen...</div></div>' +
-      '<div class="detail-panel" data-detail-panel="config"><div class="banner info">Konfiguration wird geladen...</div></div>' +
-      '<div class="detail-panel" data-detail-panel="bundles"><div class="banner info">Wird geladen...</div></div>';
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="summary">' + buildSummaryPanelHtml(numericVmid, profile) + '</div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="metrics"></div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="updates"><div class="banner info">Wird geladen …</div></div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="tasks"><div class="banner info">Wird geladen …</div></div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="usb"><div class="banner info">Wird geladen …</div></div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="credentials"><div class="banner info">Wird geladen …</div></div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="config"><div class="banner info">Konfiguration wird geladen …</div></div>' +
+      '<div class="detail-panel" role="tabpanel" tabindex="0" data-detail-panel="bundles"><div class="banner info">Wird geladen …</div></div>';
     const hashState = parseAppHash();
     const activeDetailPanel = hashState.detail || state.activeDetailPanel || 'summary';
     setActiveDetailPanel(activeDetailPanel);
@@ -630,6 +602,8 @@ function loadDetail(vmid) {
       // Auto-refresh re-renders the stack; restart metrics rendering/stream for
       // the fresh metrics panel DOM so the tab does not appear empty.
       startMetricsIfNeeded(numericVmid);
+    } else if (activeDetailPanel === 'config') {
+      loadVmConfig(numericVmid);
     }
   }
 
@@ -643,7 +617,7 @@ function loadDetail(vmid) {
     }).catch((err) => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
       const panel = stackEl.querySelector('[data-detail-panel="credentials"]');
-      if (panel) panel.innerHTML = '<div class="banner warn">Credentials: ' + escapeHtml(err.message) + '</div>';
+      if (panel) panel.innerHTML = '<div class="banner warn">Laden der Zugangsdaten fehlgeschlagen: ' + escapeHtml(err.message) + '</div>';
     }),
     request('/vms/' + numericVmid + '/update').then((data) => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
@@ -652,7 +626,7 @@ function loadDetail(vmid) {
     }).catch(() => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
       const panel = stackEl.querySelector('[data-detail-panel="updates"]');
-      if (panel) panel.innerHTML = '<div class="banner info">Update-Informationen nicht verfuegbar.</div>';
+      if (panel) panel.innerHTML = '<div class="banner info">Update-Informationen nicht verfügbar.</div>';
     }),
     request('/vms/' + numericVmid + '/usb').then((data) => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
@@ -661,7 +635,7 @@ function loadDetail(vmid) {
     }).catch(() => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
       const panel = stackEl.querySelector('[data-detail-panel="usb"]');
-      if (panel) panel.innerHTML = '<div class="banner info">USB-Informationen nicht verfuegbar.</div>';
+      if (panel) panel.innerHTML = '<div class="banner info">USB-Informationen nicht verfügbar.</div>';
     }),
     request('/vms/' + numericVmid + '/actions').then((data) => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
@@ -670,7 +644,7 @@ function loadDetail(vmid) {
     }).catch(() => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
       const panel = stackEl.querySelector('[data-detail-panel="tasks"]');
-      if (panel) panel.innerHTML = '<div class="banner info">Tasks nicht verfuegbar.</div>';
+      if (panel) panel.innerHTML = '<div class="banner info">Aufträge nicht verfügbar.</div>';
     }),
     request('/vms/' + numericVmid + '/support-bundles').then((data) => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
@@ -679,7 +653,7 @@ function loadDetail(vmid) {
     }).catch(() => {
       if (state.selectedVmid !== numericVmid || !stackEl) return;
       const panel = stackEl.querySelector('[data-detail-panel="bundles"]');
-      if (panel) panel.innerHTML = '<div class="banner info">Bundles nicht verfuegbar.</div>';
+      if (panel) panel.innerHTML = '<div class="banner info">Support-Pakete nicht verfügbar.</div>';
     }),
   ]).then(() => undefined);
 }
@@ -784,6 +758,7 @@ export function bootstrapApp() {
   }
 
   initCommandPalette();
+  initDialogFocus();
   initTokenStores(browserCommon);
   initMigrateModal();
   configureApiAuth({
@@ -819,8 +794,7 @@ export function bootstrapApp() {
   configureTemplateBuilder({
     addToActivityLog,
     loadDashboard,
-    setBanner,
-    loadDetail
+    setBanner
   });
   configurePolicies({
     addToActivityLog,
@@ -975,7 +949,7 @@ export function bootstrapApp() {
     if (!state.onboarding || typeof state.onboarding !== 'object') {
       state.onboarding = { pending: false, completed: false };
     }
-    setBanner('Onboarding-Status temporaer nicht verfuegbar. Bitte erneut versuchen.', 'warn');
+    setBanner('Onboarding-Status temporaer nicht verfügbar. Bitte erneut versuchen.', 'warn');
     console.warn('Onboarding status fallback enabled:', error);
   }).then(() => {
     return loadDashboard().then(() => {

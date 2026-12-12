@@ -58,15 +58,15 @@ def test_vm_delete_action_clears_selection_and_refreshes_dashboard() -> None:
     assert "delete state.detailCache[vmid]" in actions
     assert "state.selectedVmid = null" in actions
     assert "actionHooks.loadDashboard({ force: true })" in actions
-    assert "actionButton('vm-delete', 'VM loeschen', 'danger')" in main
+    assert "actionButton('vm-delete', 'VM löschen', 'danger')" in main
 
 
-def test_vm_delete_action_is_unconditionally_visible_in_detail_actions() -> None:
+def test_vm_delete_action_is_available_for_every_state_in_manage_menu() -> None:
     main = _read(MAIN_JS)
 
     install_block = main.index("if (status === 'installing') {")
-    delete_button = main.index("html += actionButton('vm-delete', 'VM loeschen', 'danger');")
-    return_line = main.index("return html;", delete_button)
+    delete_button = main.index("html += actionButton('vm-delete', 'VM löschen', 'danger');")
+    return_line = main.index("return html +", delete_button)
 
     assert install_block < delete_button < return_line
 
@@ -89,7 +89,7 @@ def test_vm_detail_surfaces_stream_runtime_variant_and_fallback_state() -> None:
     assert "Beagle Stream Server Fallback" in main
     assert "fieldBlock('Stream-Runtime', streamRuntimeVariantLabel(profile))" in main
     assert "fieldBlock('Stream-Paket', profile.stream_runtime && profile.stream_runtime.package_url ? profile.stream_runtime.package_url : 'n/a')" in main
-    assert "Diese VM laeuft noch im Beagle Stream Server-Fallback." in main
+    assert "Auf dieser VM ist der Streaming-Ersatzdienst aktiv." in main
 
 
 def test_vm_detail_update_policy_switches_are_wired() -> None:
@@ -109,7 +109,7 @@ def test_vm_detail_update_check_maps_to_scan_route() -> None:
     actions = _read(ACTIONS_JS)
     main = _read(MAIN_JS)
 
-    assert "actionButton('update-check', 'Update pruefen', 'ghost')" in main
+    assert "actionButton('update-check', 'Nach Updates suchen', 'ghost')" in main
     assert "const requestedOperation = action.replace('update-', '');" in actions
     assert "const operation = requestedOperation === 'check' ? 'scan' : requestedOperation;" in actions
     assert "postJson('/vms/' + vmid + '/update/' + operation, {})" in actions
@@ -149,8 +149,8 @@ def test_vm_config_editor_surfaces_guided_control_ui() -> None:
 def test_provisioning_supports_one_click_quick_intents() -> None:
     provisioning = _read(PROVISIONING_JS)
 
-    assert "One-Click Provisioning" in provisioning
-    assert "Thinclient VM mieten" in provisioning
+    assert "VM mit Standardprofil sofort erstellen" in provisioning
+    assert "Thin-Client-VM mieten" in provisioning
     assert "Dedicated Server mieten" in provisioning
     assert "runProvisionQuickIntent(intentKey, idPrefix, autoCreate)" in provisioning
     assert "data-provision-quick-intent" in provisioning

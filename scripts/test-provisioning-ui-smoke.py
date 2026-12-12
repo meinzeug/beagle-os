@@ -326,12 +326,29 @@ def run(args: argparse.Namespace) -> int:
         page.locator("#vdp-back").click()
         expect(page.locator("#inventory-body .vm-card")).to_have_count(1)
 
-        page.evaluate(
-            """() => {
-              const button = document.querySelector('[data-panel="provisioning"]');
-              if (button) button.click();
-            }"""
-        )
+        page.evaluate("""() => {
+            import('/ui/panels.js').then(p => p.requestConfirm({message: 'Test', danger: true}))
+                .then(value => { window.confirmResult = value; });
+        }""")
+        expect(page.locator("#confirm-cancel")).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(page.locator("#confirm-accept")).to_be_focused()
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => window.confirmResult === false")
+        page.locator('#sidebar-nav [data-panel="provisioning"]').click()
+        expect(page.locator("#provisioning-section")).to_be_visible()
+        expect(page.locator("#provision-modal")).to_be_hidden()
+        page.locator("#prov-name").fill("unfinished-inline-vm")
+        page.locator("#prov-guest-password").fill("UnsentPassphrase1")
+        state.next_vmid += 1
+        page.locator("#refresh-catalog").click()
+        expect(page.locator("#prov-vmid")).to_have_value(str(state.next_vmid))
+        expect(page.locator("#prov-name")).to_have_value("unfinished-inline-vm")
+        expect(page.locator("#prov-guest-password")).to_have_value("UnsentPassphrase1")
+        page.locator("#provision-reset").click()
+        expect(page.locator("#prov-guest-password")).to_have_value("")
+        page.locator("#open-provision-create").click()
         deadline = time.monotonic() + (args.timeout_ms / 1000.0)
         active = {"modalOpen": False}
         while time.monotonic() < deadline:

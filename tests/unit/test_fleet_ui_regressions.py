@@ -43,7 +43,7 @@ def test_fleet_health_uses_fleet_registry_api_surface() -> None:
     js = FLEET_JS.read_text(encoding="utf-8")
 
     assert "hasPermission('settings:read')" in js
-    assert "Keine Berechtigung fuer Fleet-Status. Erforderlich: settings:read." in js
+    assert "Keine Berechtigung für Fleet-Status. Erforderlich: settings:read." in js
     assert "request('/fleet/devices')" in js
     assert "request('/fleet/policies')" in js
     assert "request('/fleet/policies/assignments')" in js
@@ -86,7 +86,7 @@ def test_fleet_health_uses_fleet_registry_api_surface() -> None:
     assert "Effective Policy Preview" in js
     assert "Keine Konflikte." in js
     assert "Keine Remediation-Hinweise." in js
-    assert "Keine automatischen Vorschlaege." in js
+    assert "Keine automatischen Vorschläge." in js
     assert "Vorschlag anwenden" in js
     assert "/remediation/execute" in js
     assert "/fleet/remediation/drift" in js
@@ -151,7 +151,7 @@ def test_fleet_health_uses_fleet_registry_api_surface() -> None:
     assert "id=\"fleet-registry-live-shell\"" in js
     assert "data-fleet-group-filter" in js
     assert "Keine ThinClients in dieser Gruppe." in js
-    assert "Gruppe ${group} gespeichert und ausgewaehlt." in js
+    assert "Gruppe ${group} gespeichert und ausgewählt." in js
     assert "body: JSON.stringify({ group: clean })" in js
     assert "groupInput.oninput = () => updateDeviceGroupOptions(groupInput.value);" in js
 
@@ -201,6 +201,10 @@ def test_enterprise_dashboard_modules_use_operator_routes() -> None:
     cost_js = (ROOT / "website" / "ui" / "cost_dashboard.js").read_text(encoding="utf-8")
     energy_js = (ROOT / "website" / "ui" / "energy_dashboard.js").read_text(encoding="utf-8")
 
+    for report_module in (scheduler_js, cost_js, energy_js):
+        assert '<section class="report-card">' in report_module
+        assert '<section class="panel-section">' not in report_module
+
     assert "/scheduler/insights" in scheduler_js
     assert "/scheduler/config" in scheduler_js
     assert "Prewarm und Green Scheduling" in scheduler_js
@@ -214,10 +218,10 @@ def test_enterprise_dashboard_modules_use_operator_routes() -> None:
     assert "/scheduler/warm-pools/apply" in scheduler_js
     assert "Warm-Pool Empfehlungen" in scheduler_js
     assert "Warm-Pool Auto-Apply aktiv" in scheduler_js
-    assert "Auto-Apply max Pools / Run" in scheduler_js
-    assert "Auto-Apply max Warm-Increase" in scheduler_js
-    assert "Auto-Apply min Miss-Rate" in scheduler_js
-    assert "Auto-Apply Cooldown Minuten" in scheduler_js
+    assert "Maximale Pools je Durchlauf" in scheduler_js
+    assert "Maximale Erhöhung je Pool" in scheduler_js
+    assert "Minimale Fehlquote (0–1)" in scheduler_js
+    assert "Wartezeit zwischen Durchläufen (Minuten)" in scheduler_js
     assert "warm_pool_auto_apply_enabled" in scheduler_js
     assert "warm_pool_auto_apply_max_pools_per_run" in scheduler_js
     assert "warm_pool_auto_apply_max_increase" in scheduler_js
@@ -234,17 +238,17 @@ def test_enterprise_dashboard_modules_use_operator_routes() -> None:
     assert "/energy/config" in energy_js
     assert "/energy/rankings" in energy_js
     assert "/energy/green-hours" in energy_js
-    assert "Carbon- und Green-Scheduling-Konfiguration" in energy_js
+    assert "Strommix und Betriebszeiten" in energy_js
     assert "Grüne Stunden Heatmap" in energy_js
-    assert "CO₂ Stundenprofil CSV" in energy_js
-    assert "Strompreis Stundenprofil CSV" in energy_js
+    assert "CO₂ je Stunde (24 Werte, g/kWh)" in energy_js
+    assert "Strompreis je Stunde (24 Werte, €/kWh)" in energy_js
     assert "/energy/hourly-profile/import" in energy_js
     assert "Stundenprofil importieren" in energy_js
     assert "Energieintensivste VMs" in energy_js
     assert "Effizienteste VMs" in energy_js
     assert "Konfiguration speichern" in energy_js
     assert "Green Window aktuell" in scheduler_js
-    assert "Green Hours CSV" in scheduler_js
+    assert "Grüne Stunden (0–23, kommagetrennt)" in scheduler_js
 
 
 def test_live_snapshots_do_not_rerender_interactive_panels_every_five_seconds() -> None:

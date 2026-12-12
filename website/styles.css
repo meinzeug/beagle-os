@@ -29,3 +29,5 @@
 @import url("/styles/_console.css");
 @import url("/styles/_overview.css");
 @import url("/styles/_login.css");
+@import url("/styles/_workspaces.css");
+@import url("/styles/panels/_operations.css");

@@ -1,7 +1,7 @@
 /* VM Live Metrics panel */
 
 .vm-metrics-section {
-  padding: var(--space-4, 1rem) 0;
+  padding: 17px;
 }
 
 .vm-metrics-header {
@@ -19,13 +19,13 @@
 
 .vm-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   gap: var(--space-3, 0.75rem);
 }
 
 .vm-metric-card {
-  background: var(--color-surface-raised, #1e2535);
-  border: 1px solid var(--color-border, rgba(255,255,255,.08));
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   border-radius: var(--radius-card, 0.75rem);
   padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
   display: flex;
@@ -36,29 +36,28 @@
 .vm-metric-label {
   font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted, #8a94a6);
+  letter-spacing: 0;
+  color: var(--text-muted);
 }
 
 .vm-metric-value {
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.1;
-  color: var(--color-text, #e6eaf3);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
 .vm-metric-value.vm-metric-ts {
   font-size: 0.78rem;
   font-weight: 400;
-  color: var(--color-text-muted, #8a94a6);
+  color: var(--text-muted);
   word-break: break-all;
 }
 
 .vm-metric-sub {
   font-size: 0.78rem;
-  color: var(--color-text-muted, #8a94a6);
+  color: var(--text-muted);
 }
 
 /* Progress bar — styled without inline styles (style-src 'self' CSP) */
@@ -72,33 +71,33 @@ progress.vm-metric-bar {
   appearance: none;
   -webkit-appearance: none;
   overflow: hidden;
-  background: var(--color-surface-sunken, rgba(255,255,255,.06));
+  background: var(--border);
 }
 
 progress.vm-metric-bar::-webkit-progress-bar {
-  background: var(--color-surface-sunken, rgba(255,255,255,.06));
+  background: var(--border);
   border-radius: 3px;
 }
 
 progress.vm-metric-bar::-webkit-progress-value {
   border-radius: 3px;
-  background: var(--color-ok, #4caf7d);
+  background: var(--ok);
   transition: width 0.8s ease;
 }
 progress.vm-metric-bar.bar-warn::-webkit-progress-value {
-  background: var(--color-warn, #f5a623);
+  background: var(--warn);
 }
 progress.vm-metric-bar.bar-crit::-webkit-progress-value {
-  background: var(--color-bad, #e05252);
+  background: var(--danger);
 }
 
 progress.vm-metric-bar::-moz-progress-bar {
   border-radius: 3px;
-  background: var(--color-ok, #4caf7d);
+  background: var(--ok);
 }
 progress.vm-metric-bar.bar-warn::-moz-progress-bar {
-  background: var(--color-warn, #f5a623);
+  background: var(--warn);
 }
 progress.vm-metric-bar.bar-crit::-moz-progress-bar {
-  background: var(--color-bad, #e05252);
+  background: var(--danger);
 }

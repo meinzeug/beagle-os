@@ -1,68 +1,39 @@
-.provision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.provision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; margin-bottom: 14px; }
+form.provision-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.provision-group { min-width: 0; margin: 0; padding: 11px 14px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.provision-group legend { padding: 0 5px; font-size: .88rem; font-weight: 650; color: var(--text); }
+.provision-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 9px; }
+.provision-fields .field { min-width: 0; }
+.provision-fields :is(input, select) { width: 100%; min-width: 0; }
+.provision-fields .field:has([id$="-guest-access"]) { grid-column: 1 / -1; }
 .provision-recent-wrap { margin-top: 14px; }
 
 .provision-quick-deck {
-	margin-bottom: 12px;
-	padding: 12px;
-	border-radius: var(--radius);
-	border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-	background: linear-gradient(145deg, color-mix(in srgb, var(--bg-card) 90%, var(--accent) 6%), color-mix(in srgb, var(--bg-elevated) 86%, black 5%));
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elevated);
+  padding: 9px 13px; margin-bottom: 16px;
 }
-
-.provision-quick-head {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 10px;
+.provision-quick-deck > summary { cursor: pointer; font-size: .88rem; color: var(--text-secondary); font-weight: 600; }
+.provision-quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 10px; gap: 8px; }
+.provision-quick-actions .provision-profile {
+  display: grid; justify-items: start; justify-content: start; align-content: center; gap: 2px;
+  min-height: 55px; white-space: normal; text-align: left; padding: 9px 12px;
 }
+.provision-profile strong { font-size: .85rem; }
+.provision-profile small, .provision-quick-note { color: var(--text-muted); font-weight: 450; font-size: .75rem; }
+.provision-quick-note { margin: 9px 0 2px; }
 
-.provision-quick-head strong {
-	display: block;
-	margin-bottom: 4px;
-	color: var(--text);
+.provision-progress-dialog .provision-progress-steps { border-block: 1px solid var(--border); gap: 0; }
+.provision-progress-dialog .provision-progress-step { align-items: center; border: 0; box-shadow: none; border-radius: 0; background: transparent; padding: 10px 5px; }
+.provision-progress-dialog .provision-progress-step + li { border-top: 1px solid var(--border); }
+.provision-progress-dialog .provision-progress-step.is-active { background: var(--accent-soft); }
+.provision-progress-dialog .provision-progress-step.is-done .step-dot { background: var(--ok); }
+.provision-progress-dialog .provision-progress-step.is-error .step-dot { background: var(--danger); }
+.provision-progress-dialog .step-state { text-transform: none; letter-spacing: 0; }
+.provision-progress-dialog .provision-progress-hero { display: none; }
+@media (max-width: 740px) {
+  form.provision-grid { grid-template-columns: 1fr; }
+  .provision-group { padding: 9px 11px 11px; }
 }
-
-.provision-quick-head p {
-	margin: 0;
-	color: var(--text-secondary);
-	font-size: 0.78rem;
-}
-
-.provision-quick-badge {
-	padding: 4px 9px;
-	border-radius: 999px;
-	border: 1px solid color-mix(in srgb, var(--green) 45%, var(--border));
-	background: color-mix(in srgb, var(--green) 12%, transparent);
-	color: color-mix(in srgb, var(--green) 78%, white);
-	font-size: 0.7rem;
-	font-weight: 800;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
-}
-
-.provision-quick-actions {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 8px;
-	margin-top: 10px;
-}
-
-.provision-quick-actions .button {
-	min-height: 40px;
-	font-weight: 800;
-}
-
-.provision-quick-note {
-	margin: 8px 0 0;
-	font-size: 0.76rem;
-}
-
-@media (max-width: 720px) {
-	.provision-quick-head {
-		flex-direction: column;
-	}
-
-	.provision-quick-actions {
-		grid-template-columns: 1fr;
-	}
+@media (max-width: 450px) {
+  .provision-quick-actions { grid-template-columns: 1fr; }
 }

@@ -5,7 +5,7 @@ import { hasPermission, state } from './state.js';
 const fleetHooks = {
   setBanner() {},
   requestConfirm() {
-    return Promise.resolve(window.confirm('Aktion ausfuehren?'));
+    return Promise.resolve(window.confirm('Aktion ausführen?'));
   },
   loadDashboard() {
     return Promise.resolve();
@@ -114,7 +114,7 @@ function deviceActionButtons(device) {
   const status = String(device.status ?? '').trim().toLowerCase();
   const buttons = [];
   buttons.push(fleetDeviceIconButton({ deviceId, label: 'ThinClient konfigurieren', tone: 'primary', dataAttr: 'data-custom-device-edit', action: 'configure' }));
-  buttons.push(fleetDeviceIconButton({ deviceId, label: 'USB Geraete verwalten', tone: 'primary', dataAttr: 'data-device-usb-manager', action: 'usb-manager' }));
+  buttons.push(fleetDeviceIconButton({ deviceId, label: 'USB Geräte verwalten', tone: 'primary', dataAttr: 'data-device-usb-manager', action: 'usb-manager' }));
   buttons.push(fleetDeviceIconButton({ deviceId, label: 'ThinClient Logs anzeigen', dataAttr: 'data-device-logs', action: 'logs' }));
   buttons.push(fleetDeviceIconButton({ deviceId, label: 'Effective Policy anzeigen', action: 'policy-select' }));
   if (status === 'locked') {
@@ -243,11 +243,11 @@ function groupFilterBar(devices) {
   const withoutGroup = devices.filter((device) => !String(device.group || '').trim()).length;
   const selected = String(fleetState.selectedGroupFilter || '__all__');
   const buttons = [
-    `<button type="button" class="fleet-group-filter${selected === '__all__' ? ' is-selected' : ''}" data-fleet-group-filter="__all__">Alle <span>${escapeHtml(String(devices.length))}</span></button>`,
-    ...groups.map((group) => `<button type="button" class="fleet-group-filter${selected === group ? ' is-selected' : ''}" data-fleet-group-filter="${escapeHtml(group)}">${escapeHtml(group)} <span>${escapeHtml(String(countFor(group)))}</span></button>`),
+    `<button type="button" class="fleet-group-filter${selected === '__all__' ? ' is-selected' : ''}" aria-pressed="${selected === '__all__'}" data-fleet-group-filter="__all__">Alle <span>${escapeHtml(String(devices.length))}</span></button>`,
+    ...groups.map((group) => `<button type="button" class="fleet-group-filter${selected === group ? ' is-selected' : ''}" aria-pressed="${selected === group}" data-fleet-group-filter="${escapeHtml(group)}">${escapeHtml(group)} <span>${escapeHtml(String(countFor(group)))}</span></button>`),
   ];
   if (withoutGroup) {
-    buttons.push(`<button type="button" class="fleet-group-filter${selected === '__none__' ? ' is-selected' : ''}" data-fleet-group-filter="__none__">Ohne Gruppe <span>${escapeHtml(String(withoutGroup))}</span></button>`);
+    buttons.push(`<button type="button" class="fleet-group-filter${selected === '__none__' ? ' is-selected' : ''}" aria-pressed="${selected === '__none__'}" data-fleet-group-filter="__none__">Ohne Gruppe <span>${escapeHtml(String(withoutGroup))}</span></button>`);
   }
   return `<section class="fleet-group-filter-bar section-spaced-tight" aria-label="ThinClients nach Gruppe filtern">${buttons.join('')}</section>`;
 }
@@ -267,49 +267,35 @@ function fleetRegistryStats(devices, anomalies, maintenance) {
   };
 }
 
-function fleetRegistryLiveShellMarkup(devices, anomalies, maintenance, policies) {
-  if (!devices.length) {
-    return '<div class="empty-card">Keine Geräte erfasst.</div>';
-  }
+function fleetRows(devices) {
+  return filteredDevicesByGroup(devices).map(deviceRow).join('')
+    || '<tr><td colspan="6" class="empty-cell">' + (devices.length ? 'Keine ThinClients in dieser Gruppe.' : 'Keine Geräte erfasst.') + '</td></tr>';
+}
 
-  const visibleDevices = filteredDevicesByGroup(devices);
-  const rows = visibleDevices.map((device) => deviceRow(device, anomalies, maintenance)).join('');
+function fleetSummary(devices, anomalies, maintenance) {
   const { anomalyCount, maintCount, onlineCount } = fleetRegistryStats(devices, anomalies, maintenance);
+  return [
+    ['Registriert', devices.length], ['Online', onlineCount],
+    ['Anomalien', anomalyCount], ['Offene Wartungen', maintCount],
+  ].map(([label, count]) => `<div class="fleet-metric-card"><span>${label}</span><strong>${count}</strong></div>`).join('');
+}
 
+function fleetRegistryLiveShellMarkup(devices, anomalies, maintenance) {
   return `
-      ${fleetGuidedWorkspace(devices, onlineCount, anomalyCount, maintCount)}
-
-      <section class="section-spaced fleet-summary-section">
-        <h3 style="margin-bottom:12px;">Thin Clients Fleet</h3>
-        <div class="fleet-kpi-strip section-spaced-tight">
-          <div class="fleet-metric-card">
-            <span>Registrierte Thin-Clients</span>
-            <strong>${escapeHtml(String(devices.length))}</strong>
-          </div>
-          <div class="fleet-metric-card">
-            <span>Geräte Online</span>
-            <strong style="color: #1fc17f;">${escapeHtml(String(onlineCount))}</strong>
-          </div>
-          <div class="fleet-metric-card">
-            <span>Anomale Zustände</span>
-            <strong style="color: ${anomalyCount > 0 ? '#f17f7f' : '#1fc17f'};">${escapeHtml(String(anomalyCount))}</strong>
-          </div>
-          <div class="fleet-metric-card">
-            <span>Wartungen geplatzt/offen</span>
-            <strong style="color: ${maintCount > 0 ? '#f7b955' : 'var(--text-muted)'};">${escapeHtml(String(maintCount))}</strong>
-          </div>
-        </div>
-      </section>
-
-      ${fleetActionGuide()}
-
-      ${groupFilterBar(devices)}
-
+      <div id="fleet-summary" class="fleet-kpi-strip">${fleetSummary(devices, anomalies, maintenance)}</div>
+      <div class="fleet-tools" aria-label="Geräteverwaltung">
+        <button type="button" class="button ghost small" data-fleet-modal="fleet-policy-editor-modal">Richtlinien bearbeiten</button>
+        <button type="button" class="button ghost small" data-fleet-modal="fleet-policy-preview-modal">Zuweisung prüfen</button>
+        <button type="button" class="button ghost small" data-fleet-modal="fleet-alerts-modal">Warnmeldungen</button>
+        <button type="button" class="button ghost small" data-fleet-modal="fleet-remediation-modal">Diagnose und Reparatur</button>
+        <button type="button" class="button ghost small" data-fleet-modal="fleet-topology-modal">Standorte und Gruppen</button>
+      </div>
+      <div id="fleet-group-filters">${groupFilterBar(devices)}</div>
       <div class="fleet-bulk-bar" id="fleet-mass-toolbar">
         <div class="fleet-bulk-controls">
-          <span class="fleet-bulk-label" id="fleet-bulk-selection-count">0 Geräte deselektiert</span>
+          <span class="fleet-bulk-label" id="fleet-bulk-selection-count">Keine Geräte ausgewählt</span>
           
-          <select id="fleet-mass-action-type" class="fleet-bulk-select">
+          <select aria-label="Aktion für ausgewählte Geräte" id="fleet-mass-action-type" class="fleet-bulk-select">
             <option value="">Aktion wählen...</option>
             <option value="set-group">Gruppe setzen</option>
             <option value="set-location">Standort setzen</option>
@@ -322,63 +308,22 @@ function fleetRegistryLiveShellMarkup(devices, anomalies, maintenance, policies)
             <option value="unlock">Geräte entsperren</option>
           </select>
 
-          <input type="text" id="fleet-mass-action-value" class="fleet-bulk-input" placeholder="Wert..." title="Wert für die Bulk Aktion">
+          <input type="text" id="fleet-mass-action-value" class="fleet-bulk-input" placeholder="Wert für die Aktion" aria-label="Wert für die ausgewählte Aktion">
 
-          <button type="button" class="button primary" id="execute-fleet-mass-action">Bulk ausführen</button>
+          <button type="button" class="button primary" id="execute-fleet-mass-action">Aktion ausführen</button>
         </div>
         <button type="button" class="button ghost small" id="clear-fleet-selection">Abbrechen</button>
       </div>
 
-      <section class="section-spaced">
-      <div class="fleet-table-head">
-        <div>
-          <span class="eyebrow">Geräteliste</span>
-          <h3>Alle Thin Clients auf einen Blick</h3>
-          <p class="muted-text">Status, Versionen und Updates bleiben in einer einzigen Tabelle sichtbar. Gruppenfilter blenden Geräte gezielt ein oder aus.</p>
-        </div>
-        <div class="button-row compact-row">
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-policy-preview-modal">Aktive Policy prüfen</button>
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-topology-modal">Standorte ansehen</button>
-        </div>
-      </div>
       <div class="table-wrap compact fleet-table-wrap">
-      <table class="vm-table compact-table">
-        <thead>
-          <tr>
-            <th class="table-checkbox-col"><input type="checkbox" id="fleet-select-all-checkbox"></th>
-            <th>Geräte ID</th>
-            <th>Hostname</th>
-            <th>Status</th>
-            <th>Standort / Gruppe</th>
-            <th>CPU / RAM</th>
-            <th>MDM Policy</th>
-            <th>Letzter Heartbeat</th>
-            <th>Update-Zustand &amp; Modi</th>
-            <th>Aktionen</th>
-          </tr>
-        </thead>
-        <tbody>${rows || '<tr><td colspan="10"><div class="empty-card">Keine ThinClients in dieser Gruppe.</div></td></tr>'}</tbody>
-      </table>
-      </div>
-      </section>
-
-      <section class="fleet-expert-launchers section-spaced-tight">
-        <article class="fleet-expert-card">
-          <h3>Richtlinien & Freigaben</h3>
-          <p>MDM-Policies, Gruppenzuweisungen und Effective Preview getrennt in einem Dialog.</p>
-          <div class="button-row compact-row"><button type="button" class="button primary small" data-fleet-modal="fleet-policy-editor-modal">Policy Dialog öffnen</button></div>
-        </article>
-        <article class="fleet-expert-card">
-          <h3>Alerts & Vorhersagen</h3>
-          <p>Predictive Alerts und Regeln liegen außerhalb der Hauptansicht, bleiben aber schnell erreichbar.</p>
-          <div class="button-row compact-row"><button type="button" class="button ghost small" data-fleet-modal="fleet-alerts-modal">Alerts öffnen</button></div>
-        </article>
-        <article class="fleet-expert-card">
-          <h3>Remediation & Diagnose</h3>
-          <p>Drift, Safe Remediation und History nur für Admin-Aufgaben sichtbar.</p>
-          <div class="button-row compact-row"><button type="button" class="button ghost small" data-fleet-modal="fleet-remediation-modal">Remediation öffnen</button></div>
-        </article>
-      </section>`;
+        <table class="vm-table compact-table fleet-device-table">
+          <thead><tr>
+            <th class="table-checkbox-col"><input type="checkbox" id="fleet-select-all-checkbox" aria-label="Alle sichtbaren Geräte auswählen"></th>
+            <th>Gerät</th><th>Status</th><th>Standort / Gruppe</th><th>System</th><th>Aktionen</th>
+          </tr></thead>
+          <tbody id="fleet-device-rows">${fleetRows(devices)}</tbody>
+        </table>
+      </div>`;
 }
 
 function openDeviceEditModal(deviceId) {
@@ -439,7 +384,7 @@ function updateBulkBarVisibility(container) {
     if (bulkCountSpan) bulkCountSpan.textContent = `${selected.length} Geräte ausgewählt`;
   } else {
     if (massToolbar) massToolbar.classList.remove('is-active');
-    if (bulkCountSpan) bulkCountSpan.textContent = '0 Geräte deselektiert';
+    if (bulkCountSpan) bulkCountSpan.textContent = 'Keine Geräte ausgewählt';
   }
 }
 
@@ -490,7 +435,7 @@ function bindFleetRegistryShellControls(container) {
 
       const confirmed = await fleetHooks.requestConfirm({
         title: 'Massenaktion ausführen',
-        message: `${selectedIds.length} Thin-Clients wirklich massenhaft aktualisieren/konfigurieren?`,
+        message: qs('fleet-mass-action-type').selectedOptions[0].textContent + ' für ' + selectedIds.length + ' ausgewählte Geräte ausführen?',
         confirmLabel: 'Absenden'
       });
       if (!confirmed) return;
@@ -516,7 +461,7 @@ function bindFleetRegistryShellControls(container) {
           })
         });
 
-        fleetHooks.setBanner('Massenaktion erfolgreich an Backend gesendet.', 'ok');
+        fleetHooks.setBanner('Auftrag für die ausgewählten Geräte übermittelt.', 'ok');
         if (selectAllCheckbox) selectAllCheckbox.checked = false;
         container.querySelectorAll('.fleet-row-checkbox').forEach((checkbox) => {
           checkbox.checked = false;
@@ -581,20 +526,21 @@ export function applyFleetLiveSnapshot(snapshot) {
     return;
   }
   const selectedIds = getSelectedDeviceIds(container);
-  liveShell.innerHTML = fleetRegistryLiveShellMarkup(
-    fleetState.devices,
-    fleetState.anomalies,
-    fleetState.maintenance,
-    fleetState.policies,
-  );
+  const { devices, anomalies, maintenance } = fleetState;
+  const rows = qs('fleet-device-rows');
+  const filters = qs('fleet-group-filters');
+  qs('fleet-summary').innerHTML = fleetSummary(devices, anomalies, maintenance);
+  if (!filters.contains(document.activeElement)) filters.innerHTML = groupFilterBar(devices);
+  // A device menu, keyboard action or expanded hardware details may be in use.
+  if (!rows.contains(document.activeElement) && !rows.querySelector('details[open]')) {
+    rows.innerHTML = fleetRows(devices);
+  }
   bindFleetRegistryShellControls(container);
   applyLiveShellSelection(container, selectedIds);
 }
 
-function deviceRow(device, anomalies, maintenance) {
+function deviceRow(device) {
   const deviceId = String(device.device_id ?? '');
-  const deviceAnomalies = (anomalies || []).filter((a) => a.device_id === device.device_id);
-  const mEntry = (maintenance || []).find((m) => m.device_id === device.device_id);
   const hardware = device.hardware && typeof device.hardware === 'object' ? device.hardware : {};
   const hardwareSummary = [
     hardware.cpu_model ? String(hardware.cpu_model) : '',
@@ -608,35 +554,24 @@ function deviceRow(device, anomalies, maintenance) {
 
   // Beagle OS update info & Apt info
   const systemAutoUpdateHtml = device.auto_sys_update
-    ? '<span class="tc-auto-update-chip active">Apt Auto</span>'
-    : '<span class="tc-auto-update-chip inactive">Apt Manual</span>';
+    ? '<span class="tc-auto-update-chip active">Automatisch</span>'
+    : '<span class="tc-auto-update-chip inactive">Manuell</span>';
   const osAutoUpdateHtml = device.auto_update
-    ? '<span class="tc-auto-update-chip active">Engine Auto</span>'
-    : '<span class="tc-auto-update-chip inactive">Engine Manual</span>';
-
-  const updateInfoHtml = `
-    <div style="display:flex; flex-direction:column; gap:4px;">
-      <div><span class="tc-version-badge">OS: ${escapeHtml(device.os_version || 'n/a')}</span> <span class="badge tone-info">${escapeHtml(device.update_channel || 'stable')}</span></div>
-      <div style="font-size:0.75rem; color:var(--text-muted);">
-        Apt: ${escapeHtml(device.sys_update_status || 'idle')} | Engine: ${escapeHtml(device.update_status || 'idle')}
-      </div>
-      <div style="display:flex; gap:4px; margin-top:2px;">
-        ${osAutoUpdateHtml} ${systemAutoUpdateHtml}
-      </div>
-    </div>
-  `;
+    ? '<span class="tc-auto-update-chip active">Automatisch</span>'
+    : '<span class="tc-auto-update-chip inactive">Manuell</span>';
 
   return `<tr>
-    <td class="table-checkbox-col"><input type="checkbox" class="fleet-row-checkbox" value="${escapeHtml(deviceId)}"></td>
-    <td><strong>${escapeHtml(device.device_id ?? '-')}</strong></td>
-    <td>${escapeHtml(device.hostname ?? '-')}</td>
-    <td>${statusHtml}</td>
-    <td>${escapeHtml(device.location || 'n/a')} / <span class="badge tone-muted">${escapeHtml(device.group || 'n/a')}</span></td>
-    <td><small>${escapeHtml(hardwareSummary || '-')}</small></td>
-    <td>${policyBadge(device)}</td>
-    <td>${escapeHtml(formatDate(device.last_seen ?? ''))}</td>
-    <td>${updateInfoHtml}</td>
-    <td>${deviceActionButtons(device)}</td>
+    <td class="table-checkbox-col"><input type="checkbox" class="fleet-row-checkbox" value="${escapeHtml(deviceId)}" aria-label="${escapeHtml(device.hostname || deviceId)} auswählen"></td>
+    <td data-field="Gerät"><strong>${escapeHtml(device.hostname || deviceId)}</strong><small class="fleet-secondary-value">${escapeHtml(deviceId)}</small></td>
+    <td data-field="Status">${statusHtml}<small class="fleet-secondary-value">${escapeHtml(formatDate(device.last_seen || ''))}</small></td>
+    <td data-field="Standort / Gruppe">${escapeHtml(device.location || '–')}<small class="fleet-secondary-value">${escapeHtml(device.group || 'ohne Gruppe')}</small>${policyBadge(device)}</td>
+    <td data-field="System"><details class="fleet-system-details"><summary>${escapeHtml(device.os_version || 'Systemdetails')}</summary>
+      <div><small>${escapeHtml(hardwareSummary || 'Hardware unbekannt')}</small>
+      <small>Update-Kanal · ${escapeHtml(device.update_channel || 'stable')}</small>
+      <small>APT · ${escapeHtml(device.sys_update_status || '–')} · ${systemAutoUpdateHtml}</small>
+      <small>Engine · ${escapeHtml(device.update_status || '–')} · ${osAutoUpdateHtml}</small></div>
+    </details></td>
+    <td data-field="Aktionen">${deviceActionButtons(device)}</td>
   </tr>`;
 }
 
@@ -670,7 +605,7 @@ function locationTreeSection() {
             .filter((deviceId) => Boolean((fleetState.assignments?.device_assignments || {})[deviceId])).length;
           return `<div class="card compact-card">
             <strong>${escapeHtml(group)}</strong>
-            <div class="muted">${escapeHtml(String(devices.length))} Geraete • online ${escapeHtml(String(online))}</div>
+            <div class="muted">${escapeHtml(String(devices.length))} Geräte • online ${escapeHtml(String(online))}</div>
             <div class="muted">direkte Policies ${escapeHtml(String(assigned))}</div>
             <div class="section-spaced-tight">${devices.map((device) => `<span class="badge tone-${String(device.status || '').trim() === 'online' ? 'ok' : 'muted'}">${escapeHtml(String(device.hostname || device.device_id || '-'))}</span>`).join(' ')}</div>
           </div>`;
@@ -717,26 +652,26 @@ function actionMeta(action) {
   }
   if (action === 'unlock') {
     return {
-      title: 'Geraet entsperren',
-      message: 'Das Geraet wieder freigeben?',
+      title: 'Gerät entsperren',
+      message: 'Das Gerät wieder freigeben?',
       confirmLabel: 'Entsperren',
-      success: 'Geraet entsperrt.'
+      success: 'Gerät entsperrt.'
     };
   }
   if (action === 'wipe') {
     return {
       title: 'Remote-Wipe anfordern',
-      message: 'Das Geraet beim naechsten Heartbeat zum Wipe markieren?',
+      message: 'Das Gerät beim nächsten Heartbeat zum Wipe markieren?',
       confirmLabel: 'Wipe anfordern',
       danger: true,
       success: 'Remote-Wipe vorgemerkt.'
     };
   }
   return {
-    title: 'Geraet sperren',
-    message: 'Das Geraet sperren?',
+    title: 'Gerät sperren',
+    message: 'Das Gerät sperren?',
     confirmLabel: 'Sperren',
-    success: 'Geraet gesperrt.'
+    success: 'Gerät gesperrt.'
   };
 }
 
@@ -807,7 +742,7 @@ function policyDiffMarkup(diagnostics) {
 
 function remediationActionsMarkup(actions) {
   if (!Array.isArray(actions) || actions.length === 0) {
-    return '<div class="muted">Keine automatischen Vorschlaege.</div>';
+    return '<div class="muted">Keine automatischen Vorschläge.</div>';
   }
   return actions.map((item) => {
     const label = String(item?.label || item?.action || '').trim() || '-';
@@ -827,7 +762,7 @@ function remediationActionsMarkup(actions) {
 
 function wipeStatusMarkup(device) {
   if (!device || typeof device !== 'object') {
-    return '<div class="muted">Kein Device ausgewaehlt.</div>';
+    return '<div class="muted">Kein Device ausgewählt.</div>';
   }
   const report = device.last_wipe_report && typeof device.last_wipe_report === 'object' ? device.last_wipe_report : {};
   const reportStatus = String(report.status || '').trim();
@@ -838,14 +773,14 @@ function wipeStatusMarkup(device) {
       ${chip(`Wipe-Report ${reportStatus || '-'}`, tone)}
     </div>
     <div class="muted">angefordert ${escapeHtml(formatDate(device.wipe_requested_at || '')) || '-'}</div>
-    <div class="muted">bestaetigt ${escapeHtml(formatDate(device.wipe_confirmed_at || '')) || '-'}</div>
+    <div class="muted">bestätigt ${escapeHtml(formatDate(device.wipe_confirmed_at || '')) || '-'}</div>
     <div class="muted">letzter Lauf ${escapeHtml(formatDate(report.completed_at || '')) || '-'}</div>
   `;
 }
 
 function runtimeTelemetryMarkup(device) {
   if (!device || typeof device !== 'object') {
-    return '<div class="muted">Kein Device ausgewaehlt.</div>';
+    return '<div class="muted">Kein Device ausgewählt.</div>';
   }
   const report = device.last_runtime_report && typeof device.last_runtime_report === 'object' ? device.last_runtime_report : {};
   const displays = Array.isArray(report.x11_displays) ? report.x11_displays : [];
@@ -997,47 +932,6 @@ function remediationDriftMarkup() {
   `;
 }
 
-function fleetWorkspaceStrip(devices, alerts, anomalies, maintenance) {
-  return `
-    <section class="fleet-workspace-strip section-spaced-tight">
-      <button type="button" class="fleet-workspace-chip" data-fleet-scroll-target="fleet-table-anchor">
-        <strong>${escapeHtml(String(devices.length || 0))}</strong>
-        <span>Devices</span>
-      </button>
-      <button type="button" class="fleet-workspace-chip" data-fleet-scroll-target="fleet-policies-workspace">
-        <strong>${escapeHtml(String(fleetState.policies.length || 0))}</strong>
-        <span>Policies</span>
-      </button>
-      <button type="button" class="fleet-workspace-chip" data-fleet-scroll-target="fleet-alerts-workspace">
-        <strong>${escapeHtml(String((alerts || []).length || 0))}</strong>
-        <span>Alerts</span>
-      </button>
-      <button type="button" class="fleet-workspace-chip" data-fleet-scroll-target="fleet-remediation-workspace">
-        <strong>${escapeHtml(String((anomalies || []).length || 0))}</strong>
-        <span>Drift</span>
-      </button>
-      <button type="button" class="fleet-workspace-chip" data-fleet-scroll-target="fleet-topology-workspace">
-        <strong>${escapeHtml(String((maintenance || []).length || 0))}</strong>
-        <span>Topologie</span>
-      </button>
-    </section>`;
-}
-
-function fleetCollapsibleWorkspace(id, title, subtitle, content, open = false) {
-  return `
-    <details class="fleet-collapsible-workspace section-spaced-tight" id="${escapeHtml(id)}"${open ? ' open' : ''}>
-      <summary>
-        <div>
-          <strong>${escapeHtml(title)}</strong>
-          <span>${escapeHtml(subtitle)}</span>
-        </div>
-      </summary>
-      <div class="fleet-collapsible-body">
-        ${content}
-      </div>
-    </details>`;
-}
-
 function fleetExpertModal(id, title, description, content) {
   return `
     <div class="modal fleet-registry-modal" id="${escapeHtml(id)}" aria-hidden="true" hidden>
@@ -1048,7 +942,7 @@ function fleetExpertModal(id, title, description, content) {
             <h2 id="${escapeHtml(id)}-title">${escapeHtml(title)}</h2>
             <p>${escapeHtml(description)}</p>
           </div>
-          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schliessen">×</button>
+          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schließen">×</button>
         </div>
         <div class="fleet-modal-body">
           ${content}
@@ -1067,7 +961,7 @@ function deviceLogsContentMarkup() {
     return `<div class="empty-card">${escapeHtml(state.error)}</div>`;
   }
   if (!entries.length) {
-    return '<div class="empty-card">Keine Logs fuer dieses Geraet vorhanden.</div>';
+    return '<div class="empty-card">Keine Logs für dieses Gerät vorhanden.</div>';
   }
   return entries.map((entry) => {
     const level = String(entry.level || 'info').trim().toLowerCase();
@@ -1092,15 +986,15 @@ function deviceLogsModalMarkup() {
           <div>
             <span class="eyebrow">Thin Clients</span>
             <h2 id="fleet-device-logs-title">ThinClient Logs</h2>
-            <p>Gespeicherte Log-Chunks und Systemausgaben des ausgewaehlten Geraets.</p>
+            <p>Gespeicherte Log-Chunks und Systemausgaben des ausgewählten Geräts.</p>
           </div>
-          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schliessen">×</button>
+          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schließen">×</button>
         </div>
         <div class="fleet-modal-body">
           <div class="fleet-log-toolbar">
             <div>
-              <strong id="fleet-device-logs-device">${escapeHtml(state.deviceId || 'Kein Geraet gewaehlt')}</strong>
-              <div id="fleet-device-logs-count" class="muted">${escapeHtml(String(state.count || 0))} gespeicherte Eintraege</div>
+              <strong id="fleet-device-logs-device">${escapeHtml(state.deviceId || 'Kein Gerät gewählt')}</strong>
+              <div id="fleet-device-logs-count" class="muted">${escapeHtml(String(state.count || 0))} gespeicherte Einträge</div>
             </div>
           </div>
           <div id="fleet-device-logs-body" class="fleet-log-list">${deviceLogsContentMarkup()}</div>
@@ -1140,7 +1034,7 @@ function usbGuideLinksMarkup() {
       <a href="https://wiki.archlinux.org/title/USB/IP" target="_blank" rel="noopener noreferrer">USB/IP Praxis-Guide (ArchWiki)</a>
       <a href="https://openprinting.github.io/cups/doc/admin.html" target="_blank" rel="noopener noreferrer">CUPS Admin (Drucker Setup + Web UI :631)</a>
       <a href="https://openprinting.github.io/cups/doc/network.html" target="_blank" rel="noopener noreferrer">CUPS Netzwerkdrucker</a>
-      <a href="https://www.sane-project.org/sane-mfgs.html" target="_blank" rel="noopener noreferrer">SANE Scanner Kompatibilitaet</a>
+      <a href="https://www.sane-project.org/sane-mfgs.html" target="_blank" rel="noopener noreferrer">SANE Scanner Kompatibilität</a>
       <a href="https://developer.android.com/tools/adb" target="_blank" rel="noopener noreferrer">Android ADB (Smartphone Debug/Forward)</a>
     </div>`;
 }
@@ -1168,7 +1062,7 @@ function usbManagerContentMarkup() {
       camera: 'Kamera',
       smartphone: 'Smartphone',
       audio: 'Audio/Mikrofon',
-      generic: 'USB Geraet',
+      generic: 'USB Gerät',
     }[kind];
     const busid = String(device.busid || '').trim();
     const bindDisabled = !busid || device.bound;
@@ -1191,13 +1085,13 @@ function usbManagerContentMarkup() {
         <button type="button" class="button ghost small" data-usb-manager-action="unbind" data-device-id="${escapeHtml(state.deviceId)}" data-busid="${escapeHtml(busid)}"${unbindDisabled ? ' disabled' : ''}>Von VM trennen</button>
       </div>
     </article>`;
-  }).join('') : '<div class="empty-card">Keine USB-Geraete gemeldet. Bitte USB einstecken und USB-Inventar aktualisieren.</div>';
+  }).join('') : '<div class="empty-card">Keine USB-Geräte gemeldet. Bitte USB einstecken und USB-Inventar aktualisieren.</div>';
 
   return `
     <div class="fleet-usb-hero">
       <div>
-        <strong id="fleet-usb-device-id">${escapeHtml(state.deviceId || 'Kein Geraet gewaehlt')}</strong>
-        <div class="muted">Live-Monitoring fuer USB Tunnel, Device-Liste und Verbindungsstatus.</div>
+        <strong id="fleet-usb-device-id">${escapeHtml(state.deviceId || 'Kein Gerät gewählt')}</strong>
+        <div class="muted">Live-Monitoring für USB Tunnel, Device-Liste und Verbindungsstatus.</div>
       </div>
       <div class="button-row compact-row">
         ${chip(`Tunnel ${tunnelState}`, tunnelState === 'up' ? 'ok' : tunnelState === 'down' ? 'warn' : 'muted')}
@@ -1212,7 +1106,7 @@ function usbManagerContentMarkup() {
     <section class="fleet-usb-device-grid">${deviceRows}</section>
     <section class="card compact-card fleet-usb-links-card">
       <h3>Anleitungen und Plug-and-Play Hilfe</h3>
-      <p class="muted">Direkte Referenzen fuer USB/IP, Drucker-Admin, Scanner-Check und Smartphone-Bridge.</p>
+      <p class="muted">Direkte Referenzen für USB/IP, Drucker-Admin, Scanner-Check und Smartphone-Bridge.</p>
       ${usbGuideLinksMarkup()}
       <div class="fleet-usb-local-links">
         <label class="field field-wide">
@@ -1220,7 +1114,7 @@ function usbManagerContentMarkup() {
           <input id="fleet-usb-custom-url" type="text" autocomplete="off" placeholder="http://192.168.178.50" value="${escapeHtml(state.customUrl || '')}">
         </label>
         <div class="button-row compact-row">
-          <button type="button" class="button ghost" data-usb-manager-action="open-custom-link" data-device-id="${escapeHtml(state.deviceId)}">Lokale Weboberflaeche oeffnen</button>
+          <button type="button" class="button ghost" data-usb-manager-action="open-custom-link" data-device-id="${escapeHtml(state.deviceId)}">Lokale Weboberfläche öffnen</button>
           <a class="button ghost" href="http://localhost:631" target="_blank" rel="noopener noreferrer">CUPS Webadmin (:631)</a>
         </div>
       </div>
@@ -1236,9 +1130,9 @@ function usbManagerModalMarkup() {
           <div>
             <span class="eyebrow">Thin Clients</span>
             <h2 id="fleet-device-usb-title">USB Manager pro ThinClient</h2>
-            <p>USB Geraete sehen, mit der VM verbinden/trennen, Tunnelstatus monitoren und Hilfe-Links direkt nutzen.</p>
+            <p>USB Geräte sehen, mit der VM verbinden/trennen, Tunnelstatus monitoren und Hilfe-Links direkt nutzen.</p>
           </div>
-          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schliessen">×</button>
+          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schließen">×</button>
         </div>
         <div class="fleet-modal-body" id="fleet-device-usb-body">${usbManagerContentMarkup()}</div>
         <div class="button-row compact-row fleet-usb-footer">
@@ -1312,7 +1206,7 @@ async function queueUsbManagerAction(deviceId, action, busid) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  fleetHooks.setBanner(`USB Aktion ${cleanAction} fuer ${cleanDeviceId} eingereiht.`, 'ok');
+  fleetHooks.setBanner(`USB Aktion ${cleanAction} für ${cleanDeviceId} eingereiht.`, 'ok');
   await loadUsbManagerDevice(cleanDeviceId);
   await fleetHooks.loadDashboard({ force: true });
 }
@@ -1330,7 +1224,7 @@ async function openDeviceLogsModal(deviceId) {
   }
   const countLabel = qs('fleet-device-logs-count');
   if (countLabel) {
-    countLabel.textContent = '0 gespeicherte Eintraege';
+    countLabel.textContent = '0 gespeicherte Einträge';
   }
   const body = qs('fleet-device-logs-body');
   if (body) {
@@ -1361,64 +1255,11 @@ async function openDeviceLogsModal(deviceId) {
   }
   const countLabelAfter = qs('fleet-device-logs-count');
   if (countLabelAfter) {
-    countLabelAfter.textContent = `${String(fleetState.deviceLogs?.count || 0)} gespeicherte Eintraege`;
+    countLabelAfter.textContent = `${String(fleetState.deviceLogs?.count || 0)} gespeicherte Einträge`;
   }
   if (body) {
     body.innerHTML = deviceLogsContentMarkup();
   }
-}
-
-function fleetGuidedWorkspace(devices, onlineCount, anomalyCount, maintCount) {
-  const devicesOffline = Math.max(0, Number(devices.length || 0) - Number(onlineCount || 0));
-  return `
-    <section class="fleet-guided-grid section-spaced-tight">
-      <article class="fleet-guided-card">
-        <span class="fleet-guided-step">1. Geräte prüfen</span>
-        <h3>Welche Thin Clients sind gerade relevant?</h3>
-        <p>Beginne immer mit der Geräteliste. Online-, Offline- und Warnzustände werden direkt in der Tabelle angezeigt.</p>
-        <div class="button-row compact-row section-spaced-tight">
-          ${chip(String(devices.length || 0) + ' registriert', devices.length ? 'info' : 'muted')}
-          ${chip(String(onlineCount || 0) + ' online', onlineCount ? 'ok' : 'muted')}
-          ${chip(String(devicesOffline) + ' offline', devicesOffline ? 'warn' : 'muted')}
-        </div>
-      </article>
-      <article class="fleet-guided-card">
-        <span class="fleet-guided-step">2. Updates verteilen</span>
-        <h3>Erst Geräte auswählen, dann Aktion senden</h3>
-        <p>Wähle ein oder mehrere Geräte per Checkbox. Danach erscheinen nur die passenden Sammelaktionen für Gruppen, Engine-Updates und Systemupdates.</p>
-        <div class="button-row compact-row section-spaced-tight">
-          ${chip(String(anomalyCount || 0) + ' Warnungen', anomalyCount ? 'warn' : 'ok')}
-          ${chip(String(maintCount || 0) + ' Wartungen', maintCount ? 'warn' : 'muted')}
-        </div>
-      </article>
-      <article class="fleet-guided-card">
-        <span class="fleet-guided-step">3. Nur bei Bedarf tiefer gehen</span>
-        <h3>Technische Werkzeuge separat öffnen</h3>
-        <p>Policies, Predictive Alerts, Remediation und Standortstruktur liegen in separaten Dialogen, damit die Hauptseite kurz und verständlich bleibt.</p>
-        <div class="button-row compact-row section-spaced-tight">
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-policy-editor-modal">Policies</button>
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-alerts-modal">Alerts</button>
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-remediation-modal">Remediation</button>
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-topology-modal">Standorte</button>
-        </div>
-      </article>
-    </section>`;
-}
-
-function fleetActionGuide() {
-  return `
-    <section class="fleet-action-guide section-spaced-tight">
-      <div>
-        <span class="eyebrow">Schnellablauf</span>
-        <h3>Geräte auswählen und dann die passende Aktion ausführen</h3>
-        <p class="muted-text">Für einzelne Geräte nutzt du <strong>Konfigurieren</strong>. Für mehrere Geräte nutzt du die Auswahlboxen links in der Tabelle.</p>
-      </div>
-      <div class="fleet-action-guide-list">
-        <div><strong>Beagle OS Engine Update</strong><span>Payload-/Versionswechsel für den Thin Client</span></div>
-        <div><strong>System-Updates (apt)</strong><span>Linux-Pakete und Sicherheitsupdates getrennt steuerbar</span></div>
-        <div><strong>Gruppe / Standort</strong><span>Mehrere Geräte gleichzeitig organisatorisch ändern</span></div>
-      </div>
-    </section>`;
 }
 
 function policyCards() {
@@ -1443,7 +1284,7 @@ function policyCards() {
 
 function policyEditorSection() {
   const effective = fleetState.effectivePolicy;
-  const effectiveSource = effective ? `${String(effective.source_type || 'default')} • ${String(effective.source_id || '__default__')}` : 'kein Device ausgewaehlt';
+  const effectiveSource = effective ? `${String(effective.source_type || 'default')} • ${String(effective.source_id || '__default__')}` : 'kein Device ausgewählt';
   const effectiveSummary = effective?.policy ? [
     effective.policy.max_resolution ? String(effective.policy.max_resolution) : 'unlimited',
     Array.isArray(effective.policy.allowed_pools) && effective.policy.allowed_pools.length ? `${effective.policy.allowed_pools.length} Pools` : 'alle Pools',
@@ -1455,34 +1296,18 @@ function policyEditorSection() {
   const remediationHints = Array.isArray(effective?.remediation_hints) ? effective.remediation_hints : [];
   const remediationActions = Array.isArray(effective?.remediation_actions) ? effective.remediation_actions : [];
   return `
-    <section class="section-spaced fleet-registry-control-card">
-      <div class="fleet-registry-control-head">
-        <div>
-          <h3>MDM Policies</h3>
-          <div class="button-row compact-row section-spaced-tight">
-            ${chip(`${fleetState.policies.length} Policies`, fleetState.policies.length ? 'info' : 'muted')}
-            ${chip(`${Object.keys(fleetState.assignments?.device_assignments || {}).length} Device-Zuweisungen`, 'info')}
-            ${chip(`${Object.keys(fleetState.assignments?.group_assignments || {}).length} Gruppen-Zuweisungen`, 'info')}
-          </div>
-        </div>
-        <div class="button-row compact-row">
-          <button type="button" class="button primary small" data-fleet-modal="fleet-policy-editor-modal">Policy Editor</button>
-          <button type="button" class="button ghost small" data-fleet-modal="fleet-policy-preview-modal">Effective Preview</button>
-        </div>
-      </div>
-      <div class="grid auto-grid section-spaced-tight">${policyCards()}</div>
-    </section>
     <div class="modal fleet-registry-modal" id="fleet-policy-editor-modal" aria-hidden="true" hidden>
       <div class="modal-dialog fleet-registry-dialog" role="dialog" aria-modal="true" aria-labelledby="fleet-policy-editor-title">
         <div class="modal-dialog-head">
           <div>
             <span class="eyebrow">Thin Clients</span>
             <h2 id="fleet-policy-editor-title">Policy Editor</h2>
-            <p>Policies, Zuweisungen und Bulk-Aktionen bleiben aus der Dashboard-Spalte heraus und werden hier bearbeitet.</p>
+            <p>Richtlinie auswählen, Geräteprofile bearbeiten und Gruppen zuweisen.</p>
           </div>
-          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schliessen">×</button>
+          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schließen">×</button>
         </div>
         <div class="fleet-modal-body">
+          <section aria-label="Richtlinie zur Bearbeitung auswählen"><h3>MDM Policies</h3><div class="grid auto-grid section-spaced-tight">${policyCards()}</div></section>
           <div class="grid two-col section-spaced-tight">
             <label class="field"><span>Policy ID</span><input id="fleet-policy-id" type="text" autocomplete="off" placeholder="corp"></label>
             <label class="field"><span>Name</span><input id="fleet-policy-name" type="text" autocomplete="off" placeholder="Corporate"></label>
@@ -1498,7 +1323,7 @@ function policyEditorSection() {
           <div class="button-row compact-row section-spaced-tight">
             <button type="button" class="button primary" data-mdm-action="save-policy">Speichern</button>
             <button type="button" class="button ghost" data-mdm-action="new-policy">Neu</button>
-            <button type="button" class="button danger" data-mdm-action="delete-policy">Loeschen</button>
+            <button type="button" class="button danger" data-mdm-action="delete-policy">Löschen</button>
           </div>
           <h3>Policy Validierung</h3>
           <div class="card compact-card">
@@ -1515,9 +1340,9 @@ function policyEditorSection() {
             <button type="button" class="button primary" data-mdm-action="assign-device">Policy dem Device zuweisen</button>
             <button type="button" class="button ghost" data-mdm-action="assign-group">Policy der Gruppe zuweisen</button>
             <button type="button" class="button ghost" data-mdm-action="assign-bulk-devices">Policy den gelisteten Devices zuweisen</button>
-            <button type="button" class="button ghost" data-mdm-action="clear-device-assignment">Device-Zuweisung loeschen</button>
-            <button type="button" class="button ghost" data-mdm-action="clear-group-assignment">Gruppen-Zuweisung loeschen</button>
-            <button type="button" class="button ghost" data-mdm-action="clear-bulk-devices">Bulk-Device-Zuweisungen loeschen</button>
+            <button type="button" class="button ghost" data-mdm-action="clear-device-assignment">Device-Zuweisung löschen</button>
+            <button type="button" class="button ghost" data-mdm-action="clear-group-assignment">Gruppen-Zuweisung löschen</button>
+            <button type="button" class="button ghost" data-mdm-action="clear-bulk-devices">Bulk-Device-Zuweisungen löschen</button>
             <button type="button" class="button ghost" data-mdm-action="bulk-lock">Bulk sperren</button>
             <button type="button" class="button ghost" data-mdm-action="bulk-unlock">Bulk entsperren</button>
             <button type="button" class="button danger" data-mdm-action="bulk-wipe">Bulk wipe</button>
@@ -1533,9 +1358,9 @@ function policyEditorSection() {
           <div>
             <span class="eyebrow">Thin Clients</span>
             <h2 id="fleet-policy-preview-title">Effective Policy Preview</h2>
-            <p>Validierung, Drift-Diagnose, Runtime-Telemetrie und Wipe-Status zum ausgewaehlten Device.</p>
+            <p>Validierung, Drift-Diagnose, Runtime-Telemetrie und Wipe-Status zum ausgewählten Device.</p>
           </div>
-          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schliessen">×</button>
+          <button class="icon-button" type="button" data-fleet-modal-close aria-label="Schließen">×</button>
         </div>
         <div class="fleet-modal-body">
           <div class="card compact-card">
@@ -1605,17 +1430,17 @@ async function savePolicy() {
 async function deletePolicy() {
   const policyId = selectedPolicyId();
   if (!policyId) {
-    throw new Error('Keine Policy ausgewaehlt');
+    throw new Error('Keine Policy ausgewählt');
   }
   const confirmed = await fleetHooks.requestConfirm({
-    title: 'MDM-Policy loeschen',
-    message: `Policy ${policyId} wirklich loeschen?`,
-    confirmLabel: 'Loeschen',
+    title: 'MDM-Policy löschen',
+    message: `Policy ${policyId} wirklich löschen?`,
+    confirmLabel: 'Löschen',
     danger: true,
   });
   if (!confirmed) return;
   await request(`/fleet/policies/${encodeURIComponent(policyId)}`, { method: 'DELETE' });
-  fleetHooks.setBanner('MDM-Policy geloescht.', 'ok');
+  fleetHooks.setBanner('MDM-Policy gelöscht.', 'ok');
   await fleetHooks.loadDashboard({ force: true });
 }
 
@@ -1630,7 +1455,7 @@ async function assignPolicy(targetType, clearAssignment = false) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target_type: targetType, target_id: targetId, policy_id: policyId }),
   });
-  fleetHooks.setBanner(clearAssignment ? 'Policy-Zuweisung geloescht.' : 'Policy zugewiesen.', 'ok');
+  fleetHooks.setBanner(clearAssignment ? 'Policy-Zuweisung gelöscht.' : 'Policy zugewiesen.', 'ok');
   await fleetHooks.loadDashboard({ force: true });
 }
 
@@ -1662,7 +1487,7 @@ async function assignBulkDevices(clearAssignment = false) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target_type: 'device', target_ids: targetIds, policy_id: policyId }),
   });
-  fleetHooks.setBanner(clearAssignment ? 'Bulk-Device-Zuweisungen geloescht.' : 'Policy bulk zugewiesen.', 'ok');
+  fleetHooks.setBanner(clearAssignment ? 'Bulk-Device-Zuweisungen gelöscht.' : 'Policy bulk zugewiesen.', 'ok');
   await fleetHooks.loadDashboard({ force: true });
 }
 
@@ -1680,7 +1505,7 @@ async function submitBulkDeviceAction(action) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, target_ids: targetIds, value }),
   });
-  fleetHooks.setBanner(`Bulk-Aktion ${action} ausgefuehrt.`, 'ok');
+  fleetHooks.setBanner(`Bulk-Aktion ${action} ausgeführt.`, 'ok');
   await fleetHooks.loadDashboard({ force: true });
 }
 
@@ -1735,7 +1560,7 @@ async function runSafeRemediation(dryRun = false) {
   });
   const applied = Array.isArray(payload?.applied) ? payload.applied.length : 0;
   const failed = Array.isArray(payload?.failed) ? payload.failed.length : 0;
-  fleetHooks.setBanner(dryRun ? `Safe Remediation simuliert: ${applied} geplant, ${failed} Fehler.` : `Safe Remediation ausgefuehrt: ${applied} Aktionen, ${failed} Fehler.`, failed ? 'warn' : 'ok');
+  fleetHooks.setBanner(dryRun ? `Safe Remediation simuliert: ${applied} geplant, ${failed} Fehler.` : `Safe Remediation ausgeführt: ${applied} Aktionen, ${failed} Fehler.`, failed ? 'warn' : 'ok');
   await fleetHooks.loadDashboard({ force: true });
 }
 
@@ -1805,14 +1630,14 @@ async function applyRemediationAction(action, targetId) {
   }
 
   if (normalizedAction === 'await-wipe-confirmation') {
-    fleetHooks.setBanner('Kein API-Schritt noetig: halte das Geraet online, bis der naechste Device-Sync den Wipe bestaetigt.', 'info');
+    fleetHooks.setBanner('Kein API-Schritt nötig: halte das Gerät online, bis der nächste Device-Sync den Wipe bestätigt.', 'info');
     return;
   }
   const payload = { action: normalizedAction };
   if (normalizedAction === 'assign-explicit-policy') {
     payload.policy_id = selectedPolicyId();
     if (!payload.policy_id) {
-      throw new Error('Waehle zuerst eine Policy aus');
+      throw new Error('Wähle zuerst eine Policy aus');
     }
   }
   if (normalizedAction === 'assign-group') {
@@ -1834,14 +1659,14 @@ async function applyRemediationAction(action, targetId) {
     payload.allowed_codecs = String(qs('fleet-policy-codecs')?.value || '').trim();
   }
   if ((normalizedAction === 'restrict-allowed-pools' || normalizedAction === 'restrict-allowed-networks' || normalizedAction === 'restrict-allowed-codecs') && !payload.policy_id) {
-    throw new Error('Waehle zuerst eine Policy aus');
+    throw new Error('Wähle zuerst eine Policy aus');
   }
   await request(`/fleet/devices/${encodeURIComponent(normalizedTargetId)}/remediation/execute`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  fleetHooks.setBanner(`Remediation ausgefuehrt: ${normalizedAction}.`, 'ok');
+  fleetHooks.setBanner(`Remediation ausgeführt: ${normalizedAction}.`, 'ok');
   await fleetHooks.loadDashboard({ force: true });
 }
 
@@ -1857,7 +1682,7 @@ export async function renderFleetHealth() {
   }
 
   if (!hasPermission('settings:read')) {
-    container.innerHTML = '<div class="empty-card">Keine Berechtigung fuer Fleet-Status. Erforderlich: settings:read.</div>';
+    container.innerHTML = '<div class="empty-card">Keine Berechtigung für Fleet-Status. Erforderlich: settings:read.</div>';
     return;
   }
 
@@ -1885,7 +1710,7 @@ export async function renderFleetHealth() {
     if (usbButton) {
       const deviceId = String(usbButton.getAttribute('data-device-usb-manager') || '').trim();
       openDeviceUsbManagerModal(deviceId).catch((error) => {
-        fleetHooks.setBanner('USB Manager konnte nicht geoeffnet werden: ' + String(error.message ?? error), 'warn');
+        fleetHooks.setBanner('USB Manager konnte nicht geöffnet werden: ' + String(error.message ?? error), 'warn');
       });
       return;
     }
@@ -1905,7 +1730,7 @@ export async function renderFleetHealth() {
           target = 'http://' + target;
         }
         if (!isSafeExternalUrl(target)) {
-          fleetHooks.setBanner('Unsichere oder ungueltige URL blockiert.', 'warn');
+          fleetHooks.setBanner('Unsichere oder ungültige URL blockiert.', 'warn');
           return;
         }
         fleetState.usbManager.customUrl = target;
@@ -1936,8 +1761,14 @@ export async function renderFleetHealth() {
     }
     const groupFilter = event.target.closest('[data-fleet-group-filter]');
     if (groupFilter) {
-      fleetState.selectedGroupFilter = String(groupFilter.getAttribute('data-fleet-group-filter') || '__all__');
-      renderFleetHealth();
+      fleetState.selectedGroupFilter = groupFilter.dataset.fleetGroupFilter;
+      container.querySelectorAll('[data-fleet-group-filter]').forEach(button => {
+        button.classList.toggle('is-selected', button === groupFilter);
+        button.setAttribute('aria-pressed', String(button === groupFilter));
+      });
+      qs('fleet-device-rows').innerHTML = fleetRows(fleetState.devices);
+      bindFleetRegistryShellControls(container);
+      applyLiveShellSelection(container, []);
       return;
     }
     const button = event.target.closest('[data-fleet-action]');
@@ -2002,36 +1833,26 @@ export async function renderFleetHealth() {
   if (compactMode) {
     container.innerHTML = `
       <div class="ops-summary-grid">
-        <div class="ops-summary-metric"><span>Geraete</span><strong>${escapeHtml(String(devices.length))}</strong></div>
+        <div class="ops-summary-metric"><span>Geräte</span><strong>${escapeHtml(String(devices.length))}</strong></div>
         <div class="ops-summary-metric"><span>Online</span><strong>${escapeHtml(String(onlineCount))}</strong></div>
         <div class="ops-summary-metric"><span>Anomalien</span><strong>${escapeHtml(String(anomalyCount))}</strong></div>
         <div class="ops-summary-metric"><span>Policies</span><strong>${escapeHtml(String(policies.length))}</strong></div>
       </div>
       <div class="ops-summary-foot">
-        <span class="muted-text">${maintCount ? `${escapeHtml(String(maintCount))} Wartungen offen.` : 'Registry und Policy-Editoren liegen in einer eigenen Ansicht.'}</span>
-        <button class="button ghost small" type="button" data-open-panel="fleet_registry">Registry oeffnen</button>
+        <span class="muted-text">${maintCount ? `${escapeHtml(String(maintCount))} Wartungen offen.` : 'Keine Wartungen offen.'}</span>
+        <button class="button ghost small" type="button" data-open-panel="fleet_registry">Gerätebestand öffnen</button>
       </div>`;
     return;
   }
 
-  if (devices.length === 0) {
-    container.innerHTML = `<div id="fleet-registry-live-shell">${fleetRegistryLiveShellMarkup(devices, anomalies, maintenance, policies)}</div>
-      <div class="fleet-policy-backing">${policyEditorSection()}</div>
-      ${fleetExpertModal('fleet-alerts-modal', 'Alerts und Regeln', 'Predictive Alerts und Regelpflege an einem Ort.', predictiveAlertsMarkup(anomalies))}
-      ${fleetExpertModal('fleet-remediation-modal', 'Remediation und Drift', 'Sichere Reparaturen, Drift-Analyse und Verlauf getrennt von der Hauptansicht.', remediationDriftMarkup())}
-      ${fleetExpertModal('fleet-topology-modal', 'Standorte und Gruppen', 'Standort- und Gruppenansicht für organisatorische Übersicht.', locationTreeSection())}
-        ${deviceLogsModalMarkup()}
-        ${usbManagerModalMarkup()}`;
-  } else {
-    container.innerHTML = `
-      <div id="fleet-registry-live-shell">${fleetRegistryLiveShellMarkup(devices, anomalies, maintenance, policies)}</div>
-      <div class="fleet-policy-backing">${policyEditorSection()}</div>
-      ${fleetExpertModal('fleet-alerts-modal', 'Alerts und Regeln', 'Predictive Alerts und Regelpflege an einem Ort.', predictiveAlertsMarkup(anomalies))}
-      ${fleetExpertModal('fleet-remediation-modal', 'Remediation und Drift', 'Sichere Reparaturen, Drift-Analyse und Verlauf getrennt von der Hauptansicht.', remediationDriftMarkup())}
-        ${fleetExpertModal('fleet-topology-modal', 'Standorte und Gruppen', 'Standort- und Gruppenansicht für organisatorische Übersicht.', locationTreeSection())}
-        ${deviceLogsModalMarkup()}
-        ${usbManagerModalMarkup()}`;
-  }
+  container.innerHTML = `
+      <div id="fleet-registry-live-shell">${fleetRegistryLiveShellMarkup(devices, anomalies, maintenance)}</div>
+      ${policyEditorSection()}
+      ${fleetExpertModal('fleet-alerts-modal', 'Warnmeldungen und Regeln', 'Grenzwerte überwachen und Meldungen quittieren.', predictiveAlertsMarkup(anomalies))}
+      ${fleetExpertModal('fleet-remediation-modal', 'Diagnose und Reparatur', 'Abweichungen prüfen, Reparaturen simulieren und Ergebnisse verfolgen.', remediationDriftMarkup())}
+      ${fleetExpertModal('fleet-topology-modal', 'Standorte und Gruppen', 'Standort- und Gruppenansicht der registrierten Geräte.', locationTreeSection() || '<div class="empty-card">Noch keine Standorte erfasst.</div>')}
+      ${deviceLogsModalMarkup()}
+      ${usbManagerModalMarkup()}`;
 
   container.querySelectorAll('[data-policy-id]').forEach((item) => {
     item.addEventListener('click', () => {
@@ -2164,7 +1985,7 @@ export async function renderFleetHealth() {
         if (groupInput) groupInput.value = group;
         updateDeviceGroupOptions(group);
         closeGroupCreateModal();
-        fleetHooks.setBanner(`Gruppe ${group} gespeichert und ausgewaehlt.`, 'ok');
+        fleetHooks.setBanner(`Gruppe ${group} gespeichert und ausgewählt.`, 'ok');
       } catch (error) {
         fleetHooks.setBanner('Gruppe konnte nicht erstellt werden: ' + String(error.message ?? error), 'warn');
       } finally {

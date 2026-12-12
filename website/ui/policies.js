@@ -1,3 +1,4 @@
+import { bindWorkspaceTabs } from './workspace_tabs.js';
 import {
   POLICY_NAME_PATTERN,
   hasPermission,
@@ -6,7 +7,7 @@ import {
 import { chip, escapeHtml, fieldBlock, qs } from './dom.js';
 import { request, runSingleFlight } from './api.js';
 import { sanitizeIdentifier } from './auth.js';
-import { renderKioskController } from './kiosk_controller.js';
+import { configureKioskController, renderKioskController } from './kiosk_controller.js';
 import { openTemplateBuilderModal } from './template_builder.js';
 
 const policyHooks = {
@@ -32,6 +33,9 @@ const poolGpuInventoryHints = {
 
 export function configurePolicies(nextHooks) {
   Object.assign(policyHooks, nextHooks || {});
+  configureKioskController({ setBanner: policyHooks.setBanner, requestConfirm: policyHooks.requestConfirm });
+  bindWorkspaceTabs(qs('policies-section'));
+  qs('pool-access-select').addEventListener('change', event => selectPool(event.target.value));
 }
 
 function parseCommaList(rawValue) {
@@ -191,11 +195,11 @@ export function renderPoolGpuClassOptions() {
     if (help) {
       help.textContent = 'Live erkannt: ' + String(options.length) + ' Passthrough-Klassen, '
         + String(Array.isArray(poolGpuInventoryHints.mdevTypes) ? poolGpuInventoryHints.mdevTypes.length : 0) + ' mdev-Typen, '
-        + String(Array.isArray(poolGpuInventoryHints.sriovDevices) ? poolGpuInventoryHints.sriovDevices.length : 0) + ' SR-IOV-Geraete.';
+        + String(Array.isArray(poolGpuInventoryHints.sriovDevices) ? poolGpuInventoryHints.sriovDevices.length : 0) + ' SR-IOV-Geräte.';
     }
     return;
   }
-  optionMarkup.push('<option value="">GPU-Klasse aus Live-Inventar waehlen</option>');
+  optionMarkup.push('<option value="">GPU-Klasse aus Live-Inventar wählen</option>');
   options.forEach((item) => {
     const modelLabel = String(item.label || '').trim() || Array.from(item.models).slice(0, 2).join(' / ') || item.value;
     const hostLabel = item.nodes.size ? (Array.from(item.nodes).join(', ')) : 'ohne Host';
@@ -225,7 +229,7 @@ export function renderPoolGpuClassOptions() {
     }
     help.textContent = 'Live erkannt: ' + String(options.length) + ' Passthrough-Klassen, '
       + String(Array.isArray(poolGpuInventoryHints.mdevTypes) ? poolGpuInventoryHints.mdevTypes.length : 0) + ' mdev-Typen, '
-      + String(Array.isArray(poolGpuInventoryHints.sriovDevices) ? poolGpuInventoryHints.sriovDevices.length : 0) + ' SR-IOV-Geraete.';
+      + String(Array.isArray(poolGpuInventoryHints.sriovDevices) ? poolGpuInventoryHints.sriovDevices.length : 0) + ' SR-IOV-Geräte.';
   }
 }
 
@@ -306,7 +310,7 @@ function validatePoolWizardStep(step, payload) {
       return 'Pool-ID ist erforderlich.';
     }
     if (!payload.template_id) {
-      return 'Template ist erforderlich.';
+      return 'Bitte eine Vorlage auswählen.';
     }
   }
   if (step >= 2) {
@@ -317,13 +321,13 @@ function validatePoolWizardStep(step, payload) {
       return 'Kiosk-Pools brauchen ein Session-Limit > 0 Minuten.';
     }
     if (payload.pool_type === 'kiosk' && (!Array.isArray(payload.session_extension_options_minutes) || !payload.session_extension_options_minutes.length)) {
-      return 'Kiosk-Pools brauchen mindestens eine Verlaengerungsstufe.';
+      return 'Kiosk-Pools brauchen mindestens eine Verlängerungsstufe.';
     }
     if (payload.max_pool_size < payload.min_pool_size) {
       return 'Max-Groesse muss >= Min-Groesse sein.';
     }
     if (payload.warm_pool_size > payload.max_pool_size) {
-      return 'Warm-Pool darf nicht groesser als Max-Groesse sein.';
+      return 'Warm-Pool darf nicht größer als Max-Groesse sein.';
     }
     if (!/^\d{3,5}x\d{3,5}$/.test(String(payload.streaming_profile && payload.streaming_profile.resolution ? payload.streaming_profile.resolution : '').trim())) {
       return 'Streaming-Resolution muss als WIDTHxHEIGHT gesetzt sein.';
@@ -332,10 +336,10 @@ function validatePoolWizardStep(step, payload) {
       return 'Streaming-Bitrate muss mindestens 2000 Kbps betragen.';
     }
     if (Number(payload.streaming_profile && payload.streaming_profile.fps) < 24) {
-      return 'Streaming-FPS muessen mindestens 24 betragen.';
+      return 'Streaming-FPS müssen mindestens 24 betragen.';
     }
     if (['vpn_required', 'vpn_preferred', 'direct_allowed'].indexOf(String(payload.streaming_profile && payload.streaming_profile.network_mode ? payload.streaming_profile.network_mode : '').trim()) === -1) {
-      return 'Streaming-VPN-Modus ist ungueltig.';
+      return 'Streaming-VPN-Modus ist ungültig.';
     }
   }
   return '';
@@ -368,7 +372,7 @@ function renderPoolWizardSummary() {
   }
   node.innerHTML =
     '<div class="detail-grid">' +
-    fieldBlock('Template', payload.template_id || '-') +
+    fieldBlock('Vorlage', payload.template_id || '-') +
     fieldBlock('Pool ID', payload.pool_id || '-') +
     fieldBlock('Pool-Typ', payload.pool_type || '-') +
     fieldBlock('Modus', payload.mode || '-') +
@@ -378,7 +382,7 @@ function renderPoolWizardSummary() {
     fieldBlock('CPU / RAM', String(payload.cpu_cores) + ' vCPU / ' + String(payload.memory_mib) + ' MiB') +
     fieldBlock('Session-Limit', payload.session_time_limit_minutes > 0 ? String(payload.session_time_limit_minutes) + ' Minuten' : 'unbegrenzt') +
     fieldBlock('Kosten / Minute', Number(payload.session_cost_per_minute || 0).toFixed(2)) +
-    fieldBlock('Verlaengerungen', Array.isArray(payload.session_extension_options_minutes) && payload.session_extension_options_minutes.length ? payload.session_extension_options_minutes.join(', ') + ' Minuten' : '-') +
+    fieldBlock('Verlängerungen', Array.isArray(payload.session_extension_options_minutes) && payload.session_extension_options_minutes.length ? payload.session_extension_options_minutes.join(', ') + ' Minuten' : '-') +
     fieldBlock('Session Recording', String(payload.session_recording || 'disabled')) +
     fieldBlock('Retention', String(payload.recording_retention_days || 30) + ' Tage') +
     fieldBlock('Watermark', (payload.recording_watermark_enabled ? 'enabled' : 'disabled') + (payload.recording_watermark_custom_text ? ' / ' + payload.recording_watermark_custom_text : '')) +
@@ -487,6 +491,8 @@ function renderPoolWizardStepUi() {
     if (!btn) {
       continue;
     }
+    if (idx === current) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
     btn.classList.toggle('is-active', idx === current);
     btn.classList.toggle('is-complete', idx < current);
   }
@@ -535,7 +541,7 @@ function renderPoolTemplateOptions() {
   }
   const templates = Array.isArray(state.poolTemplates) ? state.poolTemplates : [];
   if (!templates.length) {
-    select.innerHTML = '<option value="">Keine Templates gefunden</option>';
+    select.innerHTML = '<option value="">Keine Vorlagen gefunden</option>';
     return;
   }
   select.innerHTML = templates.map((item) => {
@@ -551,24 +557,19 @@ function renderPoolTemplateOptions() {
 }
 
 function renderPoolOverviewSelect() {
-  const select = qs('pool-overview-select');
-  if (!select) {
-    return;
-  }
   const pools = Array.isArray(state.desktopPools) ? state.desktopPools : [];
-  if (!pools.length) {
-    select.innerHTML = '<option value="">Keine Pools</option>';
-    state.selectedPoolId = '';
-    return;
+  if (!pools.some(item => String(item.pool_id).trim() === state.selectedPoolId)) {
+    state.selectedPoolId = String(pools[0]?.pool_id || '').trim();
   }
-  if (!state.selectedPoolId || !pools.some((item) => String(item.pool_id || '').trim() === state.selectedPoolId)) {
-    state.selectedPoolId = String(pools[0].pool_id || '').trim();
-  }
-  select.innerHTML = pools.map((item) => {
+  const options = pools.map(item => {
     const poolId = String(item.pool_id || '').trim();
-    const selected = state.selectedPoolId === poolId ? ' selected' : '';
-    return '<option value="' + escapeHtml(poolId) + '"' + selected + '>' + escapeHtml(poolId) + '</option>';
-  }).join('');
+    return '<option value="' + escapeHtml(poolId) + '">' + escapeHtml(poolId) + '</option>';
+  }).join('') || '<option value="">Keine Pools verfügbar</option>';
+  for (const select of [qs('pool-overview-select'), qs('pool-access-select')]) {
+    select.innerHTML = options;
+    select.value = state.selectedPoolId;
+    select.disabled = !pools.length;
+  }
   renderPoolScaleInput();
 }
 
@@ -627,10 +628,10 @@ function renderPoolsList() {
     return '<article class="policy-card' + selectedClass + '" data-pool-id="' + escapeHtml(poolId) + '">' +
       '<div class="policy-head"><strong>' + escapeHtml(poolId) + '</strong>' + chip(poolType, 'muted') + chip(mode, 'muted') + '</div>' +
       '<div class="pool-card-meta">' +
-      fieldBlock('Template', String(pool.template_id || '-'), 'mono') +
+      fieldBlock('Vorlage', String(pool.template_id || '-'), 'mono') +
       fieldBlock('Warm/Max', String(pool.warm_pool_size || 0) + ' / ' + String(pool.max_pool_size || 0)) +
       fieldBlock('Session-Limit', timeLimit > 0 ? String(timeLimit) + ' Min' : 'unbegrenzt') +
-      fieldBlock('Verlaengerungen', Array.isArray(pool.session_extension_options_minutes) && pool.session_extension_options_minutes.length ? pool.session_extension_options_minutes.join(', ') + ' Min' : '-') +
+      fieldBlock('Verlängerungen', Array.isArray(pool.session_extension_options_minutes) && pool.session_extension_options_minutes.length ? pool.session_extension_options_minutes.join(', ') + ' Min' : '-') +
       fieldBlock('Entitlements', entitlements ? ('u:' + String((entitlements.users || []).length) + ' / g:' + String((entitlements.groups || []).length)) : 'nicht geladen') +
       fieldBlock('Recording', sessionRecording) +
       fieldBlock('Retention', String(retentionDays) + ' Tage') +
@@ -641,7 +642,7 @@ function renderPoolsList() {
       '<div class="button-row compact-row pool-card-actions">' +
       chip(String(vmCount) + ' Slots', vmCount ? 'info' : 'muted') +
       '<button class="button ghost small" type="button" data-pool-focus="' + escapeHtml(poolId) + '">Details</button>' +
-      '<button class="button danger small" type="button" data-pool-delete="' + escapeHtml(poolId) + '">löschen</button>' +
+      '<button class="button danger small" type="button" data-pool-delete="' + escapeHtml(poolId) + '">Löschen</button>' +
       '</div>' +
       '</article>';
   }).join('');
@@ -661,9 +662,9 @@ function renderPoliciesHero() {
   const gamingCount = pools.filter((pool) => String(pool.pool_type || '').trim() === 'gaming').length;
   node.innerHTML =
     chip('Pools ' + String(poolCount), poolCount ? 'ok' : 'muted') +
-    chip('Templates ' + String(templates.length), templates.length ? 'info' : 'muted') +
+    chip('Vorlagen ' + String(templates.length), templates.length ? 'info' : 'muted') +
     chip('Gaming ' + String(gamingCount), gamingCount ? 'warn' : 'muted') +
-    chip('Entitled ' + String(entitledCount), entitledCount ? 'ok' : 'muted');
+    chip('Zugriffszuweisungen im gewählten Pool ' + String(entitledCount), entitledCount ? 'ok' : 'muted');
 }
 
 function renderPolicySummary(policy) {
@@ -671,9 +672,9 @@ function renderPolicySummary(policy) {
   const profile = policy.profile || {};
   const assignedTarget = profile.assigned_target && typeof profile.assigned_target === 'object' ? profile.assigned_target : {};
   const summary = [
-    fieldBlock('Selector', JSON.stringify(selector), 'mono'),
+    fieldBlock('Auswahlregel', JSON.stringify(selector), 'mono'),
     fieldBlock('Rolle', String(profile.beagle_role || '-')),
-    fieldBlock('Target', assignedTarget.vmid != null ? (String(assignedTarget.vmid) + (assignedTarget.node ? ' @ ' + assignedTarget.node : '')) : '-'),
+    fieldBlock('Ziel', assignedTarget.vmid != null ? (String(assignedTarget.vmid) + (assignedTarget.node ? ' @ ' + assignedTarget.node : '')) : '-'),
     fieldBlock('Streaming', [profile.stream_host, profile.beagle_stream_client_port, profile.beagle_stream_client_app].filter(Boolean).join(' / ') || '-'),
     fieldBlock('Updates', [profile.update_enabled === false ? 'off' : 'on', profile.update_channel || '-', profile.update_behavior || '-'].join(' / ')),
     fieldBlock('Egress', [profile.egress_mode || '-', profile.egress_interface || '-'].join(' / ')),
@@ -732,12 +733,12 @@ function renderTemplateLibrary() {
   const templates = Array.isArray(state.poolTemplates) ? state.poolTemplates : [];
   if (summary) {
     summary.innerHTML =
-      chip('Templates ' + String(templates.length), templates.length ? 'ok' : 'muted') +
-      chip('Ready ' + String(templates.filter((item) => String(item.health || '').trim() === 'ready').length), templates.length ? 'info' : 'muted') +
-      chip('Sealed ' + String(templates.filter((item) => item.sealed !== false).length), templates.length ? 'muted' : 'muted');
+      chip('Vorlagen ' + String(templates.length), templates.length ? 'ok' : 'muted') +
+      chip('Bereit ' + String(templates.filter((item) => String(item.health || '').trim() === 'ready').length), templates.length ? 'info' : 'muted') +
+      chip('Versiegelt ' + String(templates.filter((item) => item.sealed !== false).length), templates.length ? 'muted' : 'muted');
   }
   if (!templates.length) {
-    node.innerHTML = '<div class="empty-card">Keine Templates geladen.</div>';
+    node.innerHTML = '<div class="empty-card">Keine Vorlagen geladen.</div>';
     return;
   }
   node.innerHTML = templates.map((template) => {
@@ -759,7 +760,7 @@ function renderTemplateLibrary() {
       cpu_cores: template.cpu_cores,
       memory_mib: template.memory_mib,
       software_packages: template.software_packages,
-      notes: 'Rebuild von ' + String(template.template_id || '')
+      notes: 'Neu erstellt aus ' + String(template.template_id || '')
     };
     return '<article class="template-card' + selected + '" data-template-id="' + escapeHtml(templateId) + '">' +
       '<div class="template-card-head">' +
@@ -769,26 +770,25 @@ function renderTemplateLibrary() {
       chip(String(template.os_family || '-'), 'muted') +
       chip(String(template.storage_pool || '-'), 'muted') +
       chip(String(template.health || 'unknown'), templateHealthTone(template.health)) +
-      chip(template.sealed !== false ? 'sealed' : 'unsealed', template.sealed !== false ? 'ok' : 'warn') +
+      chip(template.sealed !== false ? 'Versiegelt' : 'Unversiegelt', template.sealed !== false ? 'ok' : 'warn') +
       '</div>' +
       '</div>' +
       '<div class="button-row compact-row">' +
-      '<button class="button ghost small" type="button" data-template-use="' + escapeHtml(templateId) + '">verwenden</button>' +
-      '<button class="button ghost small" type="button" data-template-rebuild="' + escapeHtml(templateId) + '"' + (canRebuild ? '' : ' disabled') + '>neu bauen</button>' +
-      '<button class="button danger small" type="button" data-template-delete="' + escapeHtml(templateId) + '">löschen</button>' +
+      '<button class="button ghost small" type="button" data-template-use="' + escapeHtml(templateId) + '">Für neuen Pool verwenden</button>' +
+      '<button class="button ghost small" type="button" data-template-rebuild="' + escapeHtml(templateId) + '"' + (canRebuild ? '' : ' disabled') + '>Neu erstellen</button>' +
+      '<button class="button danger small" type="button" data-template-delete="' + escapeHtml(templateId) + '">Löschen</button>' +
       '</div>' +
       '</div>' +
       '<div class="template-card-grid">' +
-      fieldBlock('Source VM', String(template.source_vmid || '-'), 'mono') +
-      fieldBlock('Buildzeit', String(template.created_at || '-')) +
+      fieldBlock('Quell-VM', String(template.source_vmid || '-'), 'mono') +
+      fieldBlock('Erstellt am', String(template.created_at || '-')) +
       fieldBlock('Snapshot', String(template.snapshot_name || '-')) +
-      fieldBlock('Backing', details, 'mono') +
+      fieldBlock('Basisabbild', details, 'mono') +
       fieldBlock('CPU / RAM', String(template.cpu_cores || '-') + ' vCPU / ' + String(template.memory_mib || '-') + ' MiB') +
       fieldBlock('Software', software) +
       '</div>' +
       '<div class="template-card-foot">' +
       '<span class="chip muted">' + escapeHtml(templateId || '-') + '</span>' +
-      '<span class="chip muted">' + escapeHtml(String(template.health || 'unknown')) + '</span>' +
       '</div>' +
       '</article>';
   }).join('');
@@ -803,23 +803,23 @@ function renderPoolOverviewBody() {
       return;
     }
     statsNode.innerHTML =
-      '<span class="chip muted">free ' + String(counts.free || 0) + '</span>' +
-      '<span class="chip ' + ((counts.in_use || 0) ? 'ok' : 'muted') + '">in_use ' + String(counts.in_use || 0) + '</span>' +
-      '<span class="chip ' + ((counts.recycling || 0) ? 'warn' : 'muted') + '">recycling ' + String(counts.recycling || 0) + '</span>' +
-      '<span class="chip ' + ((counts.error || 0) ? 'danger' : 'muted') + '">error ' + String(counts.error || 0) + '</span>';
+      '<span class="chip muted">Frei ' + String(counts.free || 0) + '</span>' +
+      '<span class="chip ' + ((counts.in_use || 0) ? 'ok' : 'muted') + '">Belegt ' + String(counts.in_use || 0) + '</span>' +
+      '<span class="chip ' + ((counts.recycling || 0) ? 'warn' : 'muted') + '">Aufbereitung ' + String(counts.recycling || 0) + '</span>' +
+      '<span class="chip ' + ((counts.error || 0) ? 'danger' : 'muted') + '">Fehler ' + String(counts.error || 0) + '</span>';
   }
 
   if (!body) {
     return;
   }
   if (!state.selectedPoolId) {
-    body.innerHTML = '<tr><td colspan="5" class="empty-cell">Kein Pool ausgewaehlt.</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty-cell">Kein Pool ausgewählt.</td></tr>';
     renderStats({ free: 0, in_use: 0, recycling: 0, error: 0 });
     return;
   }
   const vmRows = (state.poolVmStates && state.poolVmStates[state.selectedPoolId]) || [];
   if (!Array.isArray(vmRows) || !vmRows.length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty-cell">Keine VM-Slots fuer diesen Pool.</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty-cell">Keine VM-Slots für diesen Pool.</td></tr>';
     renderStats({ free: 0, in_use: 0, recycling: 0, error: 0 });
     return;
   }
@@ -876,8 +876,8 @@ function renderPoolEntitlementsPanel() {
     return;
   }
   if (!poolId) {
-    usersNode.innerHTML = '<div class="empty-card">Kein Pool ausgewaehlt.</div>';
-    groupsNode.innerHTML = '<div class="empty-card">Kein Pool ausgewaehlt.</div>';
+    usersNode.innerHTML = '<div class="empty-card">Kein Pool ausgewählt.</div>';
+    groupsNode.innerHTML = '<div class="empty-card">Kein Pool ausgewählt.</div>';
     if (statusNode) statusNode.textContent = 'Wähle einen Pool, um Entitlements zu bearbeiten.';
     return;
   }
@@ -961,7 +961,7 @@ export function refreshSelectedPoolEntitlements() {
 export function mutateSelectedPoolEntitlements(kind, mode) {
   const poolId = String(state.selectedPoolId || '').trim();
   if (!poolId) {
-    policyHooks.setBanner('Kein Pool ausgewaehlt.', 'warn');
+    policyHooks.setBanner('Kein Pool ausgewählt.', 'warn');
     return Promise.resolve();
   }
   const input = qs(kind === 'user' ? 'pool-entitlement-user-input' : 'pool-entitlement-group-input');
@@ -1175,7 +1175,7 @@ export function renderSessionHandoverDashboard() {
         fieldBlock('Metrik', String(item && item.metric || '-')) +
         fieldBlock('Ist', Number.isFinite(currentValue) ? currentValue.toFixed(2) : '-') +
         fieldBlock('Schwelle', Number.isFinite(threshold) ? threshold.toFixed(2) : '-') +
-        fieldBlock('Ausgeloest', formatHandoverTimestamp(item && item.fired_at)) +
+        fieldBlock('Ausgelöst', formatHandoverTimestamp(item && item.fired_at)) +
         '</div>' +
         '<p class="handover-alert-message">' + escapeHtml(String(item && item.message || '-')) + '</p>' +
         '</article>';
@@ -1301,12 +1301,12 @@ export function scaleSelectedPool() {
   const poolId = String(state.selectedPoolId || '').trim();
   const input = qs('pool-scale-target');
   if (!poolId || !pool) {
-    policyHooks.setBanner('Kein Pool ausgewaehlt.', 'warn');
+    policyHooks.setBanner('Kein Pool ausgewählt.', 'warn');
     return Promise.resolve();
   }
   const targetValue = Number(input ? input.value : NaN);
   if (!Number.isFinite(targetValue) || targetValue <= 0) {
-    policyHooks.setBanner('Zielgroesse muss > 0 sein.', 'warn');
+    policyHooks.setBanner('Zielgröße muss > 0 sein.', 'warn');
     return Promise.resolve();
   }
   const minSize = Number(pool.min_pool_size || 0) || 0;
@@ -1373,22 +1373,22 @@ export function recycleSelectedPoolVm(vmid) {
 export function deleteSelectedPool(poolId) {
   const id = String(poolId || state.selectedPoolId || '').trim();
   if (!id) {
-    policyHooks.setBanner('Kein Pool ausgewaehlt.', 'warn');
+    policyHooks.setBanner('Kein Pool ausgewählt.', 'warn');
     return Promise.resolve();
   }
   const vmRows = (state.poolVmStates && state.poolVmStates[id]) || [];
   const vmCount = Array.isArray(vmRows) ? vmRows.length : 0;
   return policyHooks.requestConfirm({
-    title: 'Pool loeschen?',
-    message: 'Pool "' + id + '" wirklich loeschen? Betroffen: ' + String(vmCount) + ' VM-Slots.',
-    confirmLabel: 'Loeschen',
+    title: 'Pool löschen?',
+    message: 'Pool "' + id + '" wirklich löschen? Betroffen: ' + String(vmCount) + ' VM-Slots.',
+    confirmLabel: 'Löschen',
     danger: true
   }).then((ok) => {
     if (!ok) {
       return null;
     }
     return runSingleFlight('pool-delete:' + id, () => {
-      policyHooks.setBanner('Pool ' + id + ' wird geloescht ...', 'info');
+      policyHooks.setBanner('Pool ' + id + ' wird gelöscht ...', 'info');
       return request('/pools/' + encodeURIComponent(id), {
         method: 'DELETE'
       }).then(() => {
@@ -1403,7 +1403,7 @@ export function deleteSelectedPool(poolId) {
         }
         return policyHooks.loadDashboard();
       }).then(() => {
-        policyHooks.setBanner('Pool ' + id + ' geloescht.', 'ok');
+        policyHooks.setBanner('Pool ' + id + ' gelöscht.', 'ok');
       }).catch((error) => {
         policyHooks.setBanner('Pool-Loeschung fehlgeschlagen: ' + error.message, 'warn');
       });
@@ -1572,7 +1572,7 @@ export function renderPolicies() {
     return;
   }
   if (!state.policies.length) {
-    node.innerHTML = '<div class="empty-card">No policies found.</div>';
+    node.innerHTML = '<div class="empty-card">Keine Zuweisungsrichtlinien vorhanden.</div>';
     return;
   }
   node.innerHTML = state.policies.map((policy) => {
@@ -1698,9 +1698,9 @@ export function deleteSelectedPolicy() {
     return;
   }
   policyHooks.requestConfirm({
-    title: 'Policy loeschen?',
-    message: 'Policy "' + name + '" wirklich loeschen?',
-    confirmLabel: 'Loeschen',
+    title: 'Policy löschen?',
+    message: 'Policy "' + name + '" wirklich löschen?',
+    confirmLabel: 'Löschen',
     danger: true
   }).then((ok) => {
     if (!ok) {
@@ -1732,7 +1732,10 @@ export function useSelectedTemplate(templateId) {
   state.selectedTemplateId = id;
   renderPoolTemplateOptions();
   renderTemplateLibrary();
-  policyHooks.setBanner('Template ' + id + ' fuer den Pool-Wizard ausgewaehlt.', 'ok');
+  qs('pool-create-tab').click();
+  setPoolWizardStep(1);
+  qs('pool-create-tab').focus();
+  policyHooks.setBanner('Vorlage ' + id + ' für den neuen Pool ausgewählt.', 'ok');
 }
 
 export function rebuildSelectedTemplate(templateId) {
@@ -1740,7 +1743,7 @@ export function rebuildSelectedTemplate(templateId) {
     ? state.poolTemplates.find((item) => String(item.template_id || '').trim() === String(templateId || '').trim())
     : null;
   if (!template) {
-    policyHooks.setBanner('Template nicht gefunden.', 'warn');
+    policyHooks.setBanner('Vorlage nicht gefunden.', 'warn');
     return;
   }
   openTemplateBuilderModal(template.source_vmid || 0, template);
@@ -1749,20 +1752,20 @@ export function rebuildSelectedTemplate(templateId) {
 export function deleteSelectedTemplate(templateId) {
   const id = String(templateId || '').trim();
   if (!id) {
-    policyHooks.setBanner('Template nicht ausgewaehlt.', 'warn');
+    policyHooks.setBanner('Bitte eine Vorlage auswählen.', 'warn');
     return;
   }
   policyHooks.requestConfirm({
-    title: 'Template loeschen?',
-    message: 'Template "' + id + '" wirklich loeschen?',
-    confirmLabel: 'Loeschen',
+    title: 'Vorlage löschen?',
+    message: 'Vorlage "' + id + '" wirklich löschen?',
+    confirmLabel: 'Löschen',
     danger: true
   }).then((ok) => {
     if (!ok) {
       return;
     }
     runSingleFlight('template-delete:' + id, () => {
-      policyHooks.setBanner('Template ' + id + ' wird geloescht ...', 'info');
+      policyHooks.setBanner('Vorlage ' + id + ' wird gelöscht ...', 'info');
       return request('/pool-templates/' + encodeURIComponent(id), {
         method: 'DELETE'
       }).then(() => {
@@ -1771,7 +1774,7 @@ export function deleteSelectedTemplate(templateId) {
         }
         return policyHooks.loadDashboard();
       }).then(() => {
-        policyHooks.setBanner('Template ' + id + ' geloescht.', 'ok');
+        policyHooks.setBanner('Vorlage ' + id + ' gelöscht.', 'ok');
       }).catch((error) => {
         policyHooks.setBanner('Template-Loeschung fehlgeschlagen: ' + error.message, 'warn');
       });

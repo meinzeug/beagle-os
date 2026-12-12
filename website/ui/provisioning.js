@@ -12,9 +12,6 @@ const provisioningHooks = {
   loadDashboard() {
     return Promise.resolve();
   },
-  loadDetail() {
-    return Promise.resolve();
-  },
   addToActivityLog: defaultAddToActivityLog
 };
 
@@ -26,8 +23,7 @@ const provisionProgressState = {
 
 const QUICK_INTENTS = {
   thinclient: {
-    label: 'Thinclient VM mieten',
-    summary: 'Schneller Endpoint mit stabilem Desktop-Profil fuer Session-Betrieb.',
+    label: 'Thin-Client-VM mieten',
     defaults: {
       namePrefix: 'thinclient',
       memory: 4096,
@@ -40,7 +36,6 @@ const QUICK_INTENTS = {
   },
   dedicated: {
     label: 'Dedicated Server mieten',
-    summary: 'Hohe Ressourcen fuer exklusive Workloads mit Server-Profil.',
     defaults: {
       namePrefix: 'dedicated',
       memory: 32768,
@@ -113,18 +108,17 @@ function nextName(idPrefix, namePrefix) {
 }
 
 function renderQuickIntentDeck(idPrefix) {
-  return '' +
-    '<section class="provision-quick-deck" data-provision-quick-deck="' + escapeHtml(idPrefix) + '">' +
-    '  <div class="provision-quick-head">' +
-    '    <div><strong>One-Click Provisioning</strong><p>Wie Staubsauger bedienen: Profil antippen, VM wird sofort erstellt.</p></div>' +
-    '    <span class="provision-quick-badge">No Wizard</span>' +
-    '  </div>' +
-    '  <div class="provision-quick-actions">' +
-    '    <button type="button" class="button primary" data-provision-quick-intent="thinclient" data-provision-prefix="' + escapeHtml(idPrefix) + '" data-provision-quick-create="1">Thinclient VM mieten</button>' +
-    '    <button type="button" class="button primary" data-provision-quick-intent="dedicated" data-provision-prefix="' + escapeHtml(idPrefix) + '" data-provision-quick-create="1">Dedicated Server mieten</button>' +
-    '  </div>' +
-    '  <p class="muted provision-quick-note" data-provision-quick-note="' + escapeHtml(idPrefix) + '">Auto setzt Name, Ressourcen, Profil und ein starkes Gast-Passwort.</p>' +
-    '</section>';
+  const buttons = Object.entries(QUICK_INTENTS).map(([key, intent]) => {
+    const { memory, cores, disk } = intent.defaults;
+    return '<button type="button" class="button ghost provision-profile" data-provision-quick-intent="' + key +
+      '" data-provision-prefix="' + escapeHtml(idPrefix) + '" data-provision-quick-create="1">' +
+      '<strong>' + escapeHtml(intent.label) + '</strong><small>' + cores + ' vCPU · ' + (memory / 1024) + ' GiB RAM · ' + disk + ' GB</small></button>';
+  });
+  return '<details class="provision-quick-deck" data-provision-quick-deck="' + escapeHtml(idPrefix) + '">' +
+    '<summary>VM mit Standardprofil sofort erstellen</summary><div class="provision-quick-actions">' +
+    buttons.join('') + '</div><p class="provision-quick-note" data-provision-quick-note="' + escapeHtml(idPrefix) +
+    '">Ein Klick erstellt die VM mit automatisch vergebenem Namen und Gast-Passwort.</p></details>';
+
 }
 
 function ensureQuickIntentDeck(idPrefix) {
@@ -158,14 +152,15 @@ function applyQuickIntent(idPrefix, intentKey) {
   chooseSelectOption(desktopSelect, defaults.desktopHints || []);
   const note = document.querySelector('[data-provision-quick-note="' + CSS.escape(idPrefix) + '"]');
   if (note) {
-    note.textContent = (intent.label || intentKey) + ': Defaults gesetzt. Passwort wurde sicher generiert.';
+    note.textContent = (intent.label || intentKey) + ': Standardwerte geladen. Das Gast-Passwort wurde generiert.';
   }
-  provisioningHooks.setBanner((intent.label || intentKey) + ': One-Click Defaults vorbereitet.', 'info');
+  provisioningHooks.setBanner((intent.label || intentKey) + ': Standardwerte geladen.', 'info');
   return true;
 }
 
 export function runProvisionQuickIntent(intentKey, idPrefix, autoCreate) {
   const prefix = String(idPrefix || 'prov-');
+  if (!qs(prefix + 'node')?.options.length) loadProvisioningCatalog(prefix);
   if (!applyQuickIntent(prefix, intentKey)) {
     provisioningHooks.setBanner('One-Click Profil nicht gefunden.', 'warn');
     return;
@@ -175,7 +170,7 @@ export function runProvisionQuickIntent(intentKey, idPrefix, autoCreate) {
   }
 }
 
-export function loadProvisioningCatalog(idPrefix) {
+export function loadProvisioningCatalog(idPrefix, keepEdits = false) {
   const catalog = state.provisioningCatalog || {};
   const defaults = catalog.defaults || {};
   const nodes = Array.isArray(catalog.nodes) ? catalog.nodes : [];
@@ -191,14 +186,20 @@ export function loadProvisioningCatalog(idPrefix) {
       return;
     }
     if (!items.length) {
-      select.innerHTML = '<option value="">n/a</option>';
+      select.innerHTML = '<option value="">Keine Auswahl verfügbar</option>';
       return;
     }
+    const previousValue = select.value;
+    const previousDefault = Array.from(select.options).find(option => option.defaultSelected) || select.options[0];
+    const keepSelection = keepEdits && previousDefault && previousValue !== previousDefault.value;
     select.innerHTML = items.map((item) => {
       const value = String(valueFn(item));
       const label = String(labelFn(item));
       return '<option value="' + escapeHtml(value) + '"' + (value === String(selectedValue || '') ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
     }).join('');
+    if (keepSelection && Array.from(select.options).some(option => option.value === previousValue)) {
+      select.value = previousValue;
+    }
   }
 
   fillSelect(idPrefix + 'node', nodes, (item) => item.name || '', (item) => (item.name || 'node') + ' (' + (item.status || 'unknown') + ')', defaults.node || '');
@@ -207,41 +208,35 @@ export function loadProvisioningCatalog(idPrefix) {
   fillSelect(idPrefix + 'disk-storage', imagesStorages, (item) => item.id || '', (item) => (item.id || 'storage') + ' [' + (item.type || 'n/a') + ']', defaults.disk_storage || '');
   fillSelect(idPrefix + 'iso-storage', isoStorages, (item) => item.id || '', (item) => (item.id || 'storage') + ' [' + (item.type || 'n/a') + ']', defaults.iso_storage || '');
 
-  if (qs(idPrefix + 'vmid')) {
-    qs(idPrefix + 'vmid').value = String(defaults.next_vmid || '');
-  }
-  if (qs(idPrefix + 'name')) {
-    qs(idPrefix + 'name').value = defaults.next_vmid ? 'ubuntu-beagle-' + String(defaults.next_vmid) : '';
-  }
-  if (qs(idPrefix + 'memory')) {
-    qs(idPrefix + 'memory').value = String(defaults.memory || '4096');
-  }
-  if (qs(idPrefix + 'cores')) {
-    qs(idPrefix + 'cores').value = String(defaults.cores || '4');
-  }
-  if (qs(idPrefix + 'disk')) {
-    qs(idPrefix + 'disk').value = String(defaults.disk_gb || '64');
-  }
-  setInputValue(idPrefix + 'guest-access', 'managed');
-  if (qs(idPrefix + 'guest-user')) {
-    qs(idPrefix + 'guest-user').value = String(defaults.guest_user || 'beagle');
-  }
-  if (qs(idPrefix + 'guest-password')) {
-    qs(idPrefix + 'guest-password').value = '';
-  }
-  if (qs(idPrefix + 'extra-packages')) {
-    qs(idPrefix + 'extra-packages').value = '';
-  }
+  const inputDefaults = {
+    vmid: defaults.next_vmid || '',
+    name: defaults.next_vmid ? 'ubuntu-beagle-' + defaults.next_vmid : '',
+    memory: defaults.memory || 4096,
+    cores: defaults.cores || 4,
+    disk: defaults.disk_gb || 64,
+    'guest-user': defaults.guest_user || 'beagle',
+    'guest-password': '',
+    'extra-packages': ''
+  };
+  Object.entries(inputDefaults).forEach(([key, value]) => {
+    const field = qs(idPrefix + key);
+    if (!field) return;
+    const edited = keepEdits && field.value !== field.defaultValue;
+    field.defaultValue = String(value);
+    if (!edited) field.value = String(value);
+  });
+  if (!keepEdits) setInputValue(idPrefix + 'guest-access', 'managed');
   ensureQuickIntentDeck(idPrefix);
 }
 
 export function renderProvisioningWorkspace() {
   const catalog = state.provisioningCatalog || {};
   const recentRequests = Array.isArray(catalog.recent_requests) ? catalog.recent_requests : [];
-  loadProvisioningCatalog('prov-');
+  loadProvisioningCatalog('prov-', Boolean(state.token));
+  if (!state.token) loadProvisioningCatalog('prov-modal-');
   if (qs('provision-recent-body')) {
     if (!recentRequests.length) {
-      qs('provision-recent-body').innerHTML = '<tr><td colspan="5" class="empty-cell">Noch keine Provisioning-Requests vorhanden.</td></tr>';
+      qs('provision-recent-body').innerHTML = '<tr><td colspan="5" class="empty-cell">Bisher wurden keine Maschinen angelegt.</td></tr>';
     } else {
       qs('provision-recent-body').innerHTML = recentRequests.slice(0, 20).map((item) => {
         return '<tr data-vmid="' + escapeHtml(item.vmid || '') + '">' +
@@ -258,11 +253,10 @@ export function renderProvisioningWorkspace() {
 
 function provisioningStepDescriptors() {
   return [
-    { title: 'Konfiguration validieren', detail: 'Eingaben und Ziel-Provider werden geprueft.' },
-    { title: 'Provisioning Request senden', detail: 'Host API erstellt den Provisioning-Auftrag.' },
-    { title: 'VM wird auf dem Host angelegt', detail: 'Compute, Storage und Netzwerk werden vorbereitet.' },
-    { title: 'Inventar wird aktualisiert', detail: 'Dashboard und Laufzeitdaten werden synchronisiert.' },
-    { title: 'Detailansicht wird geladen', detail: 'Die neue VM wird direkt in der Console vorbereitet.' }
+    { title: 'Eingaben prüfen', detail: 'Host und VM-Einstellungen prüfen.' },
+    { title: 'Auftrag senden', detail: 'Der Manager übermittelt die Konfiguration.' },
+    { title: 'VM auf dem Host anlegen', detail: 'Der Host bereitet Rechenleistung, Speicher und Netzwerk vor.' },
+    { title: 'Inventar aktualisieren', detail: 'Der Manager lädt die aktuelle Maschinenliste.' }
   ];
 }
 
@@ -285,7 +279,7 @@ export function openProvisionProgressModal(vmName) {
     titleNode.textContent = 'VM wird erstellt: ' + String(vmName || 'Neue Beagle VM');
   }
   if (subtitleNode) {
-    subtitleNode.textContent = 'Der Workflow laeuft im Vordergrund mit Live-Schritten.';
+    subtitleNode.textContent = 'Die Schritte zeigen den Stand des Auftrags.';
   }
   if (messageNode) {
     messageNode.className = 'banner info provision-progress-banner';
@@ -297,12 +291,13 @@ export function openProvisionProgressModal(vmName) {
   }
   if (closeButton) {
     closeButton.disabled = true;
-    closeButton.textContent = 'Laeuft ...';
+    closeButton.textContent = 'Wird erstellt …';
   }
   stepsNode.innerHTML = descriptors.map((item, index) => {
-    return '<li class="provision-progress-step" data-provision-step="' + String(index) + '"><span class="step-dot"></span><div><strong>' + escapeHtml(item.title) + '</strong><p>' + escapeHtml(item.detail) + '</p></div><span class="step-state">pending</span></li>';
+    return '<li class="provision-progress-step" data-provision-step="' + String(index) + '"><span class="step-dot"></span><div><strong>' + escapeHtml(item.title) + '</strong><p>' + escapeHtml(item.detail) + '</p></div><span class="step-state">Ausstehend</span></li>';
   }).join('');
   modal.removeAttribute('hidden');
+  modal.setAttribute('aria-hidden', 'false');
   document.body.classList.add('modal-open');
 }
 
@@ -345,14 +340,16 @@ export function finishProvisionProgress(success, vmid, message) {
   const openVmButton = qs('provision-progress-open-vm');
   provisionProgressState.running = false;
   provisionProgressState.vmid = Number(vmid || 0) || null;
+  const title = qs('provision-progress-title');
+  if (title) title.textContent = success ? 'Bereitstellung gestartet' : 'Bereitstellung fehlgeschlagen';
   if (success) {
-    setProvisionProgressMessage(message || 'Provisioning erfolgreich gestartet.', 'ok');
+    setProvisionProgressMessage(message || 'Bereitstellung gestartet.', 'ok');
   } else {
     setProvisionProgressMessage(message || 'Provisioning fehlgeschlagen.', 'warn');
   }
   if (closeButton) {
     closeButton.disabled = false;
-    closeButton.textContent = success ? 'Schliessen' : 'Zurueck';
+    closeButton.textContent = 'Schließen';
   }
   if (openVmButton) {
     if (success && provisionProgressState.vmid) {
@@ -365,6 +362,13 @@ export function finishProvisionProgress(success, vmid, message) {
   }
 }
 
+export function openProvisionedVm() {
+  const vmid = provisionProgressState.vmid;
+  if (!vmid) return;
+  closeProvisionProgressModal(false);
+  window.location.hash = 'panel=inventory&vmid=' + vmid;
+}
+
 export function closeProvisionProgressModal(force) {
   const modal = qs('provision-progress-modal');
   let anyModalVisible = false;
@@ -375,6 +379,7 @@ export function closeProvisionProgressModal(force) {
     return;
   }
   modal.setAttribute('hidden', 'hidden');
+  modal.setAttribute('aria-hidden', 'true');
   const modals = document.querySelectorAll('.modal');
   for (let index = 0; index < modals.length; index += 1) {
     if (!modals[index].hasAttribute('hidden')) {
@@ -414,8 +419,10 @@ export function createProvisionedVmWithPrefix(idPrefix) {
     extra_packages: parseCommaList(qs(idPrefix + 'extra-packages') ? qs(idPrefix + 'extra-packages').value : ''),
     start: true
   };
+  const form = qs(formIdForPrefix(idPrefix));
+  if (form && !form.reportValidity()) return;
   if (!payload.node) {
-    provisioningHooks.setBanner('Provisioning: Node fehlt.', 'warn');
+    provisioningHooks.setBanner('Kein Zielhost verfügbar. Bitte den Katalog aktualisieren.', 'warn');
     return;
   }
   if (!payload.guest_password) {
@@ -430,20 +437,20 @@ export function createProvisionedVmWithPrefix(idPrefix) {
     closeProvisionModal();
   }
   openProvisionProgressModal(payload.name || ('vm-' + String(payload.vmid || 'auto')));
-  setProvisionProgressStep(0, 'active', 'laeuft');
-  setProvisionProgressMessage('Konfiguration wird geprueft ...', 'info');
+  setProvisionProgressStep(0, 'active', 'Läuft');
+  setProvisionProgressMessage('Konfiguration wird geprüft …', 'info');
   setProvisionCreateButtonsDisabled(true);
   return runSingleFlight('provision-create', () => {
     setProvisionProgressStep(0, 'done', 'ok');
-    setProvisionProgressStep(1, 'active', 'laeuft');
+    setProvisionProgressStep(1, 'active', 'Läuft');
     setProvisionProgressMessage('Provisioning-Request wird an den Host gesendet ...', 'info');
     provisioningHooks.setBanner('Provisioning: VM wird erstellt ...', 'info');
     return postJson('/provisioning/vms', payload, { __timeoutMs: 180000 }).then((response) => {
-      setInputValue(idPrefix + 'guest-access', 'managed');
+      loadProvisioningCatalog(idPrefix);
       const vm = response && response.provisioned_vm ? response.provisioned_vm : {};
       const vmid = Number(vm.vmid || payload.vmid || 0);
       setProvisionProgressStep(1, 'done', 'ok');
-      setProvisionProgressStep(2, 'active', 'laeuft');
+      setProvisionProgressStep(2, 'active', 'Läuft');
       setProvisionProgressMessage('Host meldet VM-Initialisierung fuer #' + String(vmid || '?') + ' ...', 'info');
       provisioningHooks.addToActivityLog('provision-create', vmid || null, 'ok', 'VM erstellt: ' + (payload.name || ''));
       provisioningHooks.setBanner('Provisioning gestartet fuer VM ' + (vmid || '?') + '.', 'ok');
@@ -459,29 +466,25 @@ export function createProvisionedVmWithPrefix(idPrefix) {
       }].concat(Array.isArray(state.provisioningCatalog.recent_requests) ? state.provisioningCatalog.recent_requests : []).slice(0, 20);
       renderProvisioningWorkspace();
       setProvisionProgressStep(2, 'done', 'ok');
-      setProvisionProgressStep(3, 'active', 'laeuft');
+      setProvisionProgressStep(3, 'active', 'Läuft');
       setProvisionProgressMessage('Dashboard und Inventar werden aktualisiert ...', 'info');
       return provisioningHooks.loadDashboard().then(() => {
         setProvisionProgressStep(3, 'done', 'ok');
-        setProvisionProgressStep(4, 'active', 'laeuft');
-        if (vmid) {
-          return provisioningHooks.loadDetail(vmid).then(() => {
-            setProvisionProgressStep(4, 'done', 'ok');
-            finishProvisionProgress(true, vmid, 'Provisioning fuer VM #' + String(vmid) + ' erfolgreich gestartet.');
-            return null;
-          });
-        }
-        setProvisionProgressStep(4, 'done', 'uebersprungen');
-        finishProvisionProgress(true, null, 'Provisioning gestartet. Es wurde keine VMID zurueckgegeben.');
-        return null;
+        finishProvisionProgress(true, vmid, vmid
+          ? 'Bereitstellung für VM #' + vmid + ' erfolgreich gestartet.'
+          : 'Bereitstellung gestartet. Der Host hat keine VM-ID gemeldet.');
+      }).catch(() => {
+        setProvisionProgressStep(3, 'error', 'Ausstehend');
+        finishProvisionProgress(true, vmid, 'Auftrag angenommen. Das Inventar ist derzeit nicht erreichbar.');
+
       });
     }).catch((error) => {
       if (provisionProgressState.stepIndex >= 0) {
-        setProvisionProgressStep(provisionProgressState.stepIndex, 'error', 'fehler');
+        setProvisionProgressStep(provisionProgressState.stepIndex, 'error', 'Fehler');
       }
-      finishProvisionProgress(false, null, 'Provisioning fehlgeschlagen: ' + error.message);
+      finishProvisionProgress(false, null, 'Bereitstellung fehlgeschlagen: ' + error.message);
       provisioningHooks.addToActivityLog('provision-create', null, 'warn', error.message);
-      provisioningHooks.setBanner('Provisioning fehlgeschlagen: ' + error.message, 'warn');
+      provisioningHooks.setBanner('Bereitstellung fehlgeschlagen: ' + error.message, 'warn');
     });
   }).finally(() => {
     setProvisionCreateButtonsDisabled(false);
@@ -500,6 +503,7 @@ export function openProvisionModal() {
   const modal = qs('provision-modal');
   if (modal) {
     modal.removeAttribute('hidden');
+    modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-open');
     loadProvisioningCatalog('prov-modal-');
     if (qs('prov-modal-name')) {
@@ -512,6 +516,7 @@ export function closeProvisionModal() {
   const modal = qs('provision-modal');
   if (modal) {
     modal.setAttribute('hidden', 'hidden');
+    modal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('modal-open');
   }
 }

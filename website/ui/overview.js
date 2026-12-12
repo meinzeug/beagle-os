@@ -13,12 +13,14 @@ function showUsage(key, used, total, showCapacity) {
     && typeof total === 'number' && Number.isFinite(total) && total > 0;
   meter.hidden = !known;
   if (!known) {
+    if (showCapacity) text('host-' + key + '-capacity', '');
     text('host-' + key + '-value', 'Keine Daten');
     return;
   }
   const percent = Math.min(100, Math.round(100 * used / total));
   meter.value = percent;
   const capacity = showCapacity ? number.format(used / 2 ** 30) + ' von ' + number.format(total / 2 ** 30) + ' GiB' : '';
+  if (showCapacity) text('host-' + key + '-capacity', capacity);
   meter.title = capacity || percent + ' %';
   meter.setAttribute('aria-valuetext', [capacity, percent + ' %'].filter(Boolean).join(' · '));
   text('host-' + key + '-value', percent + ' %');

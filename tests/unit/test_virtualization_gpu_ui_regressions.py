@@ -25,10 +25,11 @@ def test_gpu_card_events_are_bound_to_current_card_container() -> None:
 def test_gpu_wizard_payload_and_safety_ack_are_rendered() -> None:
     js = _read(VIRTUALIZATION_JS)
 
-    assert "gpu-wizard-steps" in js
+    assert 'for="gpu-action-vm-select"' in js
+    assert 'for="gpu-action-vmid"' in js
     assert "gpu-action-ack" in js
     assert "gpu-action-payload" in js
-    assert "Bestaetigung fehlt" in js
+    assert "Bestätigung fehlt" in js
     assert "postJson(path, payload)" in js
 
 

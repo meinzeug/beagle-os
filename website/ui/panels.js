@@ -21,9 +21,9 @@ export function configurePanels(nextHooks) {
   Object.assign(panelHooks, nextHooks || {});
 }
 
-export function applyTitle() {
+export function applyTitle(pageTitle) {
   const title = String(config.title || 'Beagle OS Web UI');
-  document.title = title;
+  document.title = pageTitle ? pageTitle + ' · ' + title : title;
   document.querySelectorAll('.console-hostname').forEach(node => {
     node.textContent = window.location.host;
   });
@@ -107,6 +107,7 @@ export function setAuthMode(connected) {
     setModalState(qs('onboarding-modal'), false);
   } else {
     document.body.classList.add('auth-modal-open');
+    if (!state.onboarding?.pending) setModalState(qs('auth-modal'), true);
   }
   updateSessionChrome();
 }
@@ -155,8 +156,10 @@ function closeTransientModalsForNavigation() {
     if (modal.classList.contains('auth-modal')) {
       return;
     }
-    if (typeof modal.close === 'function' && modal.open) {
-      modal.close();
+    if (modal instanceof HTMLDialogElement) {
+      if (modal.open) modal.close();
+      modal.hidden = false;
+      return;
     }
     modal.hidden = true;
     modal.setAttribute('aria-hidden', 'true');
@@ -173,12 +176,16 @@ export function requestConfirm(opts) {
     const acceptBtn = qs('confirm-accept');
     const cancelBtn = qs('confirm-cancel');
     if (!modal || !titleEl || !msgEl || !acceptBtn || !cancelBtn) {
-      resolve(window.confirm(String(options.message || 'Aktion ausfuehren?')));
+      resolve(window.confirm(String(options.message || 'Aktion ausführen?')));
       return;
     }
-    titleEl.textContent = String(options.title || 'Bitte bestaetigen');
-    msgEl.textContent = String(options.message || 'Aktion ausfuehren?');
-    acceptBtn.textContent = String(options.confirmLabel || 'Bestaetigen');
+    if (!modal.hidden) {
+      resolve(false);
+      return;
+    }
+    titleEl.textContent = String(options.title || 'Aktion bestätigen');
+    msgEl.textContent = String(options.message || 'Aktion ausführen?');
+    acceptBtn.textContent = String(options.confirmLabel || 'Bestätigen');
     cancelBtn.textContent = String(options.cancelLabel || 'Abbrechen');
     acceptBtn.classList.remove('danger', 'primary');
     acceptBtn.classList.add(options.danger ? 'danger' : 'primary');
@@ -190,7 +197,7 @@ export function requestConfirm(opts) {
       document.body.classList.remove('modal-open');
       acceptBtn.removeEventListener('click', onAccept);
       cancelBtn.removeEventListener('click', onCancel);
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('beagle:before-panel-change', onCancel);
       modal.removeEventListener('click', onBackdrop);
       resolve(Boolean(result));
     }
@@ -203,15 +210,6 @@ export function requestConfirm(opts) {
       close(false);
     }
 
-    function onKey(event) {
-      if (event.key === 'Escape') {
-        close(false);
-      }
-      if (event.key === 'Enter') {
-        close(true);
-      }
-    }
-
     function onBackdrop(event) {
       if (event.target === modal) {
         close(false);
@@ -220,11 +218,9 @@ export function requestConfirm(opts) {
 
     acceptBtn.addEventListener('click', onAccept);
     cancelBtn.addEventListener('click', onCancel);
-    document.addEventListener('keydown', onKey);
+    window.addEventListener('beagle:before-panel-change', onCancel);
     modal.addEventListener('click', onBackdrop);
-    window.setTimeout(() => {
-      acceptBtn.focus();
-    }, 30);
+    (options.danger ? cancelBtn : acceptBtn).focus();
   });
 }
 
@@ -268,6 +264,7 @@ export function setActivePanel(panelName, options) {
   }
   const meta = panelMeta[next] || panelMeta.overview;
   text('panel-crumb', next === 'overview' ? 'Übersicht' : meta.title);
+  applyTitle(meta.title);
   text('panel-title', meta.title);
   text('panel-description', meta.description);
   if (next.indexOf('settings_') === 0) {
@@ -291,18 +288,29 @@ export function setActivePanel(panelName, options) {
 }
 
 export function setActiveDetailPanel(panelName) {
-  const next = panelName || 'summary';
+  const tabs = Array.from(document.querySelectorAll('#detail-tabbar [role=tab]'));
+  const next = tabs.some(tab => tab.dataset.detailPanel === panelName) ? panelName : 'summary';
   state.activeDetailPanel = next;
   try {
     localStorage.setItem('beagle.ui.activeDetailPanel', next);
   } catch (error) {
     void error;
   }
-  document.querySelectorAll('[data-detail-panel]').forEach((node) => {
-    node.classList.toggle('detail-tab-active', node.getAttribute('data-detail-panel') === next);
+  tabs.forEach(tab => {
+    const key = tab.dataset.detailPanel;
+    const active = key === next;
+    tab.id = 'vm-tab-' + key;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    tab.classList.toggle('detail-tab-active', active);
   });
-  document.querySelectorAll('.detail-panel').forEach((node) => {
-    node.classList.toggle('detail-panel-active', node.getAttribute('data-detail-panel') === next);
+  document.querySelectorAll('#detail-stack .detail-panel').forEach(panel => {
+    const key = panel.dataset.detailPanel;
+    const tab = document.getElementById('vm-tab-' + key);
+    panel.id = 'vm-panel-' + key;
+    panel.setAttribute('aria-labelledby', tab.id);
+    tab.setAttribute('aria-controls', panel.id);
+    panel.classList.toggle('detail-panel-active', key === next);
   });
   syncHash();
 }
@@ -312,6 +320,9 @@ export function openAuthModal() {
     openOnboardingModal();
     return;
   }
+  const password = qs('auth-password');
+  if (password) password.type = 'password';
+  qs('toggle-password')?.setAttribute('aria-pressed', 'false');
   setModalState(qs('auth-modal'), true);
   document.body.classList.add('auth-modal-open');
   Promise.resolve(panelHooks.loadIdentityProviders()).catch((error) => {
@@ -370,7 +381,7 @@ export function closeOnboardingModal() {
     return;
   }
   setModalState(modal, false);
-  setModalState(qs('auth-modal'), true);
+  setModalState(qs('auth-modal'), !state.token);
 }
 
 export function fetchOnboardingStatus() {
@@ -431,7 +442,8 @@ export function completeOnboarding() {
     return Promise.resolve();
   }
   if (password !== passwordConfirm) {
-    setBanner('Onboarding: Passwort-Bestaetigung stimmt nicht ueberein.', 'warn');
+    setBanner('Die eingegebenen Passwörter stimmen nicht überein.', 'warn');
+    qs('onboarding-password-confirm')?.focus();
     return Promise.resolve();
   }
   return fetchWithTimeout(resolveApiTarget('/auth/onboarding/complete'), {

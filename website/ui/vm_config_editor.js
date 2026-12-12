@@ -583,9 +583,9 @@ function renderHardware(config) {
 function renderEnterpriseConsole() {
   return '' +
     '<section class="detail-section vm-enterprise-console" aria-label="Aenderungen">' +
-    '<div class="vm-enterprise-console-head"><div class="vm-enterprise-toolbar"><label><span>Suche</span><input type="search" name="vm_config_filter" data-vm-config-filter placeholder="memory, boot, net0"></label><label class="check-label"><input type="checkbox" name="vm_show_changed" data-vm-show-changed><span>Nur Aenderungen</span></label></div><div class="vm-enterprise-impact"><span data-vm-enterprise-risk="low">Risiko: niedrig</span><span data-vm-enterprise-restart="soft">Neustart: unkritisch</span></div></div>' +
+    '<div class="vm-enterprise-console-head"><div class="vm-enterprise-toolbar"><label><span>Suche</span><input type="search" name="vm_config_filter" data-vm-config-filter placeholder="memory, boot, net0"></label><label class="check-label"><input type="checkbox" name="vm_show_changed" data-vm-show-changed><span>Nur Änderungen</span></label></div><div class="vm-enterprise-impact"><span data-vm-enterprise-risk="low">Risiko: niedrig</span><span data-vm-enterprise-restart="soft">Neustart: unkritisch</span></div></div>' +
     '<div class="vm-enterprise-summary"><div><strong data-vm-change-count>0</strong><span>Aenderungen</span></div><div><strong data-vm-warning-count>0</strong><span>Hinweise</span></div><div><strong data-vm-filter-count>0</strong><span>sichtbar</span></div></div>' +
-    '<p class="vm-enterprise-change-list" data-vm-change-list>Noch keine Aenderungen.</p>' +
+    '<p class="vm-enterprise-change-list" data-vm-change-list>Noch keine Änderungen.</p>' +
     '</section>';
 }
 
@@ -593,7 +593,7 @@ function renderModeSwitcher(mode) {
   const simpleActive = mode !== 'pro';
   return '' +
     '<section class="detail-section vm-mode-switcher" aria-label="Bedienmodus">' +
-    '<div class="vm-mode-switcher-head"><strong>Bedienmodus</strong><div class="vm-mode-switcher-buttons" role="tablist" aria-label="VM Konfigurationsmodus">' +
+    '<div class="vm-mode-switcher-head"><strong>Bedienmodus</strong><div class="vm-mode-switcher-buttons" role="group" aria-label="VM Konfigurationsmodus">' +
     '<button type="button" data-vm-mode="simple" aria-pressed="' + (simpleActive ? 'true' : 'false') + '" class="' + (simpleActive ? 'is-active' : '') + '">Einfach</button>' +
     '<button type="button" data-vm-mode="pro" aria-pressed="' + (!simpleActive ? 'true' : 'false') + '" class="' + (!simpleActive ? 'is-active' : '') + '">Profi</button>' +
     '</div></div></section>';
@@ -601,7 +601,7 @@ function renderModeSwitcher(mode) {
 
 function renderInterfaces(interfaces) {
   if (!Array.isArray(interfaces) || !interfaces.length) return '';
-  let html = '<section class="detail-section"><h3>Guest Agent Interfaces</h3>';
+  let html = '<section class="detail-section"><h3>Netzwerkschnittstellen des Gasts</h3>';
   interfaces.forEach((iface) => {
     const addrs = (iface['ip-addresses'] || []).map((addr) => String(addr['ip-address'] || '') + (addr.prefix ? '/' + addr.prefix : '')).join(', ');
     html += fieldBlock(String(iface.name || ''), addrs || 'n/a');
@@ -629,7 +629,7 @@ export class VmConfigEditor {
 
   render() {
     let html = '<form class="vm-config-editor vm-config-editor-v2" data-vm-config-editor data-vmid="' + escapeHtml(String(this.vmid)) + '">';
-    html += '<section class="detail-section vm-config-hero"><div class="section-head"><div><h3>VM Konfiguration</h3><p class="muted">VM #' + escapeHtml(String(this.vmid)) + '</p></div><button type="submit" class="primary">Speichern</button></div><div class="banner banner-info" data-vm-config-status hidden></div></section>';
+    html += '<section class="detail-section vm-config-hero"><div class="section-head"><div><h3>VM Konfiguration</h3><p class="muted">VM #' + escapeHtml(String(this.vmid)) + '</p></div><button type="submit" class="button primary">Speichern</button></div><div class="banner banner-info" data-vm-config-status hidden></div></section>';
     html += renderModeSwitcher(this.mode);
     html += renderEnterpriseConsole();
     OPTION_GROUPS.forEach((group) => {
@@ -852,7 +852,7 @@ export class VmConfigEditor {
     const warningCount = form.querySelector('[data-vm-warning-count]');
     if (warningCount) warningCount.textContent = String(warnings.length);
     const listNode = form.querySelector('[data-vm-change-list]');
-    if (listNode) listNode.textContent = changed.length ? 'Aenderungsumfang: ' + changed.slice(0, 14).join(', ') + (changed.length > 14 ? ' ...' : '') : 'Noch keine Aenderungen.';
+    if (listNode) listNode.textContent = changed.length ? 'Aenderungsumfang: ' + changed.slice(0, 14).join(', ') + (changed.length > 14 ? ' ...' : '') : 'Noch keine Änderungen.';
     const highest = changed.reduce((acc, key) => Math.max(acc, this.severityForKey(key) === 'high' ? 3 : this.severityForKey(key) === 'medium' ? 2 : 1), 1);
     const riskNode = form.querySelector('[data-vm-enterprise-risk]');
     if (riskNode) {
@@ -955,7 +955,7 @@ export class VmConfigEditor {
   save(form) {
     const payload = this.collect(form);
     if (!Object.keys(payload.updates).length && !payload.delete.length) {
-      this.setLocalStatus(form, 'Keine Aenderungen.', 'info');
+      this.setLocalStatus(form, 'Keine Änderungen.', 'info');
       return Promise.resolve(null);
     }
     const button = form.querySelector('button[type="submit"]');

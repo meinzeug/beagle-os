@@ -16,7 +16,7 @@ function renderAccessState(container) {
     return false;
   }
   if (!hasPermission('settings:read')) {
-    container.innerHTML = '<div class="empty-card">Keine Berechtigung fuer Energie-Daten. Erforderlich: settings:read.</div>';
+    container.innerHTML = '<div class="empty-card">Keine Berechtigung für Energie-Daten. Erforderlich: settings:read.</div>';
     return false;
   }
   return true;
@@ -61,13 +61,13 @@ function rankingRow(item, unitLabel = 'kWh') {
 }
 
 function greenHourTile(item) {
-  const hour = String(item.hour ?? 0).padStart(2, '0');
+  const hour = escapeHtml(String(item.hour ?? 0).padStart(2, '0'));
   const intensity = Number(item.estimated_co2_grams_per_kwh ?? 0);
   const price = Number(item.estimated_electricity_price_per_kwh ?? 0);
   const active = Boolean(item.is_green_hour);
   const classes = ['green-hour-tile', active ? 'is-green' : 'is-neutral', item.active_now ? 'is-current' : ''].filter(Boolean).join(' ');
   return `<div class="${classes}" title="${hour}:00 · ${intensity.toFixed(1)} g/kWh · ${price.toFixed(4)} €/kWh">
-    <div class="green-hour-hour">${hour}</div>
+    <div class="green-hour-hour">${hour}:00</div>
     <div class="muted-text">${intensity.toFixed(0)} g</div>
     <div class="muted-text">${price.toFixed(2)} €</div>
   </div>`;
@@ -80,7 +80,7 @@ export async function renderEnergyDashboard() {
   if (!compactMode && state.activePanel !== 'energy') return;
   if (!renderAccessState(container)) return;
 
-  container.innerHTML = '<p class="loading">Lade Energiedaten…</p>';
+  container.innerHTML = '<p class="loading" role="status">Lade Energiedaten…</p>';
   const canWriteSettings = hasPermission('settings:write');
 
   let nodes = [];
@@ -98,7 +98,7 @@ export async function renderEnergyDashboard() {
       request('/energy/config').catch(() => ({ carbon_config: {}, scheduler: {} }))
     ]);
   } catch (err) {
-    container.innerHTML = `<p class="error">Fehler: ${escapeHtml(String(err.message ?? err))}</p>`;
+    container.innerHTML = `<p class="banner warn" role="status">Fehler: ${escapeHtml(String(err.message ?? err))}</p>`;
     return;
   }
 
@@ -106,46 +106,46 @@ export async function renderEnergyDashboard() {
     ? `<div class="power-bars">${nodes.map(powerBar).join('')}</div>`
     : '<div class="empty-card">Keine Node-Daten.</div>';
 
-  if (compactMode) {
-    const totalKwh = Array.isArray(trend) ? trend.reduce((sum, item) => sum + (Number(item.energy_kwh ?? item.month_kwh ?? 0) || 0), 0) : 0;
-    const totalCost = Array.isArray(trend) ? trend.reduce((sum, item) => sum + (Number(item.energy_cost_eur ?? 0) || 0), 0) : 0;
-    const highestNode = nodes.slice().sort((left, right) => Number(right.power_watts || right.current_watts || 0) - Number(left.power_watts || left.current_watts || 0))[0] || null;
-    const greenHourRows = Array.isArray(greenHours?.hourly) ? greenHours.hourly : [];
-    container.innerHTML = `
+  const totalKwh = Array.isArray(trend) ? trend.reduce((sum, item) => sum + (Number(item.total_kwh ?? item.energy_kwh ?? item.month_kwh ?? 0) || 0), 0) : 0;
+  const totalCost = Array.isArray(trend) ? trend.reduce((sum, item) => sum + (Number(item.total_cost_eur ?? item.energy_cost_eur ?? 0) || 0), 0) : 0;
+  const highestNode = nodes.slice().sort((left, right) => Number(right.current_power_w ?? 0) - Number(left.current_power_w ?? 0))[0] || null;
+  const greenHourRows = Array.isArray(greenHours?.hourly) ? greenHours.hourly : [];
+  const metrics = `
       <div class="ops-summary-grid">
         <div class="ops-summary-metric"><span>Nodes</span><strong>${escapeHtml(String(nodes.length))}</strong></div>
-        <div class="ops-summary-metric"><span>Monats-kWh</span><strong>${escapeHtml(totalKwh.toFixed(1))}</strong></div>
+        <div class="ops-summary-metric"><span>Verbrauch im Verlauf (kWh)</span><strong>${escapeHtml(totalKwh.toFixed(1))}</strong></div>
         <div class="ops-summary-metric"><span>Kosten</span><strong>${escapeHtml(totalCost.toFixed(2))} €</strong></div>
-        <div class="ops-summary-metric"><span>Green Hours</span><strong>${escapeHtml(String(greenHourRows.length))}</strong></div>
-      </div>
+        <div class="ops-summary-metric"><span>Grüne Stunden pro Tag</span><strong>${escapeHtml(String(greenHourRows.filter(row => row.is_green_hour).length))}</strong></div>
+      </div>`;
+  if (compactMode) {
+    container.innerHTML = `${metrics}
       <div class="ops-summary-foot">
         <span class="muted-text">${highestNode ? `Peak: ${escapeHtml(String(highestNode.node_id || highestNode.name || '-'))}` : 'Noch keine verwertbaren Energie-Daten.'}</span>
-        <button class="button ghost small" type="button" data-open-panel="energy">Energie oeffnen</button>
+        <button class="button ghost small" type="button" data-open-panel="energy">Energie öffnen</button>
       </div>`;
     return;
   }
 
   const trendRows = Array.isArray(trend) ? trend.map(co2TrendRow).join('') : '';
   const trendHtml = trendRows
-    ? `<table class="data-table">
+    ? `<div class="table-wrap"><table class="data-table">
         <thead><tr><th>Monat</th><th>kWh</th><th>CO₂ (kg)</th><th>Kosten</th></tr></thead>
         <tbody>${trendRows}</tbody>
-      </table>`
+      </table></div>`
     : '<div class="empty-card">Kein CO₂-Verlauf verfügbar.</div>';
   const highestNodes = Array.isArray(rankings?.highest_nodes) ? rankings.highest_nodes : [];
   const lowestNodes = Array.isArray(rankings?.lowest_nodes) ? rankings.lowest_nodes : [];
   const mostIntensiveVms = Array.isArray(rankings?.most_intensive_vms) ? rankings.most_intensive_vms : [];
   const mostEfficientVms = Array.isArray(rankings?.most_efficient_vms) ? rankings.most_efficient_vms : [];
-  const greenHourRows = Array.isArray(greenHours?.hourly) ? greenHours.hourly : [];
-  const rankingTable = (title, rows, unitLabel) => `<section class="panel-section">
+  const rankingTable = (title, rows, unitLabel) => `<section class="report-card">
       <h3>${title}</h3>
-      ${rows.length > 0 ? `<table class="data-table">
+      ${rows.length > 0 ? `<div class="table-wrap"><table class="data-table">
         <thead><tr><th>Objekt</th><th>Kontext</th><th>Verbrauch</th><th>Kosten</th></tr></thead>
         <tbody>${rows.map((row) => rankingRow(row, unitLabel)).join('')}</tbody>
-      </table>` : '<div class="empty-card">Keine Ranking-Daten.</div>'}
+      </table></div>` : '<div class="empty-card">Keine Ranking-Daten.</div>'}
     </section>`;
 
-  const csrdBtn = `<button class="btn btn-secondary" id="csrd-export-btn">
+  const csrdBtn = `<button class="button ghost" id="csrd-export-btn">
     CSRD-Report exportieren
   </button>`;
   const carbon = config?.carbon_config || {};
@@ -154,40 +154,40 @@ export async function renderEnergyDashboard() {
   const co2Csv = Array.isArray(hourlyProfile?.co2_grams_per_kwh) ? hourlyProfile.co2_grams_per_kwh.join(',') : '';
   const priceCsv = Array.isArray(hourlyProfile?.electricity_price_per_kwh) ? hourlyProfile.electricity_price_per_kwh.join(',') : '';
 
-  container.innerHTML = `
-    <section class="panel-section">
+  container.innerHTML = `${metrics}
+    <section class="report-card">
       <h3>Node-Leistungsaufnahme</h3>
       ${powersHtml}
     </section>
-    <section class="panel-section">
+    <section class="report-card">
       <h3>CO₂-Verlauf</h3>
       ${trendHtml}
       <div class="panel-actions">${csrdBtn}</div>
     </section>
-    <section class="panel-section">
+    <section class="report-card">
       <h3>Grüne Stunden Heatmap</h3>
-      <div class="muted-text">Konfigurierter Green-Window-Fokus auf Basis aktueller Carbon- und Strompreis-Konfiguration.</div>
+      <div class="muted-text">Die Stundenwerte zeigen CO₂ in g/kWh und den Strompreis in €/kWh. Grüne Felder markieren bevorzugte Betriebszeiten.</div>
       <div class="green-hours-grid">
-        ${greenHourRows.map((item) => greenHourTile(item)).join('')}
+        ${greenHourRows.length ? greenHourRows.map(greenHourTile).join('') : '<div class="empty-card">Kein Stundenprofil vorhanden.</div>'}
       </div>
     </section>
     ${rankingTable('Höchster Node-Verbrauch', highestNodes, 'kWh')}
     ${rankingTable('Niedrigster Node-Verbrauch', lowestNodes, 'kWh')}
     ${rankingTable('Energieintensivste VMs', mostIntensiveVms, 'kWh')}
     ${rankingTable('Effizienteste VMs', mostEfficientVms, 'kWh')}
-    <section class="panel-section">
-      <h3>Carbon- und Green-Scheduling-Konfiguration</h3>
+    <section class="report-card">
+      <h3>Strommix und Betriebszeiten</h3>
       <div class="detail-grid">
         <label>CO₂ g/kWh<input id="energy-co2" type="number" step="0.1" value="${escapeHtml(String(carbon.co2_grams_per_kwh ?? 400))}"></label>
         <label>Strom €/kWh<input id="energy-price" type="number" step="0.0001" value="${escapeHtml(String(carbon.electricity_price_per_kwh ?? 0.3))}"></label>
-        <label>Prewarm Minuten<input id="scheduler-prewarm-minutes" type="number" step="1" min="5" max="180" value="${escapeHtml(String(scheduler.prewarm_minutes_ahead ?? 15))}"></label>
+        <label>Vorlaufzeit zum Vorwärmen (Minuten)<input id="scheduler-prewarm-minutes" type="number" step="1" min="5" max="180" value="${escapeHtml(String(scheduler.prewarm_minutes_ahead ?? 15))}"></label>
         <label class="checkbox-row"><input id="scheduler-green-enabled" type="checkbox" ${scheduler.green_scheduling_enabled ? 'checked' : ''}> Green Scheduling aktiv</label>
-        <label class="detail-grid-wide">CO₂ Stundenprofil CSV (24 Werte)<input id="energy-hourly-co2" type="text" value="${escapeHtml(co2Csv)}" placeholder="400,390,380,..."></label>
-        <label class="detail-grid-wide">Strompreis Stundenprofil CSV (24 Werte)<input id="energy-hourly-price" type="text" value="${escapeHtml(priceCsv)}" placeholder="0.30,0.29,0.28,..."></label>
+        <label class="detail-grid-wide">CO₂ je Stunde (24 Werte, g/kWh)<input id="energy-hourly-co2" type="text" value="${escapeHtml(co2Csv)}" placeholder="400,390,380,..."></label>
+        <label class="detail-grid-wide">Strompreis je Stunde (24 Werte, €/kWh)<input id="energy-hourly-price" type="text" value="${escapeHtml(priceCsv)}" placeholder="0.30,0.29,0.28,..."></label>
       </div>
       <div class="panel-actions">
-        <button class="btn btn-primary" id="energy-config-save-btn" ${canWriteSettings ? '' : 'disabled'}>Konfiguration speichern</button>
-        <button class="btn btn-secondary" id="energy-hourly-import-btn" ${canWriteSettings ? '' : 'disabled'}>Stundenprofil importieren</button>
+        <button class="button primary" id="energy-config-save-btn" ${canWriteSettings ? '' : 'disabled'}>Konfiguration speichern</button>
+        <button class="button ghost" id="energy-hourly-import-btn" ${canWriteSettings ? '' : 'disabled'}>Stundenprofil importieren</button>
       </div>
     </section>`;
 

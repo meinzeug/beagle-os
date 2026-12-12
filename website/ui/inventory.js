@@ -390,6 +390,9 @@ export function renderInventory() {
   }
   updateInventoryWorkspaceLayout(rows.length);
   if (!rows.length) {
+    const selectAll = qs('inventory-select-all');
+    selectAll.checked = false;
+    selectAll.indeterminate = false;
     const message = state.inventoryUnavailable
       ? 'Das VM-Inventar konnte nicht geladen werden.'
       : 'Keine passenden Beagle-VMs gefunden.';
@@ -436,7 +439,7 @@ export function renderInventory() {
       '  <span class="vm-card-icon" aria-hidden="true">' + iconVm + '</span>' +
       '  <div class="vm-card-content">' +
       '    <div class="vm-card-primary">' +
-      '      <strong class="vm-card-name" title="' + escapeHtml(profile.name || ('VM ' + vmid)) + '">' + escapeHtml(profile.name || ('VM ' + vmid)) + '</strong>' +
+      '      <button class="vm-card-name" type="button" data-vm-detail="' + escapeHtml(vmid) + '">' + escapeHtml(profile.name || ('VM ' + vmid)) + '</button>' +
       '      <span class="vm-card-id">#' + escapeHtml(vmid) + '</span>' +
       '    </div>' +
       '    <div class="vm-card-secondary">' +
@@ -450,7 +453,6 @@ export function renderInventory() {
         chip(humanRoleLabel(role), role === 'desktop' ? 'info' : 'muted') +
       '  </div>' +
       '  <div class="vm-card-actions">' +
-        '    <button type="button" class="vm-card-btn vm-card-primary-action" data-vm-detail="' + escapeHtml(vmid) + '" title="Details öffnen" aria-label="Details öffnen">' + iconInfo + '</button>' +
         '    <button type="button" class="vm-card-btn inv-action-start" data-vm-power="start" data-vmid="' + escapeHtml(vmid) + '" title="Starten" aria-label="Starten"' + (canStart ? '' : ' disabled') + '>' + iconPlay + '</button>' +
         '    <details class="vm-card-menu">' +
         '      <summary title="Weitere Aktionen" aria-label="Weitere Aktionen">' + iconMore + '</summary>' +
@@ -471,9 +473,8 @@ export function renderInventory() {
       '</div>';
   }).join('');
   if (qs('inventory-select-all')) {
-    qs('inventory-select-all').checked = rows.length > 0 && rows.every((vm) => {
-      return state.selectedVmids.indexOf(profileOf(vm).vmid) !== -1;
-    });
+    qs('inventory-select-all').checked = selectedCount === rows.length;
+    qs('inventory-select-all').indeterminate = selectedCount > 0 && selectedCount < rows.length;
   }
   updateBulkUiState();
 }

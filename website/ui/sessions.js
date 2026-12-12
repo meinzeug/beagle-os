@@ -151,7 +151,9 @@ function encodeSessionId(sessionId) {
 function updatePresetButtons(preset) {
   const selected = canonicalPreset(preset);
   document.querySelectorAll('[data-stream-preset]').forEach((button) => {
-    button.classList.toggle('is-active', canonicalPreset(button.getAttribute('data-stream-preset') || '') === selected);
+    const active = canonicalPreset(button.getAttribute('data-stream-preset') || '') === selected;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
   });
 }
 
@@ -199,6 +201,7 @@ function openTuneModal(session) {
   }
   const profile = session.stream_profile && typeof session.stream_profile === 'object' ? session.stream_profile : {};
   fillTuneForm(profile, canonicalPreset(profile.preset || 'balanced'));
+  qs('stream-tune-feedback').hidden = true;
   setModalHidden(qs('stream-tune-modal'), false);
 }
 
@@ -241,6 +244,14 @@ function saveTuneProfile() {
   if (!sessionId) {
     return Promise.resolve();
   }
+  const form = qs('stream-tune-form');
+  if (!form.checkValidity()) {
+    form.closest('details').open = true;
+    form.reportValidity();
+    return Promise.resolve();
+  }
+  const feedback = qs('stream-tune-feedback');
+  feedback.hidden = true;
   const saveButton = qs('stream-tune-save');
   if (saveButton) {
     saveButton.disabled = true;
@@ -250,6 +261,8 @@ function saveTuneProfile() {
     closeTuneModal();
     return reloadSessionsPanel().then(() => payload);
   }).catch((error) => {
+    feedback.hidden = false;
+    feedback.textContent = 'Das Profil konnte nicht gespeichert werden. ' + error.message;
     sessionHooks.setBanner('Stream-Einstellung fehlgeschlagen: ' + String(error && error.message ? error.message : error), 'warn');
     throw error;
   }).finally(() => {
@@ -348,7 +361,7 @@ export function renderSessionsPanel() {
     const metrics = item.stream_health && typeof item.stream_health === 'object' ? item.stream_health : null;
     const selectedClass = sid === state.selectedSessionId ? ' active' : '';
     return '<tr class="session-row' + selectedClass + '" data-session-id="' + escapeHtml(sid) + '">' +
-      '<td class="mono">' + escapeHtml(sid) + '</td>' +
+      '<td><button class="session-select" type="button" aria-pressed="' + String(sid === state.selectedSessionId) + '">' + escapeHtml(sid) + '</button></td>' +
       '<td>' + escapeHtml(String(item.user_id || '-')) + '</td>' +
       '<td>' + escapeHtml(String(item.pool_id || '-')) + '</td>' +
       '<td>' + escapeHtml(String(item.vmid || '-')) + '</td>' +
@@ -403,8 +416,10 @@ export function bindSessionsEvents() {
       if (!row) {
         return;
       }
+      const keepFocus = row.contains(document.activeElement);
       state.selectedSessionId = String(row.getAttribute('data-session-id') || '');
       renderSessionsPanel();
+      if (keepFocus) tableBody.querySelector('.session-select[aria-pressed="true"]')?.focus();
     });
   }
 

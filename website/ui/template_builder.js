@@ -7,31 +7,14 @@ const templateBuilderHooks = {
   addToActivityLog() {},
   loadDashboard() {
     return Promise.resolve();
-  },
-  loadDetail() {
-    return Promise.resolve();
   }
 };
 
-const templateBuilderProgressState = {
-  running: false,
-  vmid: null,
-  phaseTimer: null
-};
-
+const templateBuilderProgressState = { running: false };
 const TEMPLATE_PROGRESS_STEPS = [
-  { title: 'Input validieren', detail: 'Template-Parameter werden geprueft.' },
-  { title: 'Sysprep/Seal', detail: 'Guest wird bereinigt (cloud-init/sysprep).' },
-  { title: 'Backing-Image exportieren', detail: 'qcow2 wird als Template-Artefakt gespeichert.' },
-  { title: 'Metadaten persistieren', detail: 'Template wird im Katalog registriert.' }
+  { title: 'Eingaben geprüft', detail: 'Quell-VM und Vorlagenname stehen fest.' },
+  { title: 'Vorlage auf dem Host erstellen', detail: 'VM-Abbild vorbereiten, exportieren und im Katalog registrieren.' }
 ];
-
-function clearPhaseTimer() {
-  if (templateBuilderProgressState.phaseTimer) {
-    window.clearTimeout(templateBuilderProgressState.phaseTimer);
-    templateBuilderProgressState.phaseTimer = null;
-  }
-}
 
 function hasVisibleModal() {
   const modals = document.querySelectorAll('.modal');
@@ -49,6 +32,7 @@ function closeTemplateBuilderModalInternal() {
     return;
   }
   modal.setAttribute('hidden', 'hidden');
+  modal.setAttribute('aria-hidden', 'true');
   if (!hasVisibleModal()) {
     document.body.classList.remove('modal-open');
   }
@@ -86,17 +70,6 @@ function setTemplateProgressStep(stepIndex, status, detail) {
   }
 }
 
-function markTemplateProgressRunning() {
-  clearPhaseTimer();
-  setTemplateProgressStep(1, 'active', 'running');
-  setTemplateProgressMessage('Sysprep/Seal wird ausgefuehrt ...', 'info');
-  templateBuilderProgressState.phaseTimer = window.setTimeout(() => {
-    setTemplateProgressStep(1, 'done', 'done');
-    setTemplateProgressStep(2, 'active', 'running');
-    setTemplateProgressMessage('Backing-Image Export laeuft ...', 'info');
-  }, 1100);
-}
-
 function openTemplateProgressModal(templateName) {
   const modal = qs('template-builder-progress-modal');
   const list = qs('template-builder-progress-steps');
@@ -107,47 +80,41 @@ function openTemplateProgressModal(templateName) {
     return;
   }
   templateBuilderProgressState.running = true;
-  clearPhaseTimer();
   if (title) {
-    title.textContent = 'Template wird erstellt: ' + String(templateName || 'Neues Template');
+    title.textContent = String(templateName || 'Neue Vorlage');
   }
   if (subtitle) {
-    subtitle.textContent = 'Sysprep/Seal und Export laufen auf dem Host.';
+    subtitle.textContent = 'Vorlage erstellen';
   }
   list.innerHTML = TEMPLATE_PROGRESS_STEPS.map((step, index) => {
     return '<li class="provision-progress-step" data-template-step="' + String(index) + '">' +
-      '<span class="step-dot"></span><div><strong>' + String(step.title) + '</strong><p>' + String(step.detail) + '</p></div><span class="step-state">pending</span></li>';
+      '<span class="step-dot"></span><div><strong>' + String(step.title) + '</strong><p>' + String(step.detail) + '</p></div><span class="step-state">Ausstehend</span></li>';
   }).join('');
-  setTemplateProgressStep(0, 'active', 'running');
-  setTemplateProgressMessage('Template-Builder wird gestartet ...', 'info');
+  setTemplateProgressStep(0, 'done', 'Erledigt');
+  setTemplateProgressStep(1, 'active', 'Läuft');
+  setTemplateProgressMessage('Warte auf Rückmeldung vom Host …', 'info');
   if (closeButton) {
     closeButton.disabled = true;
-    closeButton.textContent = 'Laeuft ...';
+    closeButton.textContent = 'Läuft …';
   }
   modal.removeAttribute('hidden');
+  modal.setAttribute('aria-hidden', 'false');
   document.body.classList.add('modal-open');
-  window.setTimeout(() => {
-    setTemplateProgressStep(0, 'done', 'done');
-    markTemplateProgressRunning();
-  }, 200);
 }
 
 function finishTemplateProgress(success, message) {
   const closeButton = qs('template-builder-progress-close');
-  clearPhaseTimer();
   templateBuilderProgressState.running = false;
   if (success) {
-    setTemplateProgressStep(1, 'done', 'done');
-    setTemplateProgressStep(2, 'done', 'done');
-    setTemplateProgressStep(3, 'done', 'done');
+    setTemplateProgressStep(1, 'done', 'Erledigt');
     setTemplateProgressMessage(message || 'Template erfolgreich erstellt.', 'ok');
   } else {
-    setTemplateProgressStep(3, 'error', 'failed');
-    setTemplateProgressMessage(message || 'Template-Erstellung fehlgeschlagen.', 'warn');
+    setTemplateProgressStep(1, 'error', 'Fehlgeschlagen');
+    setTemplateProgressMessage(message || 'Vorlage konnte nicht erstellt werden.', 'warn');
   }
   if (closeButton) {
     closeButton.disabled = false;
-    closeButton.textContent = 'Schliessen';
+    closeButton.textContent = 'Schließen';
   }
 }
 
@@ -159,8 +126,8 @@ function closeTemplateProgressModalInternal(force) {
   if (templateBuilderProgressState.running && !force) {
     return;
   }
-  clearPhaseTimer();
   modal.setAttribute('hidden', 'hidden');
+  modal.setAttribute('aria-hidden', 'true');
   if (!hasVisibleModal()) {
     document.body.classList.remove('modal-open');
   }
@@ -239,6 +206,7 @@ export function openTemplateBuilderModal(vmid, seed) {
     qs('template-notes').value = template && template.notes ? String(template.notes) : '';
   }
   modal.removeAttribute('hidden');
+  modal.setAttribute('aria-hidden', 'false');
   document.body.classList.add('modal-open');
 }
 
@@ -253,11 +221,11 @@ export function closeTemplateBuilderProgressModal() {
 export function createTemplateFromModal() {
   const payload = collectTemplatePayload();
   if (!payload.source_vmid) {
-    templateBuilderHooks.setBanner('Source VMID fehlt.', 'warn');
+    templateBuilderHooks.setBanner('Bitte eine Quell-VM auswählen.', 'warn');
     return;
   }
   if (!payload.template_name) {
-    templateBuilderHooks.setBanner('Template-Name ist erforderlich.', 'warn');
+    templateBuilderHooks.setBanner('Bitte einen Namen für die Vorlage eingeben.', 'warn');
     return;
   }
 
@@ -271,17 +239,16 @@ export function createTemplateFromModal() {
       body: JSON.stringify(payload)
     }).then((result) => {
       const templateId = String(result && result.template_id || payload.template_id || payload.template_name || 'template');
-      finishTemplateProgress(true, 'Template ' + templateId + ' erfolgreich erstellt.');
+      finishTemplateProgress(true, 'Vorlage ' + templateId + ' erfolgreich erstellt.');
       templateBuilderHooks.addToActivityLog('template-create', payload.source_vmid, 'ok', templateId);
-      templateBuilderHooks.setBanner('Template ' + templateId + ' erstellt.', 'ok');
-      return Promise.all([
-        templateBuilderHooks.loadDashboard({ force: true }),
-        templateBuilderHooks.loadDetail(payload.source_vmid)
-      ]);
+      templateBuilderHooks.setBanner('Vorlage ' + templateId + ' erstellt.', 'ok');
+      return Promise.resolve(templateBuilderHooks.loadDashboard({ force: true })).catch(() => {
+        templateBuilderHooks.setBanner('Vorlage erstellt. Der Katalog konnte nicht aktualisiert werden.', 'warn');
+      });
     }).catch((error) => {
-      finishTemplateProgress(false, 'Template-Erstellung fehlgeschlagen: ' + error.message);
+      finishTemplateProgress(false, 'Vorlage konnte nicht erstellt werden: ' + error.message);
       templateBuilderHooks.addToActivityLog('template-create', payload.source_vmid, 'warn', error.message);
-      templateBuilderHooks.setBanner('Template-Erstellung fehlgeschlagen: ' + error.message, 'warn');
+      templateBuilderHooks.setBanner('Vorlage konnte nicht erstellt werden: ' + error.message, 'warn');
     });
   });
 }

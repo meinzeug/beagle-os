@@ -3,7 +3,8 @@ import { escapeHtml, qs } from './dom.js';
 import { hasPermission, state } from './state.js';
 
 const kioskHooks = {
-  setBanner() {}
+  setBanner() {},
+  requestConfirm() { return Promise.resolve(false); }
 };
 
 export function configureKioskController(nextHooks) {
@@ -11,7 +12,7 @@ export function configureKioskController(nextHooks) {
 }
 
 function formatRemaining(seconds) {
-  if (seconds < 0) return '∞';
+  if (seconds < 0) return 'Unbegrenzt';
   if (seconds === 0) return 'Abgelaufen';
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
@@ -36,7 +37,7 @@ function gpuValue(streamHealth) {
   }
   const parts = [];
   if (util !== null && util !== undefined && util !== '') parts.push(`${util} %`);
-  if (temp !== null && temp !== undefined && temp !== '') parts.push(`${temp} C`);
+  if (temp !== null && temp !== undefined && temp !== '') parts.push(`${temp} °C`);
   return parts.join(' / ');
 }
 
@@ -64,11 +65,11 @@ function extensionButtons(session) {
     .filter((item, idx, all) => Number.isFinite(item) && item > 0 && all.indexOf(item) === idx)
     .sort((a, b) => a - b);
   return options.map((minutes) => `<button
-        class="btn-sm"
+        type="button" class="button ghost small"
         data-action="extend-kiosk-session"
         data-vmid="${escapeHtml(String(session.vm_id ?? ''))}"
         data-minutes="${escapeHtml(String(minutes))}"
-        title="Session um ${escapeHtml(String(minutes))} Minuten verlaengern"
+        aria-label="Sitzung der VM ${escapeHtml(String(session.vm_id))} um ${escapeHtml(String(minutes))} Minuten verlängern"
       >+${escapeHtml(String(minutes))}m</button>`).join('');
 }
 
@@ -83,26 +84,26 @@ function sessionRow(session) {
   const alertChips = sessionAlertChips(streamHealth);
   const extendActions = extensionButtons(session);
   return `<tr>
-    <td>${escapeHtml(String(session.vm_id ?? ''))}</td>
-    <td>${escapeHtml(session.user_id ?? '-')}</td>
-    <td>${escapeHtml(session.pool_id ?? '-')}</td>
-    <td>
+    <td data-label="VM">${escapeHtml(String(session.vm_id ?? ''))}</td>
+    <td data-label="Benutzer">${escapeHtml(session.user_id ?? '-')}</td>
+    <td data-label="Pool">${escapeHtml(session.pool_id ?? '-')}</td>
+    <td data-label="Spiel">
       <div>${escapeHtml(title)}</div>
       ${alertChips ? `<div class="gaming-alert-list">${alertChips}</div>` : ''}
     </td>
-    <td class="tone-${tone}">${escapeHtml(remaining)}</td>
-    <td>${escapeHtml(fps)}</td>
-    <td>${escapeHtml(rtt)}</td>
-    <td>${escapeHtml(gpu)}</td>
-    <td>
+    <td data-label="Restzeit" class="tone-${tone}">${escapeHtml(remaining)}</td>
+    <td data-label="FPS">${escapeHtml(fps)}</td>
+    <td data-label="RTT">${escapeHtml(rtt)}</td>
+    <td data-label="GPU">${escapeHtml(gpu)}</td>
+    <td data-label="Aktionen"><div class="button-row compact-row">
       ${extendActions}
       <button
-        class="btn-sm btn-danger"
+        type="button" class="button danger small"
         data-action="end-kiosk-session"
         data-vmid="${escapeHtml(String(session.vm_id ?? ''))}"
-        title="Session beenden und VM zuruecksetzen"
-      >Beenden + Reset</button>
-    </td>
+        aria-label="Sitzung beenden und VM ${escapeHtml(String(session.vm_id))} zurücksetzen"
+      >Beenden und zurücksetzen</button>
+    </div></td>
   </tr>`;
 }
 
@@ -116,11 +117,11 @@ export async function renderKioskController() {
   }
 
   if (!hasPermission('kiosk:operate')) {
-    container.innerHTML = '<div class="empty-card">Keine Berechtigung fuer Kiosk-Sessions. Erforderlich: kiosk:operate.</div>';
+    container.innerHTML = '<div class="empty-card">Für Kiosk-Sitzungen fehlt die Berechtigung <code>kiosk:operate</code>.</div>';
     return;
   }
 
-  container.innerHTML = '<p class="loading">Lade Kiosk-Sessions…</p>';
+  container.innerHTML = '<p class="loading">Kiosk-Sitzungen werden geladen …</p>';
 
   let sessions = [];
   try {
@@ -132,13 +133,13 @@ export async function renderKioskController() {
   }
 
   if (sessions.length === 0) {
-    container.innerHTML = '<div class="empty-card">Keine aktiven Kiosk-Sessions.</div>';
+    container.innerHTML = '<div class="empty-card">Aktuell sind keine Kiosk-Sitzungen aktiv.</div>';
     return;
   }
 
   const rows = sessions.map(sessionRow).join('');
   container.innerHTML = `
-    <table class="data-table">
+    <table class="data-table kiosk-session-table" aria-label="Aktive Kiosk-Sitzungen">
       <thead>
         <tr>
           <th>VM</th>
@@ -167,7 +168,7 @@ export async function renderKioskController() {
           body: JSON.stringify({ minutes })
         });
         const remaining = formatRemaining(Number(payload.time_remaining_seconds ?? -1));
-        kioskHooks.setBanner(`Session fuer VM ${vmId} um ${minutes} Minuten verlaengert (${remaining} verbleibend).`, 'ok');
+        kioskHooks.setBanner(`Sitzung der VM ${vmId} um ${minutes} Minuten verlängert (${remaining} verbleibend).`, 'ok');
         renderKioskController();
       } catch (err) {
         kioskHooks.setBanner(`Fehler: ${err.message ?? err}`, 'warn');
@@ -179,11 +180,17 @@ export async function renderKioskController() {
   container.querySelectorAll('[data-action="end-kiosk-session"]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const vmId = btn.dataset.vmid;
-      if (!confirm(`Kiosk-Session fuer VM ${vmId} wirklich beenden und die VM auf den Template-Stand zuruecksetzen?`)) return;
+      const confirmed = await kioskHooks.requestConfirm({
+        title: 'Kiosk-Sitzung beenden',
+        message: `Die Sitzung wird beendet und VM ${vmId} auf den Stand der Vorlage zurückgesetzt.`,
+        confirmLabel: 'Beenden und zurücksetzen',
+        danger: true
+      });
+      if (!confirmed) return;
       btn.disabled = true;
       try {
         await request(`/pools/kiosk/sessions/${vmId}/end`, { method: 'POST' });
-        kioskHooks.setBanner(`Session fuer VM ${vmId} beendet und Reset angestossen.`, 'ok');
+        kioskHooks.setBanner(`Sitzung der VM ${vmId} beendet. Das Zurücksetzen wurde gestartet.`, 'ok');
         renderKioskController();
       } catch (err) {
         kioskHooks.setBanner(`Fehler: ${err.message ?? err}`, 'warn');

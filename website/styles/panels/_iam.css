@@ -40,3 +40,20 @@
 .scim-endpoint, .scim-hint { font-size: 0.83rem; color: var(--text-muted); }
 .scim-endpoint code, .scim-hint code { background: var(--bg); border-radius: 3px; padding: 0 4px; font-size: 0.78rem; word-break: break-all; }
 .status-chip.off { background: var(--bg-elevated); color: var(--text-muted); border: 1px solid var(--border); }
+
+#iam-section .iam-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.iam-column { min-width: 0; }
+.iam-column .field { min-width: 0; }
+.iam-row-link, .session-select { padding: 3px 0; border: 0; font: 600 13px/1.4 var(--font); color: var(--accent-text); background: transparent; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.iam-row-link:hover, .session-select:hover { text-decoration: underline; }
+#iam-section .iam-detail-drawer, #iam-section .idp-card { background: var(--bg-card); }
+#iam-section .tenant-id { color: var(--text); }
+#iam-section .idp-type-badge { color: var(--accent-text); background: var(--accent-soft); }
+#iam-section .idp-cards-grid { grid-template-columns: repeat(auto-fill, minmax(min(265px, 100%), 1fr)); }
+@media (max-width: 1050px) {
+  #iam-section .iam-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  #iam-section .iam-editor-grid { grid-template-columns: minmax(0, 1fr); }
+  #iam-section .iam-column { padding: 12px; }
+}

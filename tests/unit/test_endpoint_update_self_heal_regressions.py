@@ -699,7 +699,8 @@ def test_webui_update_panel_warns_when_endpoint_rebuild_is_recommended() -> None
     assert "Thinclient/Live-USB neu bauen empfohlen" in script
     assert "compatibility.rebuild_recommended" in script
     assert "Runtime-Health fehlgeschlagen" in script
-    assert "GitHub / Release Quelle" in script
+    assert "<h3>Release-Quelle</h3>" in script
+    assert "source.repo_url" in script
     assert "Stable Release" in script
     assert "Rolling Head" in script
 

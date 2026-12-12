@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/styles.css?v=8.3.20">
   </head>
   <body class="auth-only">
+    <a class="skip-main" href="#panel-title">Zum Seiteninhalt</a>
     <!-- Hidden SVG icon sprite -->
     <svg class="svg-sprite" width="0" height="0" aria-hidden="true">
       <defs>
@@ -50,6 +51,7 @@
 
         <symbol id="i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h4"/></symbol>
 
+        <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
       </defs>
     </svg>
 
@@ -58,9 +60,9 @@
       <div class="auth-dialog confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
         <div class="auth-dialog-head">
           <div>
-            <span class="eyebrow">Ersteinrichtung</span>
-            <h2 id="onboarding-title">Beagle Server Onboarding</h2>
-            <p>Dieser Host wurde frisch installiert. Lege jetzt den ersten Administrator an, bevor die Konsole freigeschaltet wird.</p>
+            <span class="setup-mark"><img src="/assets/beagle-mark.webp" alt="" width="32" height="32"> Beagle OS</span>
+            <h2 id="onboarding-title">Administratorkonto anlegen</h2>
+            <p>Mit diesem Konto verwaltest du den Server und meldest dich nach der Einrichtung an.</p>
           </div>
         </div>
         <div class="login-feedback" id="onboarding-feedback" role="status" hidden></div>
@@ -68,26 +70,26 @@
           <div class="auth-form-grid">
             <label class="field field-wide">
               <span>Administrator</span>
-              <input id="onboarding-username" type="text" autocomplete="username" placeholder="admin">
+              <input id="onboarding-username" type="text" autocomplete="username" placeholder="admin" required autocapitalize="none" spellcheck="false">
             </label>
             <label class="field">
               <span>Passwort</span>
               <input id="onboarding-password" type="password" autocomplete="new-password" placeholder="Mind. 8 Zeichen" minlength="8" required>
             </label>
             <label class="field">
-              <span>Passwort bestaetigen</span>
-              <input id="onboarding-password-confirm" type="password" autocomplete="new-password" placeholder="Wiederholen">
+              <span>Passwort bestätigen</span>
+              <input id="onboarding-password-confirm" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" required>
             </label>
           </div>
           <div class="button-row auth-button-row">
-            <button class="button primary" id="onboarding-complete" type="button">Onboarding abschliessen</button>
+            <button class="button primary" id="onboarding-complete" type="submit">Konto anlegen</button>
           </div>
         </form>
       </div>
     </div>
 
     <!-- Login modal -->
-    <div class="modal auth-modal" id="auth-modal" aria-hidden="true">
+    <div class="modal auth-modal" id="auth-modal" aria-hidden="true" hidden>
       <div class="auth-dialog login-layout" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <div class="login-cover">
           <span class="brand-lockup"><img src="/assets/beagle-mark.webp" alt="" width="38" height="38"><strong>Beagle <span>OS</span></strong></span>
@@ -107,7 +109,9 @@
           <form id="auth-form">
             <div class="login-fields">
               <label class="field"><span>Benutzername</span><input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-              <label class="field"><span>Passwort</span><input id="auth-password" type="password" autocomplete="current-password"></label>
+              <div class="login-password"><label class="field"><span>Passwort</span><input id="auth-password" type="password" autocomplete="current-password"></label>
+                <button class="password-toggle" id="toggle-password" type="button" aria-controls="auth-password" aria-pressed="false" aria-label="Passwort anzeigen"><svg class="ui-icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+              </div>
             </div>
             <div class="login-feedback" id="auth-feedback" role="status" hidden></div>
             <button class="button primary login-submit" id="connect-button" type="submit"><span id="connect-label">Anmelden</span> <svg class="ui-icon" aria-hidden="true"><use href="#i-right"/></svg></button>
@@ -136,18 +140,19 @@
           <button class="key-button" id="close-command-palette" type="button" aria-label="Suche schließen">Esc</button>
         </header>
         <ul id="command-results" role="listbox" aria-label="Suchergebnisse"></ul>
-        <p id="command-empty" hidden>Keine passenden Ergebnisse.</p>
+        <p id="command-empty" hidden>Keine passenden Ergebnisse. Versuche einen Seitennamen oder eine VM-ID.</p>
+        <footer class="command-help"><span><kbd>↑</kbd> <kbd>↓</kbd> auswählen</span><span><kbd>Enter</kbd> öffnen</span></footer>
       </div>
     </dialog>
 
     <!-- Generic confirm modal (replaces window.confirm) -->
     <div class="modal" id="confirm-modal" aria-hidden="true" hidden>
-      <div class="modal-dialog confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-        <div class="confirm-title" id="confirm-title">Bitte bestaetigen</div>
+      <div class="modal-dialog confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <h2 class="confirm-title" id="confirm-title">Aktion bestätigen</h2>
         <div class="confirm-message" id="confirm-message">Aktion ausfuehren?</div>
         <div class="button-row">
           <button class="button ghost" id="confirm-cancel" type="button">Abbrechen</button>
-          <button class="button primary" id="confirm-accept" type="button">Bestaetigen</button>
+          <button class="button primary" id="confirm-accept" type="button">Bestätigen</button>
         </div>
       </div>
     </div>
@@ -156,35 +161,38 @@
       <div class="modal-dialog stream-tune-dialog" role="dialog" aria-modal="true" aria-labelledby="stream-tune-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Stream</span>
-            <h2 id="stream-tune-title">Bild fluessig einstellen</h2>
-            <p id="stream-tune-session-label">Waehle zuerst aus, wie schnell die Internetleitung ist.</p>
+
+            <h2 id="stream-tune-title">Streaming-Profil</h2>
+            <p id="stream-tune-session-label">Bild und Ton für die ausgewählte Sitzung einstellen.</p>
           </div>
-          <button class="icon-button" id="stream-tune-close" type="button" aria-label="Schliessen">×</button>
+          <button class="icon-button" id="stream-tune-close" type="button" aria-label="Schließen">×</button>
         </div>
-        <div class="stream-preset-grid" role="group" aria-label="Verbindung auswaehlen">
-          <button class="stream-preset" type="button" data-stream-preset="auto"><strong>Automatisch</strong><span>Passt Qualitaet dynamisch an</span></button>
-          <button class="stream-preset" type="button" data-stream-preset="lan-ultra"><strong>LAN Ultra</strong><span>Maximal direkt im lokalen Netz</span></button>
-          <button class="stream-preset" type="button" data-stream-preset="smooth"><strong>Fluessig</strong><span>60 FPS bei stabiler Leitung</span></button>
-          <button class="stream-preset" type="button" data-stream-preset="balanced"><strong>Balance</strong><span>Ruhiges Bild fuer Alltag</span></button>
+        <div class="stream-preset-grid" role="group" aria-label="Streaming-Profil wählen">
+          <button class="stream-preset" type="button" data-stream-preset="auto"><strong>Automatisch</strong><span>Bildqualität automatisch regeln</span></button>
+          <button class="stream-preset" type="button" data-stream-preset="lan-ultra"><strong>LAN Ultra</strong><span>Höchste Qualität im lokalen Netz</span></button>
+          <button class="stream-preset" type="button" data-stream-preset="smooth"><strong>Flüssig</strong><span>60 FPS bei stabiler Leitung</span></button>
+          <button class="stream-preset" type="button" data-stream-preset="balanced"><strong>Balance</strong><span>Ausgewogenes Bild im Alltag</span></button>
           <button class="stream-preset" type="button" data-stream-preset="economy"><strong>Sparsam</strong><span>Weniger Bandbreite und Last</span></button>
           <button class="stream-preset" type="button" data-stream-preset="survival"><strong>Notfall</strong><span>Robust bei schwacher Verbindung</span></button>
         </div>
+        <details class="tune-advanced"><summary>Bild, Ton und Netzwerk anpassen</summary>
         <form class="stream-tune-grid" id="stream-tune-form">
-          <label class="field"><span>Aufloesung</span><select id="stream-tune-resolution" class="input-select"><option value="auto">Automatisch</option><option value="1280x720">HD</option><option value="1600x900">HD+</option><option value="1920x1080">Full HD</option><option value="2560x1440">QHD</option><option value="3840x2160">4K</option></select></label>
+          <label class="field"><span>Auflösung</span><select id="stream-tune-resolution" class="input-select"><option value="auto">Automatisch</option><option value="1280x720">HD</option><option value="1600x900">HD+</option><option value="1920x1080">Full HD</option><option value="2560x1440">QHD</option><option value="3840x2160">4K</option></select></label>
           <label class="field"><span>Bilder pro Sekunde</span><input id="stream-tune-fps" type="number" min="24" max="120" step="1"></label>
-          <label class="field"><span>Bildrate</span><input id="stream-tune-bitrate" type="number" min="1500" max="60000" step="500"></label>
+          <label class="field"><span>Bitrate (kbit/s)</span><input id="stream-tune-bitrate" type="number" min="1500" max="60000" step="1"></label>
           <label class="field"><span>Videocodec</span><select id="stream-tune-codec" class="input-select"><option value="H.264">H.264</option><option value="H.265">H.265</option><option value="AV1">AV1</option></select></label>
           <label class="field"><span>Dekoder</span><select id="stream-tune-decoder" class="input-select"><option value="auto">Automatisch</option><option value="software">Kompatibel</option><option value="hardware">Hardware</option></select></label>
           <label class="field"><span>Audio</span><select id="stream-tune-audio" class="input-select"><option value="stereo">Stereo</option><option value="mono">Mono</option><option value="off">Aus</option><option value="surround">Surround</option></select></label>
-          <label class="field"><span>Paketgroesse</span><input id="stream-tune-packet" type="number" min="900" max="1400" step="10"></label>
-          <label class="field inline-check"><input id="stream-tune-frame-pacing" type="checkbox"><span>Ruhigeres Bild</span></label>
+          <label class="field"><span>Paketgröße (Byte)</span><input id="stream-tune-packet" type="number" min="900" max="1400" step="1"></label>
+          <label class="field inline-check"><input id="stream-tune-frame-pacing" type="checkbox"><span>Gleichmäßige Bildausgabe</span></label>
           <label class="field inline-check"><input id="stream-tune-vsync" type="checkbox"><span>Tearing vermeiden</span></label>
         </form>
-        <div class="stream-tune-hint" id="stream-tune-hint">Die Aenderung wird an den Thinclient geschickt und der Stream startet mit den neuen Werten neu.</div>
+        </details>
+        <div id="stream-tune-feedback" class="banner warn" role="status" hidden></div>
+        <div class="stream-tune-hint" id="stream-tune-hint">Beim Anwenden startet der Thin Client den Stream mit diesen Einstellungen neu.</div>
         <div class="button-row stream-tune-actions">
           <button class="button ghost" id="stream-tune-cancel" type="button">Abbrechen</button>
-          <button class="button primary" id="stream-tune-save" type="button">Anwenden</button>
+          <button class="button primary" id="stream-tune-save" type="button">Profil anwenden</button>
         </div>
       </div>
     </div>
@@ -195,9 +203,9 @@
           <div>
             <span class="eyebrow" id="artifact-modal-state">LIVE BUILD</span>
             <h2 id="artifact-build-modal-title">Artefakt-Build</h2>
-            <p id="artifact-modal-detail">Der Serverstatus wird live geladen.</p>
+            <p id="artifact-modal-detail">Fortschritt, Prozesse und Ausgabedateien des aktuellen Builds.</p>
           </div>
-          <button class="icon-button" id="artifact-modal-close" type="button" aria-label="Schliessen">×</button>
+          <button class="icon-button" id="artifact-modal-close" type="button" aria-label="Schließen">×</button>
         </div>
         <div class="artifact-build-modal-grid">
           <section class="artifact-build-modal-main">
@@ -206,8 +214,8 @@
                 <span>Aktuelle Phase</span>
                 <strong id="artifact-modal-phase">wartet</strong>
               </div>
-              <div class="settings-build-bar" aria-hidden="true"><span id="artifact-modal-progress-bar"></span></div>
-              <p id="artifact-modal-hint">SSE aktualisiert diesen Dialog live.</p>
+              <progress class="ops-build-progress" id="artifact-modal-progress-bar" max="100" value="0" aria-label="Build-Fortschritt"></progress>
+              <p id="artifact-modal-hint">Auf den ersten Status warten …</p>
               <div class="settings-build-meta">
                 <span>Fortschritt: <strong id="artifact-modal-progress">—</strong></span>
                 <span>Laufzeit: <strong id="artifact-modal-elapsed">—</strong></span>
@@ -220,7 +228,7 @@
               <button class="button primary" id="artifact-modal-start" type="button">Build starten</button>
               <button class="button danger" id="artifact-modal-stop" type="button">Aktuellen Build stoppen</button>
               <button class="button primary" id="artifact-modal-restart" type="button">Sauber neu starten</button>
-              <button class="button ghost" id="artifact-modal-watchdog" type="button">Watchdog pruefen</button>
+              <button class="button ghost" id="artifact-modal-watchdog" type="button">Build-Überwachung prüfen</button>
             </div>
           </section>
           <aside class="artifact-build-modal-side">
@@ -236,13 +244,13 @@
             <span class="info-label">GitHub</span>
             <strong id="artifact-modal-github-repo">—</strong>
             <span id="artifact-modal-github-branch">—</span>
-            <a id="artifact-modal-github-link" href="#" target="_blank" rel="noopener" aria-disabled="true">Repository oeffnen</a>
+            <a id="artifact-modal-github-link" href="#" target="_blank" rel="noopener" aria-disabled="true">Repository öffnen</a>
           </div>
           <div class="artifact-build-context-card">
             <span class="info-label">Commit</span>
             <strong id="artifact-modal-current-commit">—</strong>
             <span id="artifact-modal-remote-commit">—</span>
-            <a id="artifact-modal-commit-link" href="#" target="_blank" rel="noopener" aria-disabled="true">Commit oeffnen</a>
+            <a id="artifact-modal-commit-link" href="#" target="_blank" rel="noopener" aria-disabled="true">Commit öffnen</a>
           </div>
           <div class="artifact-build-context-card">
             <span class="info-label">Repo-Update</span>
@@ -262,7 +270,7 @@
           <div class="artifact-build-context-card">
             <span class="info-label">Workflow</span>
             <strong id="artifact-modal-workflow">—</strong>
-            <a id="artifact-modal-workflow-link" href="#" target="_blank" rel="noopener" aria-disabled="true">Actions oeffnen</a>
+            <a id="artifact-modal-workflow-link" href="#" target="_blank" rel="noopener" aria-disabled="true">Actions öffnen</a>
           </div>
         </section>
         <section class="artifact-live-detail" aria-label="Server-Live-Details">
@@ -314,29 +322,49 @@
       <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="provision-modal-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Provisioning</span>
-            <h2 id="provision-modal-title">Neue Beagle VM erstellen</h2>
+
+            <h2 id="provision-modal-title">Virtuelle Maschine erstellen</h2>
           </div>
-          <button class="icon-button" id="close-provision-modal" type="button" aria-label="Schliessen">×</button>
+          <button class="icon-button" id="close-provision-modal" type="button" aria-label="Schließen">×</button>
         </div>
         <form class="provision-grid" id="provision-modal-grid" novalidate>
-          <label class="field"><span>Node</span><select id="prov-modal-node" class="input-select"></select></label>
-          <label class="field"><span>VMID</span><input id="prov-modal-vmid" type="number" min="100" step="1" placeholder="auto"></label>
-          <label class="field"><span>Name</span><input id="prov-modal-name" type="text" placeholder="ubuntu-beagle-123"></label>
-          <label class="field"><span>Desktop-Design</span><select id="prov-modal-desktop" class="input-select"></select></label>
-          <label class="field"><span>RAM (MiB)</span><input id="prov-modal-memory" type="number" min="2048" step="256" placeholder="4096"></label>
-          <label class="field"><span>Cores</span><input id="prov-modal-cores" type="number" min="2" step="1" placeholder="4"></label>
-          <label class="field"><span>Disk (GB)</span><input id="prov-modal-disk" type="number" min="32" step="1" placeholder="64"></label>
-          <label class="field"><span>Bridge</span><select id="prov-modal-bridge" class="input-select"></select></label>
-          <label class="field"><span>Disk Storage</span><select id="prov-modal-disk-storage" class="input-select"></select></label>
-          <label class="field"><span>ISO Storage</span><select id="prov-modal-iso-storage" class="input-select"></select></label>
-          <label class="field"><span>Guest User</span><input id="prov-modal-guest-user" type="text" autocomplete="username" placeholder="beagle"></label>
-          <label class="field"><span>Rechte im Mietdesktop</span><select id="prov-modal-guest-access"><option value="managed">Verwaltetes Benutzerkonto</option><option value="vm-admin">Volles sudo in dieser VM</option></select></label>
-                  <label class="field"><span>Guest Passwort</span><input id="prov-modal-guest-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mind. 8 Zeichen"></label>
-          <label class="field field-wide"><span>Extra Pakete (komma-separiert)</span><input id="prov-modal-extra-packages" type="text" placeholder="htop,vim,steam-devices"></label>
+          <fieldset class="provision-group">
+            <legend>Maschine</legend>
+            <div class="provision-fields">
+              <label class="field"><span>Name</span><input id="prov-modal-name" type="text" placeholder="ubuntu-beagle-123"></label>
+              <label class="field"><span>Desktop-Design</span><select id="prov-modal-desktop" class="input-select"></select></label>
+              <label class="field"><span>Host</span><select id="prov-modal-node" class="input-select"></select></label>
+              <label class="field"><span>VM-ID</span><input id="prov-modal-vmid" type="number" min="100" step="1" placeholder="Automatisch"></label>
+            </div>
+          </fieldset>
+          <fieldset class="provision-group">
+            <legend>Ausstattung</legend>
+            <div class="provision-fields">
+              <label class="field"><span>CPU-Kerne</span><input id="prov-modal-cores" type="number" min="2" step="1" placeholder="4"></label>
+              <label class="field"><span>RAM (MiB)</span><input id="prov-modal-memory" type="number" min="2048" step="256" placeholder="4096"></label>
+              <label class="field"><span>Festplatte (GB)</span><input id="prov-modal-disk" type="number" min="32" step="1" placeholder="64"></label>
+            </div>
+          </fieldset>
+          <fieldset class="provision-group">
+            <legend>Zugang zum Gast</legend>
+            <div class="provision-fields">
+              <label class="field"><span>Benutzername</span><input id="prov-modal-guest-user" type="text" autocomplete="username" placeholder="beagle"></label>
+              <label class="field"><span>Passwort</span><input id="prov-modal-guest-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mind. 8 Zeichen"></label>
+              <label class="field"><span>Rechte im Mietdesktop</span><select id="prov-modal-guest-access"><option value="managed">Verwaltetes Benutzerkonto</option><option value="vm-admin">Volles sudo in dieser VM</option></select></label>
+            </div>
+          </fieldset>
+          <fieldset class="provision-group">
+            <legend>Speicher und Netzwerk</legend>
+            <div class="provision-fields">
+              <label class="field"><span>VM-Speicher</span><select id="prov-modal-disk-storage" class="input-select"></select></label>
+              <label class="field"><span>ISO-Speicher</span><select id="prov-modal-iso-storage" class="input-select"></select></label>
+              <label class="field"><span>Netzwerkbrücke</span><select id="prov-modal-bridge" class="input-select"></select></label>
+              <label class="field field-wide"><span>Zusätzliche Pakete, durch Kommas getrennt</span><input id="prov-modal-extra-packages" type="text" placeholder="htop,vim,steam-devices"></label>
+            </div>
+          </fieldset>
         </form>
         <div class="button-row provision-modal-buttons">
-          <button class="button ghost" id="provision-modal-reset" type="button">Defaults laden</button>
+          <button class="button ghost" id="provision-modal-reset" type="button">Standardwerte laden</button>
           <button class="button ghost" id="provision-modal-cancel" type="button">Abbrechen</button>
           <button class="button primary" id="provision-modal-create" type="button">VM erstellen</button>
         </div>
@@ -348,21 +376,18 @@
       <div class="modal-dialog provision-progress-dialog" role="dialog" aria-modal="true" aria-labelledby="provision-progress-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Provisioning laeuft</span>
-            <h2 id="provision-progress-title">VM wird erstellt ...</h2>
-            <p id="provision-progress-subtitle">Bitte die Seite nicht verlassen. Die Schritte werden live aktualisiert.</p>
+
+            <h2 id="provision-progress-title">VM wird erstellt …</h2>
+            <p id="provision-progress-subtitle">Die Konsole zeigt den Fortschritt für diese VM.</p>
           </div>
         </div>
-        <div class="provision-progress-hero" aria-hidden="true">
-          <div class="provision-progress-spinner"></div>
-          <div class="provision-progress-glow"></div>
-        </div>
+
         <ol class="provision-progress-steps" id="provision-progress-steps">
-          <li class="provision-progress-step"><span class="step-dot"></span><div><strong>Start</strong><p>Warte auf Status ...</p></div><span class="step-state">pending</span></li>
+          <li class="provision-progress-step"><span class="step-dot"></span><div><strong>Start</strong><p>Warte auf Status …</p></div><span class="step-state">Ausstehend</span></li>
         </ol>
-        <div class="banner info provision-progress-banner" id="provision-progress-message">Initialisiere Provisioning-Workflow ...</div>
+        <div class="banner info provision-progress-banner" id="provision-progress-message" role="status">Auftrag wird vorbereitet …</div>
         <div class="button-row provision-modal-buttons">
-          <button class="button ghost" id="provision-progress-close" type="button">Schliessen</button>
+          <button class="button ghost" id="provision-progress-close" type="button">Schließen</button>
           <button class="button primary" id="provision-progress-open-vm" type="button" hidden>Zur VM-Detailansicht</button>
         </div>
       </div>
@@ -373,11 +398,11 @@
       <div class="modal-dialog migrate-dialog" role="dialog" aria-modal="true" aria-labelledby="migrate-modal-title">
         <div class="migrate-modal-head">
           <div>
-            <span class="eyebrow">Live-Migration</span>
+
             <h2 id="migrate-modal-title">VM verschieben</h2>
             <p id="migrate-modal-subtitle"></p>
           </div>
-          <button class="icon-button" id="close-migrate-modal" type="button" aria-label="Schliessen">×</button>
+          <button class="icon-button" id="close-migrate-modal" type="button" aria-label="Schließen">×</button>
         </div>
 
         <!-- topology canvas — populated by migration_modal.js -->
@@ -389,11 +414,11 @@
         <div class="migrate-options">
           <label class="migrate-option-toggle">
             <input type="checkbox" id="migrate-opt-live" checked>
-            Live-Migration (VM bleibt laufend)
+            VM während des Verschiebens weiter ausführen
           </label>
           <label class="migrate-option-toggle">
             <input type="checkbox" id="migrate-opt-copy" checked>
-            Storage mitübertragen (--copy-storage-all)
+            Lokale Datenträger mitkopieren
           </label>
         </div>
 
@@ -416,31 +441,30 @@
       <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="template-builder-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">VDI Templates</span>
-            <h2 id="template-builder-title">VM als Template konvertieren</h2>
+            <h2 id="template-builder-title">VM als Vorlage speichern</h2>
           </div>
-          <button class="icon-button" id="close-template-builder-modal" type="button" aria-label="Schliessen">×</button>
+          <button class="icon-button" id="close-template-builder-modal" type="button" aria-label="Schließen">×</button>
         </div>
         <div class="provision-grid" id="template-builder-grid">
-          <label class="field"><span>Source VMID</span><input id="template-source-vmid" type="number" readonly></label>
-          <label class="field"><span>Template ID (optional)</span><input id="template-id" type="text" placeholder="tmpl-vm100-20260422"></label>
-          <label class="field"><span>Template Name</span><input id="template-name" type="text" placeholder="golden-vm100"></label>
-          <label class="field"><span>OS Family</span>
+          <label class="field"><span>Quell-VM</span><input id="template-source-vmid" type="number" readonly></label>
+          <label class="field"><span>Vorlagen-ID (optional)</span><input id="template-id" type="text" placeholder="tmpl-vm100-20260422"></label>
+          <label class="field"><span>Name der Vorlage</span><input id="template-name" type="text" placeholder="golden-vm100"></label>
+          <label class="field"><span>Betriebssystem</span>
             <select id="template-os-family" class="input-select">
               <option value="linux" selected>linux</option>
               <option value="windows">windows</option>
             </select>
           </label>
-          <label class="field"><span>Storage Pool</span><input id="template-storage-pool" type="text" placeholder="local"></label>
-          <label class="field"><span>Snapshot Name</span><input id="template-snapshot-name" type="text" placeholder="sealed"></label>
+          <label class="field"><span>Speicherpool</span><input id="template-storage-pool" type="text" placeholder="local"></label>
+          <label class="field"><span>Snapshot-Name</span><input id="template-snapshot-name" type="text" placeholder="sealed"></label>
           <label class="field"><span>vCPU</span><input id="template-cpu-cores" type="number" min="1" step="1" value="2"></label>
-          <label class="field"><span>RAM MiB</span><input id="template-memory-mib" type="number" min="1024" step="256" value="4096"></label>
-          <label class="field field-wide"><span>Pakete (komma-separiert)</span><input id="template-software-packages" type="text" placeholder="xfce4,beagle-stream-client-qt,beagle-stream-server"></label>
+          <label class="field"><span>Arbeitsspeicher (MiB)</span><input id="template-memory-mib" type="number" min="1024" step="256" value="4096"></label>
+          <label class="field field-wide"><span>Pakete (durch Kommas getrennt)</span><input id="template-software-packages" type="text" placeholder="xfce4,beagle-stream-client-qt,beagle-stream-server"></label>
           <label class="field field-wide"><span>Notizen</span><textarea id="template-notes" rows="3" placeholder="Golden image fuer Engineering Pool"></textarea></label>
         </div>
         <div class="button-row provision-modal-buttons">
           <button class="button ghost" id="template-builder-cancel" type="button">Abbrechen</button>
-          <button class="button primary" id="template-builder-create" type="button">Template bauen</button>
+          <button class="button primary" id="template-builder-create" type="button">Vorlage erstellen</button>
         </div>
       </div>
     </div>
@@ -450,9 +474,8 @@
       <div class="modal-dialog provision-progress-dialog" role="dialog" aria-modal="true" aria-labelledby="template-builder-progress-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Template Builder</span>
-            <h2 id="template-builder-progress-title">Template wird erstellt ...</h2>
-            <p id="template-builder-progress-subtitle">Sysprep/Seal und Export laufen auf dem Host.</p>
+            <h2 id="template-builder-progress-title">Vorlage wird erstellt …</h2>
+            <p id="template-builder-progress-subtitle">Der Host bereitet das VM-Abbild vor.</p>
           </div>
         </div>
         <div class="provision-progress-hero" aria-hidden="true">
@@ -462,9 +485,9 @@
         <ol class="provision-progress-steps" id="template-builder-progress-steps">
           <li class="provision-progress-step"><span class="step-dot"></span><div><strong>Start</strong><p>Warte auf Status ...</p></div><span class="step-state">pending</span></li>
         </ol>
-        <div class="banner info provision-progress-banner" id="template-builder-progress-message">Template-Builder wird gestartet ...</div>
+        <div class="banner info provision-progress-banner" id="template-builder-progress-message" role="status">Auftrag wird übermittelt …</div>
         <div class="button-row provision-modal-buttons">
-          <button class="button ghost" id="template-builder-progress-close" type="button">Schliessen</button>
+          <button class="button ghost" id="template-builder-progress-close" type="button">Schließen</button>
         </div>
       </div>
     </div>
@@ -509,7 +532,7 @@
         </button>
         <button type="button" class="nav-item" data-panel="provisioning">
           <svg class="nav-icon" aria-hidden="true"><use href="#i-provision"/></svg>
-          <span>VM erstellen</span>
+          <span>Bereitstellung</span>
         </button>
         <div class="sidebar-section-label">Verwaltung</div>
         <button type="button" class="nav-item" data-panel="iam">
@@ -617,7 +640,7 @@
         </header>
         <div class="app-content">
           <div class="page-heading">
-            <div><h1 id="panel-title">Systemübersicht</h1><p id="panel-description"></p></div>
+            <div><h1 id="panel-title" tabindex="-1">Systemübersicht</h1><p id="panel-description"></p></div>
             <button class="button primary" id="open-provision-create" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-provision"/></svg> VM erstellen</button>
           </div>
           <div class="status-strip">
@@ -639,8 +662,8 @@
               <article class="resource-card">
                 <header class="overview-card-head"><h2>Ressourcen</h2><span class="resource-node" id="resource-node">–</span><svg class="ui-icon" aria-hidden="true"><use href="#i-pulse"/></svg></header>
                 <div class="resource-row"><div><label for="host-cpu">CPU</label><span id="host-cpu-value">–</span></div><progress id="host-cpu" max="100" value="0"></progress></div>
-                <div class="resource-row"><div><label for="host-memory">Arbeitsspeicher</label><span id="host-memory-value">–</span></div><progress id="host-memory" max="100" value="0"></progress></div>
-                <div class="resource-row"><div><label id="storage-label" for="host-storage">Speicherplatz</label><span id="host-storage-value">–</span></div><progress id="host-storage" max="100" value="0"></progress></div>
+                <div class="resource-row"><div><label for="host-memory">Arbeitsspeicher</label><small class="capacity" id="host-memory-capacity"></small><span id="host-memory-value">–</span></div><progress id="host-memory" max="100" value="0"></progress></div>
+                <div class="resource-row"><div><label id="storage-label" for="host-storage">Speicherplatz</label><small class="capacity" id="host-storage-capacity"></small><span id="host-storage-value">–</span></div><progress id="host-storage" max="100" value="0"></progress></div>
               </article>
             </div>
             <div class="stats-row" id="stats-section">
@@ -765,118 +788,6 @@
             </div>
 
             </details>
-            <div class="virtualization-grid dashboard-infra-grid" hidden>
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">Provider</span>
-                    <h2>Hosts</h2>
-                  </div>
-                </div>
-                <div class="table-wrap compact">
-                  <table class="vm-table compact-table">
-                    <thead><tr><th>Host</th><th>Status</th><th>Provider</th></tr></thead>
-                    <tbody id="virtualization-hosts-body">
-                      <tr><td colspan="3" class="empty-cell">Noch keine Daten.</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-              </article>
-
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">Compute</span>
-                    <h2>Nodes</h2>
-                  </div>
-                </div>
-                <div class="table-wrap compact">
-                  <table class="vm-table compact-table">
-                    <thead><tr><th>Node</th><th>Status</th><th>CPU</th><th>RAM</th></tr></thead>
-                    <tbody id="virtualization-nodes-body">
-                      <tr><td colspan="4" class="empty-cell">Noch keine Daten.</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-              </article>
-
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">GPU Plane</span>
-                    <h2>Physische GPUs</h2>
-                    <p class="muted-text">Zeigt Readiness, aktuelle Treiberbindung und die naechste sinnvolle Aktion fuer Passthrough.</p>
-                  </div>
-                </div>
-                <div class="nodes-grid gpu-grid" id="virtualization-gpu-cards">
-                  <div class="empty-card">Noch keine GPU-Daten.</div>
-                </div>
-              </article>
-
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">GPU Plane</span>
-                    <h2>vGPU / Mediated Devices</h2>
-                  </div>
-                  <div class="card-actions">
-                    <button type="button" class="button ghost small" id="vgpu-refresh">Aktualisieren</button>
-                  </div>
-                </div>
-                <div class="gpu-subcard-grid" id="vgpu-types-body">
-                  <div class="empty-card">Noch keine vGPU-Typen.</div>
-                </div>
-                <div class="mdev-instances-wrap">
-                  <h4 class="mdev-section-label">Aktive mdev-Instanzen</h4>
-                  <div class="gpu-subcard-grid" id="vgpu-instances-body">
-                    <div class="empty-card">Keine aktiven mdev-Instanzen.</div>
-                  </div>
-                </div>
-              </article>
-
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">GPU Plane</span>
-                    <h2>Intel SR-IOV</h2>
-                  </div>
-                  <div class="card-actions">
-                    <button type="button" class="button ghost small" id="sriov-refresh">Aktualisieren</button>
-                  </div>
-                </div>
-                <div class="gpu-subcard-grid" id="sriov-devices-body">
-                  <div class="empty-card">Keine SR-IOV-faehigen GPUs.</div>
-                </div>
-              </article>
-
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">Persistenz</span>
-                    <h2>Storage</h2>
-                  </div>
-                </div>
-                <div class="nodes-grid storage-grid" id="virtualization-storage-cards">
-                  <div class="empty-card">Noch keine Daten.</div>
-                </div>
-              </article>
-
-              <article class="card">
-                <div class="card-head">
-                  <div>
-                    <span class="eyebrow">Netzwerk</span>
-                    <h2>Bridges</h2>
-                  </div>
-                  <div class="button-row compact-row">
-                    <span class="chip muted" id="virtualization-node-filter">Alle Nodes</span>
-                    <button class="button ghost small" id="clear-virt-node-filter" type="button">Filter</button>
-                  </div>
-                </div>
-                <div class="nodes-grid bridge-grid" id="virtualization-bridge-cards">
-                  <div class="empty-card">Noch keine Daten.</div>
-                </div>
-              </article>
-            </div>
 
           </section>
 
@@ -885,9 +796,7 @@
             <article class="card section-spaced">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Zero Trust</span>
-                  <h2>Thin-Client Registry</h2>
-                  <p class="muted-text">Verbundene Geräte, ihr Zustand und ausstehende Updates.</p>
+                  <h2>Gerätebestand</h2>
                 </div>
               </div>
               <div id="fleet-health-panel">
@@ -902,9 +811,9 @@
                   <div>
                     <span class="eyebrow" id="edit-device-eyebrow">Settings</span>
                     <h2 id="fleet-device-edit-title">Thin-Client konfigurieren</h2>
-                    <p>Hier koennen Systemdetails, Beagle OS Engine-Versionen und automatische Updates fuer diesen Thin Client verwaltet werden.</p>
+                    <p>Standort, Update-Kanal und Diagnose dieses Geräts bearbeiten.</p>
                   </div>
-                  <button class="icon-button" type="button" id="close-device-edit-modal" aria-label="Schliessen">×</button>
+                  <button class="icon-button" type="button" id="close-device-edit-modal" aria-label="Schließen">×</button>
                 </div>
                 <div class="fleet-modal-body">
                   <div class="modal-grid-2">
@@ -917,7 +826,7 @@
                         <label class="field"><span>Gruppe</span><input id="edit-device-group" type="text" autocomplete="off" list="fleet-device-group-options" placeholder="reception"></label>
                         <datalist id="fleet-device-group-options"></datalist>
                         <div class="field field-wide fleet-group-picker" id="edit-device-group-picker" aria-label="Gruppen auswählen oder erstellen"></div>
-                        <label class="field field-wide"><span>Notes / Notizen</span><textarea id="edit-device-notes" rows="3" placeholder="Interne Bemerkungen"></textarea></label>
+                        <label class="field field-wide"><span>Interne Notizen</span><textarea id="edit-device-notes" rows="3" placeholder="Interne Bemerkungen"></textarea></label>
                       </div>
                     </div>
 
@@ -931,7 +840,7 @@
                           <label class="settings-switch settings-switch-spaced">
                             <input type="checkbox" id="edit-device-auto-update">
                             <span class="settings-switch-track" aria-hidden="true"></span>
-                            <span><strong>Engine Auto-Update</strong><small>Automatische Engine Version-Wechsel</small></span>
+                            <span><strong>Automatische Engine-Updates</strong><small>Neue Engine-Versionen automatisch installieren</small></span>
                           </label>
                           <label class="field"><span>Update-Kanal</span>
                             <select id="edit-device-update-channel">
@@ -947,11 +856,11 @@
 
                         <!-- 2. Apt / System Updates -->
                         <div>
-                          <h4 class="settings-update-section-title">Linux System-Updates (apt)</h4>
+                          <h4 class="settings-update-section-title">Linux-Systemupdates (apt)</h4>
                           <label class="settings-switch settings-switch-spaced">
                             <input type="checkbox" id="edit-device-auto-sys-update">
                             <span class="settings-switch-track" aria-hidden="true"></span>
-                            <span><strong>System Auto-Update</strong><small>Systempakete (apt) automatisch im Wartungsfenster</small></span>
+                            <span><strong>Automatische Paketupdates</strong><small>Systempakete (apt) automatisch im Wartungsfenster</small></span>
                           </label>
                           <div class="modal-grid-2 settings-update-action-grid">
                             <select id="edit-device-target-sys-update" class="fleet-bulk-select settings-full-width-input">
@@ -999,7 +908,7 @@
                     <h2 id="fleet-group-create-title">Neue Gruppe erstellen</h2>
                     <p>Gruppe persistent speichern und fuer ThinClients, Policies und Bulk-Aktionen wiederverwenden.</p>
                   </div>
-                  <button class="icon-button" type="button" id="close-group-create-modal" aria-label="Schliessen">×</button>
+                  <button class="icon-button" type="button" id="close-group-create-modal" aria-label="Schließen">×</button>
                 </div>
                 <div class="fleet-modal-body">
                   <label class="field"><span>Gruppenname</span><input id="new-device-group-name" type="text" autocomplete="off" placeholder="reception"></label>
@@ -1014,50 +923,23 @@
 
           <!-- ============ SCHEDULER ============ -->
           <section class="panel-section" id="scheduler-section" data-panel-section="scheduler">
-            <article class="card section-spaced">
-              <div class="card-head">
-                <div>
-                  <span class="eyebrow">Smart Scheduler</span>
-                  <h2>Placement Insights</h2>
-                  <p class="muted-text">Heatmaps, Rebalance-Empfehlungen, Prewarm und Green-Window-Steuerung.</p>
-                </div>
-              </div>
-              <div id="scheduler-insights-panel">
-                <div class="empty-card">Noch keine Scheduler-Daten geladen.</div>
-              </div>
-            </article>
+            <div class="operations-report" id="scheduler-insights-panel">
+              <div class="empty-card">Noch keine Scheduler-Daten geladen.</div>
+            </div>
           </section>
 
           <!-- ============ COSTS ============ -->
           <section class="panel-section" id="costs-section" data-panel-section="costs">
-            <article class="card section-spaced">
-              <div class="card-head">
-                <div>
-                  <span class="eyebrow">FinOps</span>
-                  <h2>Kosten</h2>
-                  <p class="muted-text">Chargeback, Kostenmodell, Budgets und Drilldowns als fokussierte Arbeitsflaeche.</p>
-                </div>
-              </div>
-              <div id="cost-dashboard-panel">
-                <div class="empty-card">Noch keine Kostendaten geladen.</div>
-              </div>
-            </article>
+            <div class="operations-report" id="cost-dashboard-panel">
+              <div class="empty-card">Noch keine Kostendaten geladen.</div>
+            </div>
           </section>
 
           <!-- ============ ENERGY ============ -->
           <section class="panel-section" id="energy-section" data-panel-section="energy">
-            <article class="card section-spaced">
-              <div class="card-head">
-                <div>
-                  <span class="eyebrow">Energy &amp; CSRD</span>
-                  <h2>Energie und CO2</h2>
-                  <p class="muted-text">Node-Leistungsaufnahme, CO2-Verlauf, Green Hours und CSRD-Export.</p>
-                </div>
-              </div>
-              <div id="energy-dashboard-panel">
-                <div class="empty-card">Noch keine Energiedaten geladen.</div>
-              </div>
-            </article>
+            <div class="operations-report" id="energy-dashboard-panel">
+              <div class="empty-card">Noch keine Energiedaten geladen.</div>
+            </div>
           </section>
 
           <!-- ============ CLUSTER (7.0 foundation) ============ -->
@@ -1065,9 +947,8 @@
             <article class="card section-spaced cluster-setup-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Cluster-Assistent</span>
                   <h2>Server gemeinsam betreiben</h2>
-                  <p class="muted-text">Fuehre mehrere Beagle-Server zusammen. Die Assistenten fragen nur das ab, was fuer den naechsten Schritt wirklich gebraucht wird.</p>
+
                 </div>
               </div>
 
@@ -1089,34 +970,34 @@
                     <div class="info-item"><span class="info-label">Leader</span><span class="info-value" id="cluster-status-leader">—</span></div>
                   </div>
                   <div class="cluster-technical-actions" id="cluster-technical-actions" hidden>
-                    <button class="button danger" id="cluster-leave-local-btn" type="button">Server aus Cluster loesen</button>
-                    <p>Fordert den Leader an, diesen Server sauber aus dem Cluster zu entfernen, und raeumt danach die lokale Cluster-Konfiguration auf.</p>
+                    <button class="button danger" id="cluster-leave-local-btn" type="button">Server aus Cluster lösen</button>
+                    <p>Der Leader entfernt diesen Server. Anschließend wird die lokale Cluster-Konfiguration gelöscht.</p>
                   </div>
                 </details>
               </div>
 
               <div class="settings-section-group" id="cluster-actions-section">
-                <h3>Was moechtest du tun?</h3>
+                <h3>Cluster verwalten</h3>
                 <div class="cluster-action-grid">
                   <button class="cluster-action-card" id="cluster-action-init" type="button" data-open-cluster-modal="cluster-init-modal">
                     <span class="cluster-action-icon"><svg aria-hidden="true"><use href="#i-platform"/></svg></span>
-                    <span class="cluster-action-title">Ersten Cluster starten</span>
-                    <span class="cluster-action-copy">Nutze diesen Server als Startpunkt fuer einen neuen Verbund.</span>
+                    <span class="cluster-action-title">Cluster erstellen</span>
+                    <span class="cluster-action-copy">Nutze diesen Server als Startpunkt für einen neuen Verbund.</span>
                   </button>
                   <button class="cluster-action-card" id="cluster-action-add-server" type="button" data-open-cluster-modal="cluster-add-server-modal">
                     <span class="cluster-action-icon"><svg aria-hidden="true"><use href="#i-network"/></svg></span>
-                    <span class="cluster-action-title">Weiteren Server vorbereiten</span>
+                    <span class="cluster-action-title">Server hinzufügen</span>
                     <span class="cluster-action-copy">Verbinde einen vorbereiteten Server mit Hostname und Setup-Code.</span>
                   </button>
                   <button class="cluster-action-card" id="cluster-action-join-existing" type="button" data-open-cluster-modal="cluster-existing-modal">
                     <span class="cluster-action-icon"><svg aria-hidden="true"><use href="#i-services"/></svg></span>
-                    <span class="cluster-action-title">Diesen Server vorbereiten</span>
+                    <span class="cluster-action-title">Beitritt vorbereiten</span>
                     <span class="cluster-action-copy">Erzeuge hier den Setup-Code, den du auf dem Leader eingibst.</span>
                   </button>
                   <button class="cluster-action-card secondary" id="cluster-action-token" type="button" data-open-cluster-modal="cluster-token-modal">
                     <span class="cluster-action-icon"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
                     <span class="cluster-action-title">Nur Beitritts-Code erzeugen</span>
-                    <span class="cluster-action-copy">Fuer erfahrene Betreiber, wenn die Vorpruefung nicht benoetigt wird.</span>
+                    <span class="cluster-action-copy">Für erfahrene Betreiber, wenn die Vorprüfung nicht benoetigt wird.</span>
                   </button>
                   <button class="cluster-action-card secondary" id="cluster-action-reconcile" type="button" data-cluster-reconcile>
                     <span class="cluster-action-icon"><svg aria-hidden="true"><use href="#i-operations"/></svg></span>
@@ -1131,16 +1012,15 @@
               <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="cluster-init-modal-title">
                 <div class="modal-dialog-head">
                   <div>
-                    <span class="eyebrow">Assistent</span>
-                    <h2 id="cluster-init-modal-title">Ersten Cluster starten</h2>
-                    <p>Dieser Server wird zum Startpunkt. Weitere Server koennen danach beitreten.</p>
+                    <h2 id="cluster-init-modal-title">Cluster erstellen</h2>
+                    <p>Dieser Server wird zum Startpunkt. Weitere Server können danach beitreten.</p>
                   </div>
-                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schliessen">×</button>
+                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schließen">×</button>
                 </div>
                 <form class="settings-form" novalidate>
-                  <label class="field"><span>Node Name</span><input id="cluster-init-node" type="text" placeholder="srv1"></label>
-                  <label class="field"><span>API URL</span><input id="cluster-init-api-url" type="url" placeholder="https://srv1.example.com/beagle-api/api/v1"></label>
-                  <label class="field"><span>Advertise Host</span><input id="cluster-init-advertise-host" type="text" placeholder="srv1.example.com"></label>
+                  <label class="field"><span>Knotenname</span><input id="cluster-init-node" type="text" placeholder="srv1"></label>
+                  <label class="field"><span>API-Adresse</span><input id="cluster-init-api-url" type="url" placeholder="https://srv1.example.com/beagle-api/api/v1"></label>
+                  <label class="field"><span>Erreichbarer Hostname</span><input id="cluster-init-advertise-host" type="text" placeholder="srv1.example.com"></label>
                 </form>
                 <div class="button-row provision-modal-buttons">
                   <button class="button ghost" type="button" data-close-cluster-modal>Abbrechen</button>
@@ -1153,41 +1033,40 @@
               <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="cluster-add-server-modal-title">
                 <div class="modal-dialog-head">
                   <div>
-                    <span class="eyebrow">Assistent</span>
-                    <h2 id="cluster-add-server-modal-title">Weiteren Server vorbereiten</h2>
+                    <h2 id="cluster-add-server-modal-title">Server hinzufügen</h2>
                     <p>Gib den Namen des neuen Servers und den Setup-Code ein, den du auf diesem Zielserver erzeugt hast. Danach verbindet der Leader den Server automatisch.</p>
                   </div>
-                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schliessen">×</button>
+                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schließen">×</button>
                 </div>
                 <form class="settings-form" novalidate>
                   <label class="field field-wide cluster-simple-field">
                     <span>Servername</span>
                     <input id="cluster-add-server-hostname" type="text" placeholder="srv2.beagle-os.com" autocomplete="off">
-                    <small>Beispiel: <b>srv2.beagle-os.com</b>. Der Server muss bereits installiert und ueber HTTPS erreichbar sein.</small>
+                    <small>Beispiel: <b>srv2.beagle-os.com</b>. Der Server muss bereits installiert und über HTTPS erreichbar sein.</small>
                   </label>
                   <label class="field field-wide cluster-simple-field">
                     <span>Setup-Code vom Zielserver</span>
                     <input id="cluster-add-server-setup-code" type="text" placeholder="BGL-..." autocomplete="one-time-code">
-                    <small>Auf dem Zielserver in dessen WebUI "Diesen Server vorbereiten" oeffnen und den Code erzeugen. Der Code ist kurzlebig und nur einmal nutzbar.</small>
+                    <small>Öffne auf dem Zielserver „Beitritt vorbereiten“ und erzeuge dort den Code. Der Code ist kurzlebig und nur einmal nutzbar.</small>
                   </label>
                   <div class="field field-wide cluster-security-note">
                     <span>Sicherheitsmodell</span>
                     <p>Der Leader fragt keine offenen Inventar- oder Health-Daten vom Zielserver ab. Der Zielserver akzeptiert den Auto-Join nur mit einem lokal erzeugten Setup-Code; ohne Code wird kein Join ausgefuehrt.</p>
                   </div>
                   <details class="field field-wide cluster-expert-details">
-                    <summary>Expertenwerte anzeigen</summary>
+                    <summary>Verbindungsdetails anpassen</summary>
                     <div class="settings-form cluster-expert-grid">
-                      <label class="field"><span>Node Name</span><input id="cluster-add-server-node" type="text" placeholder="srv2"></label>
-                      <label class="field"><span>API URL</span><input id="cluster-add-server-api-url" type="url" placeholder="https://srv2.example.com/beagle-api/api/v1"></label>
+                      <label class="field"><span>Knotenname</span><input id="cluster-add-server-node" type="text" placeholder="srv2"></label>
+                      <label class="field"><span>API-Adresse</span><input id="cluster-add-server-api-url" type="url" placeholder="https://srv2.example.com/beagle-api/api/v1"></label>
                       <label class="field"><span>Host/IP</span><input id="cluster-add-server-host" type="text" placeholder="srv2.example.com"></label>
-                      <label class="field"><span>RPC URL</span><input id="cluster-add-server-rpc" type="url" placeholder="https://srv2.example.com:9089/rpc"></label>
+                      <label class="field"><span>RPC-Adresse</span><input id="cluster-add-server-rpc" type="url" placeholder="https://srv2.example.com:9089/rpc"></label>
                       <label class="field"><span>SSH Port</span><input id="cluster-add-server-ssh-port" type="number" min="1" max="65535" value="22"></label>
                       <label class="field"><span>Internes Join-Fenster</span><input id="cluster-add-server-token-ttl" type="number" min="60" max="86400" step="60" value="900"></label>
                     </div>
                   </details>
                   <input id="cluster-add-server-issue-token" type="checkbox" checked hidden>
                   <div class="field field-wide">
-                    <span>Pruefung</span>
+                    <span>Prüfung</span>
                     <div id="cluster-add-server-preflight-output" class="settings-info-grid compact-grid">
                       <div class="empty-cell">Noch nicht verbunden. Gib Servername und Setup-Code ein und klicke auf "Server sicher verbinden".</div>
                     </div>
@@ -1195,7 +1074,7 @@
                   <label class="field field-wide"><span>Ergebnis</span><textarea id="cluster-add-server-token-output" rows="3" readonly placeholder="Auto-Join-Ergebnis erscheint hier"></textarea></label>
                 </form>
                 <div class="button-row provision-modal-buttons">
-                  <button class="button ghost" type="button" data-close-cluster-modal>Schliessen</button>
+                  <button class="button ghost" type="button" data-close-cluster-modal>Schließen</button>
                   <button class="button primary" id="cluster-add-server-preflight-btn" type="button">Server sicher verbinden</button>
                 </div>
               </div>
@@ -1205,19 +1084,18 @@
               <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="cluster-token-modal-title">
                 <div class="modal-dialog-head">
                   <div>
-                    <span class="eyebrow">Assistent</span>
-                    <h2 id="cluster-token-modal-title">Beitritts-Code manuell erzeugen</h2>
-                    <p>Erstellt nur den Code. Nutze das nur, wenn der Zielserver bereits geprueft wurde.</p>
+                    <h2 id="cluster-token-modal-title">Beitrittscode erzeugen</h2>
+                    <p>Erstellt nur den Code. Nutze das nur, wenn der Zielserver bereits geprüft wurde.</p>
                   </div>
-                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schliessen">×</button>
+                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schließen">×</button>
                 </div>
                 <div class="settings-form">
-                  <label class="field"><span>Gueltigkeit (Sekunden)</span><input id="cluster-join-ttl" type="number" min="60" max="86400" step="60" value="900"></label>
+                  <label class="field"><span>Gültigkeit (Sekunden)</span><input id="cluster-join-ttl" type="number" min="60" max="86400" step="60" value="900"></label>
                   <label class="field field-wide"><span>Join-Token</span><textarea id="cluster-join-token-output" rows="3" readonly placeholder="Noch kein Token erzeugt"></textarea></label>
                   <div class="info-item"><span class="info-label">Token Info</span><span class="info-value" id="cluster-join-token-meta">—</span></div>
                 </div>
                 <div class="button-row provision-modal-buttons">
-                  <button class="button ghost" type="button" data-close-cluster-modal>Schliessen</button>
+                  <button class="button ghost" type="button" data-close-cluster-modal>Schließen</button>
                   <button class="button primary" id="cluster-join-token-create" type="button">Join-Token erzeugen</button>
                 </div>
               </div>
@@ -1227,42 +1105,41 @@
               <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="cluster-existing-modal-title">
                 <div class="modal-dialog-head">
                   <div>
-                    <span class="eyebrow">Assistent</span>
-                    <h2 id="cluster-existing-modal-title">Diesen Server vorbereiten</h2>
+                    <h2 id="cluster-existing-modal-title">Beitritt vorbereiten</h2>
                     <p>Erzeuge hier einen kurzlebigen Setup-Code. Danach wechselst du zum Leader und gibst dort Servername plus Code ein.</p>
                   </div>
-                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schliessen">×</button>
+                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schließen">×</button>
                 </div>
                 <div class="settings-form">
                   <label class="field">
-                    <span>Gueltigkeit (Sekunden)</span>
+                    <span>Gültigkeit (Sekunden)</span>
                     <input id="cluster-setup-code-ttl" type="number" min="60" max="1800" step="60" value="600">
                   </label>
                   <div class="field field-wide cluster-security-note">
-                    <span>Was passiert mit dem Code?</span>
-                    <p>Der Code wird nur gehasht auf diesem Zielserver gespeichert, laeuft automatisch ab und kann genau einmal fuer den Auto-Join verwendet werden. Er ist kein dauerhaftes Passwort.</p>
+                    <span>Gültigkeit des Codes</span>
+                    <p>Der Code wird nur gehasht auf diesem Zielserver gespeichert, läuft automatisch ab und kann genau einmal für den Auto-Join verwendet werden. Er ist kein dauerhaftes Passwort.</p>
                   </div>
                   <label class="field field-wide">
-                    <span>Setup-Code fuer den Leader</span>
+                    <span>Setup-Code für den Leader</span>
                     <textarea id="cluster-setup-code-output" rows="3" readonly placeholder="Noch kein Setup-Code erzeugt"></textarea>
                   </label>
                   <div class="info-item"><span class="info-label">Setup-Code Info</span><span class="info-value" id="cluster-setup-code-meta">—</span></div>
                   <details class="field field-wide cluster-expert-details">
-                    <summary>Manuellen Join-Token-Fallback anzeigen</summary>
+                    <summary>Mit vorhandenem Beitrittstoken verbinden</summary>
                     <div class="settings-form cluster-expert-grid">
                       <label class="field field-wide"><span>Setup-Code (Automatischer Join)</span><input id="cluster-setup-code-input" type="text" placeholder="Setup-Code vom Zielserver"></label>
-                      <label class="field field-wide"><span>Join-Token (Manueller Fallback)</span><textarea id="cluster-existing-token" rows="3" placeholder="Token vom Leader einfuegen"></textarea></label>
+                      <label class="field field-wide"><span>Join-Token (Manueller Fallback)</span><textarea id="cluster-existing-token" rows="3" placeholder="Token vom Leader einfügen"></textarea></label>
                       <label class="field"><span>Leader API URL (optional)</span><input id="cluster-existing-leader" type="url" placeholder="aus Token, falls leer"></label>
-                      <label class="field"><span>Lokaler Node Name</span><input id="cluster-existing-node" type="text" placeholder="srv2"></label>
+                      <label class="field"><span>Lokaler Knotenname</span><input id="cluster-existing-node" type="text" placeholder="srv2"></label>
                       <label class="field"><span>Lokale API URL</span><input id="cluster-existing-api-url" type="url" placeholder="https://srv2.example.com/beagle-api/api/v1"></label>
-                      <label class="field"><span>Advertise Host</span><input id="cluster-existing-advertise" type="text" placeholder="srv2.example.com"></label>
+                      <label class="field"><span>Erreichbarer Hostname</span><input id="cluster-existing-advertise" type="text" placeholder="srv2.example.com"></label>
                       <label class="field"><span>RPC URL (optional)</span><input id="cluster-existing-rpc" type="url" placeholder="https://srv2.example.com:9089/rpc"></label>
                     </div>
                   </details>
                 </div>
                 <div class="button-row provision-modal-buttons">
                   <button class="button ghost" type="button" data-close-cluster-modal>Abbrechen</button>
-                  <button class="button ghost" id="cluster-existing-btn" type="button">Manuell per Join-Token beitreten</button>
+                  <button class="button ghost" id="cluster-existing-btn" type="button">Mit Token beitreten</button>
                   <button class="button primary" id="cluster-setup-code-create" type="button">Setup-Code erzeugen</button>
                 </div>
               </div>
@@ -1270,17 +1147,17 @@
 
             <div class="modal" id="cluster-member-edit-modal" aria-hidden="true" hidden>
               <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="cluster-member-edit-modal-title">
-                <div class="modal-header">
-                  <h2 id="cluster-member-edit-modal-title">Cluster-Member bearbeiten</h2>
-                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schliessen">×</button>
+                <div class="modal-dialog-head">
+                  <h2 id="cluster-member-edit-modal-title">Knoten bearbeiten</h2>
+                  <button class="icon-button" type="button" data-close-cluster-modal aria-label="Schließen">×</button>
                 </div>
                 <div class="provision-form">
                   <input type="hidden" id="cluster-member-edit-name">
                   <div class="settings-form cluster-expert-grid">
-                    <label class="field field-wide"><span>Anzeigename (optional)</span><input id="cluster-member-edit-display" type="text" placeholder="Anzeigename fuer diesen Node"></label>
-                    <label class="field field-wide"><span>API URL</span><input id="cluster-member-edit-api-url" type="url" placeholder="https://srv2.example.com/beagle-api/api/v1"></label>
-                    <label class="field field-wide"><span>RPC URL</span><input id="cluster-member-edit-rpc-url" type="url" placeholder="https://srv2.example.com:9089/rpc"></label>
-                    <label class="field field-wide"><span><input id="cluster-member-edit-enabled" type="checkbox" checked> Member aktiv (deaktivieren = aus Scheduling ausschliessen)</span></label>
+                    <label class="field field-wide"><span>Anzeigename (optional)</span><input id="cluster-member-edit-display" type="text" placeholder="Anzeigename für diesen Node"></label>
+                    <label class="field field-wide"><span>API-Adresse</span><input id="cluster-member-edit-api-url" type="url" placeholder="https://srv2.example.com/beagle-api/api/v1"></label>
+                    <label class="field field-wide"><span>RPC-Adresse</span><input id="cluster-member-edit-rpc-url" type="url" placeholder="https://srv2.example.com:9089/rpc"></label>
+                    <label class="field field-wide"><span><input id="cluster-member-edit-enabled" type="checkbox" checked> Für die VM-Platzierung freigeben</span></label>
                   </div>
                 </div>
                 <div class="button-row provision-modal-buttons">
@@ -1316,8 +1193,7 @@
             <article class="card section-spaced">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Cluster Foundation</span>
-                  <h2>Knoten-Status</h2>
+                  <h2>Cluster-Knoten</h2>
                 </div>
               </div>
               <div id="cluster-install-check-banner" class="banner ok hidden">Kein neuer Node-Join gemeldet.</div>
@@ -1336,8 +1212,7 @@
             <article class="card section-spaced">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">HA Manager</span>
-                  <h2>HA-Status</h2>
+                  <h2>Hochverfügbarkeit</h2>
                 </div>
               </div>
 
@@ -1369,7 +1244,7 @@
               <div class="table-wrap compact section-spaced-tight">
                 <table class="vm-table compact-table">
                   <thead>
-                    <tr><th>Knoten</th><th>HA-Status</th><th>Letzter Heartbeat</th><th>HA-VMs</th><th>Fencing</th></tr>
+                    <tr><th>Knoten</th><th>Hochverfügbarkeit</th><th>Letzter Heartbeat</th><th>HA-VMs</th><th>Fencing</th></tr>
                   </thead>
                   <tbody id="cluster-ha-nodes-body">
                     <tr><td colspan="5" class="empty-cell">Noch keine HA-Daten.</td></tr>
@@ -1389,7 +1264,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
                   </div>
                   <div>
-                    <h2 id="inventory-title">Maschineninventar</h2>
+                    <h2 id="inventory-title">Inventar</h2>
                   </div>
                 </div>
                 <div class="inv-hero-actions">
@@ -1417,10 +1292,10 @@
               </div>
 
               <div class="inv-filterbar" role="search" aria-label="Maschinen filtern">
-                <input id="search-input" class="input-search inv-search" type="search" aria-label="Maschinen durchsuchen" placeholder="Name, Node oder VM-ID suchen">
+                <input id="search-input" class="input-search inv-search" type="search" aria-label="Maschinen durchsuchen" placeholder="Name, Host oder VM-ID suchen">
                 <select id="role-filter" class="input-select" aria-label="Rolle filtern">
                   <option value="all">Alle Rollen</option>
-                  <option value="endpoint">Endpoints</option>
+                  <option value="endpoint">Endpunkte</option>
                   <option value="desktop">Desktops</option>
                   <option value="other">Andere Rollen</option>
                 </select>
@@ -1487,10 +1362,6 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
                 <span>Alle VMs</span>
               </button>
-              <div class="vdp-breadcrumb">
-                <span class="vdp-breadcrumb-sep">/</span>
-                <span id="vdp-breadcrumb-name">—</span>
-              </div>
               <div class="vdp-topbar-actions" id="detail-actions"></div>
             </div>
 
@@ -1508,12 +1379,8 @@
               </div>
               <!-- Animated stat tiles -->
               <div class="vdp-stat-tiles" id="vdp-stat-tiles">
-                <div class="vdp-stat-tile" id="vdp-stat-status">
-                  <span class="vdp-stat-label">Status</span>
-                  <span class="vdp-stat-value" id="vdp-tile-status">—</span>
-                </div>
                 <div class="vdp-stat-tile" id="vdp-stat-node">
-                  <span class="vdp-stat-label">Node</span>
+                  <span class="vdp-stat-label">Host</span>
                   <span class="vdp-stat-value" id="vdp-tile-node">—</span>
                 </div>
                 <div class="vdp-stat-tile" id="vdp-stat-role">
@@ -1528,15 +1395,15 @@
             </div>
 
             <!-- Tab bar -->
-            <div class="vdp-tabbar" id="detail-tabbar">
-              <button type="button" class="detail-tab detail-tab-active" data-detail-panel="summary">Profil</button>
-              <button type="button" class="detail-tab" data-detail-panel="metrics">Live&nbsp;Metriken</button>
-              <button type="button" class="detail-tab" data-detail-panel="updates">Updates</button>
-              <button type="button" class="detail-tab" data-detail-panel="tasks">Tasks</button>
-              <button type="button" class="detail-tab" data-detail-panel="usb">USB</button>
-              <button type="button" class="detail-tab" data-detail-panel="credentials">Credentials</button>
-              <button type="button" class="detail-tab" data-detail-panel="config">Config</button>
-              <button type="button" class="detail-tab" data-detail-panel="bundles">Bundles</button>
+            <div class="vdp-tabbar" id="detail-tabbar" role="tablist" aria-label="VM-Details">
+              <button type="button" role="tab" class="detail-tab detail-tab-active" data-detail-panel="summary">Profil</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="metrics">Live-Metriken</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="updates">Updates</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="tasks">Aufträge</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="usb">USB</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="credentials">Zugangsdaten</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="config">Konfiguration</button>
+              <button type="button" role="tab" class="detail-tab" data-detail-panel="bundles">Support</button>
             </div>
 
             <!-- Tab content -->
@@ -1551,10 +1418,9 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Compute</span>
                   <h2>Nodes</h2>
                 </div>
-                <button class="button ghost small" id="refresh-virt" type="button">Refresh</button>
+                <button class="button ghost small" id="refresh-virt" type="button">Aktualisieren</button>
               </div>
               <div id="virt-risk-banner" class="banner banner-warn hidden" role="alert" aria-live="polite"></div>
               <div id="nodes-grid" class="nodes-grid">
@@ -1565,8 +1431,7 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Persistenz</span>
-                  <h2>Storage Pools</h2>
+                  <h2>Speicherpools</h2>
                 </div>
               </div>
               <div class="table-wrap">
@@ -1586,14 +1451,13 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Diagnose</span>
-                  <h2>VM Inspector</h2>
+                  <h2>VM-Konfiguration untersuchen</h2>
                 </div>
                 <div class="button-row compact-row virt-inspector-controls">
-                  <input id="virt-inspector-vmid" type="number" min="1" step="1" placeholder="VMID">
+                  <input id="virt-inspector-vmid" aria-label="VM-ID für die Konfigurationsansicht" type="number" min="1" step="1" placeholder="VM-ID">
                   <button class="button primary small" id="virt-inspector-load" type="button">Laden</button>
-                  <button class="button ghost small" id="virt-inspector-use-selected" type="button">Aus Auswahl</button>
-                  <button class="button ghost small" id="virt-inspector-use-last" type="button">Letzte VM</button>
+                  <button class="button ghost small" id="virt-inspector-use-selected" type="button">Ausgewählte VM übernehmen</button>
+                  <button class="button ghost small" id="virt-inspector-use-last" type="button">Zuletzt geöffnet</button>
                 </div>
               </div>
 
@@ -1641,6 +1505,114 @@
                 </table>
               </div>
             </article>
+            <details class="hardware-details">
+              <summary>Hardware- und Netzwerkdetails <svg class="ui-icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <div class="virtualization-grid hardware-grid">
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Hosts</h2>
+                  </div>
+                </div>
+                <div class="table-wrap compact">
+                  <table class="vm-table compact-table">
+                    <thead><tr><th>Host</th><th>Status</th><th>Provider</th></tr></thead>
+                    <tbody id="virtualization-hosts-body">
+                      <tr><td colspan="3" class="empty-cell">Noch keine Daten.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Knotendetails</h2>
+                  </div>
+                </div>
+                <div class="table-wrap compact">
+                  <table class="vm-table compact-table">
+                    <thead><tr><th>Node</th><th>Status</th><th>CPU</th><th>RAM</th></tr></thead>
+                    <tbody id="virtualization-nodes-body">
+                      <tr><td colspan="4" class="empty-cell">Noch keine Daten.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Physische GPUs</h2>
+                    <p class="muted-text">Treiberbindung und Verfügbarkeit für GPU-Passthrough.</p>
+                  </div>
+                </div>
+                <div class="nodes-grid gpu-grid" id="virtualization-gpu-cards">
+                  <div class="empty-card">Noch keine GPU-Daten.</div>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Virtuelle GPUs</h2>
+                  </div>
+                  <div class="card-actions">
+                    <button type="button" class="button ghost small" id="vgpu-refresh">Aktualisieren</button>
+                  </div>
+                </div>
+                <div class="gpu-subcard-grid" id="vgpu-types-body">
+                  <div class="empty-card">Noch keine vGPU-Typen.</div>
+                </div>
+                <div class="mdev-instances-wrap">
+                  <h4 class="mdev-section-label">Aktive mdev-Instanzen</h4>
+                  <div class="gpu-subcard-grid" id="vgpu-instances-body">
+                    <div class="empty-card">Keine aktiven mdev-Instanzen.</div>
+                  </div>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Intel SR-IOV</h2>
+                  </div>
+                  <div class="card-actions">
+                    <button type="button" class="button ghost small" id="sriov-refresh">Aktualisieren</button>
+                  </div>
+                </div>
+                <div class="gpu-subcard-grid" id="sriov-devices-body">
+                  <div class="empty-card">Keine SR-IOV-faehigen GPUs.</div>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Speicherbelegung</h2>
+                  </div>
+                </div>
+                <div class="nodes-grid storage-grid" id="virtualization-storage-cards">
+                  <div class="empty-card">Noch keine Daten.</div>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>Netzwerkbrücken</h2>
+                  </div>
+                  <div class="button-row compact-row">
+                    <span class="chip muted" id="virtualization-node-filter">Alle Nodes</span>
+                    <button class="button ghost small" id="clear-virt-node-filter" type="button">Filter zurücksetzen</button>
+                  </div>
+                </div>
+                <div class="nodes-grid bridge-grid" id="virtualization-bridge-cards">
+                  <div class="empty-card">Noch keine Daten.</div>
+                </div>
+              </article>
+            </div>
+            </details>
           </section>
 
           <!-- ============ PROVISIONING ============ -->
@@ -1648,42 +1620,62 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Provisioning</span>
-                  <h2>Neue Beagle VM erstellen</h2>
+
+                  <h2>Virtuelle Maschine erstellen</h2>
                 </div>
-                <button class="button ghost small" id="refresh-catalog" type="button">Catalog refresh</button>
+                <button class="button ghost small" id="refresh-catalog" type="button">Katalog aktualisieren</button>
               </div>
 
               <form class="provision-grid" id="provision-grid" novalidate>
-                <label class="field"><span>Node</span><select id="prov-node" class="input-select"></select></label>
-                <label class="field"><span>VMID</span><input id="prov-vmid" type="number" min="100" step="1" placeholder="auto"></label>
-                <label class="field"><span>Name</span><input id="prov-name" type="text" placeholder="ubuntu-beagle-123"></label>
-                <label class="field"><span>Desktop-Design</span><select id="prov-desktop" class="input-select"></select></label>
-                <label class="field"><span>RAM (MiB)</span><input id="prov-memory" type="number" min="2048" step="256" placeholder="4096"></label>
-                <label class="field"><span>Cores</span><input id="prov-cores" type="number" min="2" step="1" placeholder="4"></label>
-                <label class="field"><span>Disk (GB)</span><input id="prov-disk" type="number" min="32" step="1" placeholder="64"></label>
-                <label class="field"><span>Bridge</span><select id="prov-bridge" class="input-select"></select></label>
-                <label class="field"><span>Disk Storage</span><select id="prov-disk-storage" class="input-select"></select></label>
-                <label class="field"><span>ISO Storage</span><select id="prov-iso-storage" class="input-select"></select></label>
-                <label class="field"><span>Guest User</span><input id="prov-guest-user" type="text" autocomplete="username" placeholder="beagle"></label>
-                <label class="field"><span>Rechte im Mietdesktop</span><select id="prov-guest-access"><option value="managed">Verwaltetes Benutzerkonto</option><option value="vm-admin">Volles sudo in dieser VM</option></select></label>
-                <label class="field"><span>Guest Passwort</span><input id="prov-guest-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mind. 8 Zeichen"></label>
-                <label class="field field-wide"><span>Extra Pakete (komma-separiert)</span><input id="prov-extra-packages" type="text" placeholder="htop,vim,steam-devices"></label>
+                <fieldset class="provision-group">
+                  <legend>Maschine</legend>
+                  <div class="provision-fields">
+                    <label class="field"><span>Name</span><input id="prov-name" type="text" placeholder="ubuntu-beagle-123"></label>
+                    <label class="field"><span>Desktop-Design</span><select id="prov-desktop" class="input-select"></select></label>
+                    <label class="field"><span>Host</span><select id="prov-node" class="input-select"></select></label>
+                    <label class="field"><span>VM-ID</span><input id="prov-vmid" type="number" min="100" step="1" placeholder="Automatisch"></label>
+                  </div>
+                </fieldset>
+                <fieldset class="provision-group">
+                  <legend>Ausstattung</legend>
+                  <div class="provision-fields">
+                    <label class="field"><span>CPU-Kerne</span><input id="prov-cores" type="number" min="2" step="1" placeholder="4"></label>
+                    <label class="field"><span>RAM (MiB)</span><input id="prov-memory" type="number" min="2048" step="256" placeholder="4096"></label>
+                    <label class="field"><span>Festplatte (GB)</span><input id="prov-disk" type="number" min="32" step="1" placeholder="64"></label>
+                  </div>
+                </fieldset>
+                <fieldset class="provision-group">
+                  <legend>Zugang zum Gast</legend>
+                  <div class="provision-fields">
+                    <label class="field"><span>Benutzername</span><input id="prov-guest-user" type="text" autocomplete="username" placeholder="beagle"></label>
+                    <label class="field"><span>Passwort</span><input id="prov-guest-password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mind. 8 Zeichen"></label>
+                    <label class="field"><span>Rechte im Mietdesktop</span><select id="prov-guest-access"><option value="managed">Verwaltetes Benutzerkonto</option><option value="vm-admin">Volles sudo in dieser VM</option></select></label>
+                  </div>
+                </fieldset>
+                <fieldset class="provision-group">
+                  <legend>Speicher und Netzwerk</legend>
+                  <div class="provision-fields">
+                    <label class="field"><span>VM-Speicher</span><select id="prov-disk-storage" class="input-select"></select></label>
+                    <label class="field"><span>ISO-Speicher</span><select id="prov-iso-storage" class="input-select"></select></label>
+                    <label class="field"><span>Netzwerkbrücke</span><select id="prov-bridge" class="input-select"></select></label>
+                    <label class="field field-wide"><span>Zusätzliche Pakete, durch Kommas getrennt</span><input id="prov-extra-packages" type="text" placeholder="htop,vim,steam-devices"></label>
+                  </div>
+                </fieldset>
               </form>
 
               <div class="button-row section-spaced">
                 <button class="button primary" id="provision-create" type="button">VM erstellen</button>
-                <button class="button ghost" id="provision-reset" type="button">Defaults laden</button>
+                <button class="button ghost" id="provision-reset" type="button">Standardwerte laden</button>
               </div>
 
               <div class="card-head card-head-spaced">
-                <div><span class="eyebrow">Verlauf</span><h3>Letzte Provisioning Requests</h3></div>
+                <div><h3>Letzte Bereitstellungen</h3></div>
               </div>
               <div class="table-wrap compact">
                 <table class="vm-table compact-table">
-                  <thead><tr><th>Zeit</th><th>VM</th><th>Node</th><th>Status</th><th>Desktop</th></tr></thead>
+                  <thead><tr><th>Zeit</th><th>VM</th><th>Host</th><th>Desktop</th><th>Status</th></tr></thead>
                   <tbody id="provision-recent-body">
-                    <tr><td colspan="5" class="empty-cell">Noch keine Requests.</td></tr>
+                    <tr><td colspan="5" class="empty-cell">Bisher wurden keine Maschinen angelegt.</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1693,50 +1685,91 @@
           <!-- ============ POLICIES ============ -->
           <section class="panel-section" id="policies-section" data-panel-section="policies">
             <div class="policies-hero">
-              <div>
-                <span class="eyebrow">Pools &amp; Policies</span>
-                <h1>Desktop Pools steuern</h1>
-                <p>Pool-Erstellung, Pool-Status, Entitlements und Policy-Regeln in einer geführten Oberfläche.</p>
-              </div>
-              <div class="policies-hero-badges" id="policies-hero-badges">
-                <span class="chip muted">Pools 0</span>
-                <span class="chip muted">Templates 0</span>
-                <span class="chip muted">Entitled 0</span>
-              </div>
+              <div class="policies-hero-badges" id="policies-hero-badges" aria-label="Poolbestand"></div>
             </div>
-
-            <div class="policies-nav" aria-label="Pools und Policies Bereiche">
-              <a class="chip nav-chip" href="#policies-pools-card">Pools</a>
-              <a class="chip nav-chip" href="#policies-templates-card">Templates</a>
-              <a class="chip nav-chip" href="#policies-entitlements-card">Entitlements</a>
-              <a class="chip nav-chip" href="#policies-policy-editor-card">Policies</a>
-              <a class="chip nav-chip" href="#policies-sessions-card">Sessions</a>
+            <div class="workspace-tabs" data-workspace-tabs role="tablist" aria-label="Poolverwaltung">
+              <button type="button" role="tab" id="pool-inventory-tab" aria-controls="pool-inventory-view" aria-selected="true" tabindex="0">Poolbestand</button>
+              <button type="button" role="tab" id="pool-create-tab" aria-controls="pool-create-view" aria-selected="false" tabindex="-1">Pool erstellen</button>
+              <button type="button" role="tab" id="pool-templates-tab" aria-controls="pool-templates-view" aria-selected="false" tabindex="-1">Vorlagen</button>
+              <button type="button" role="tab" id="pool-access-tab" aria-controls="pool-access-view" aria-selected="false" tabindex="-1">Zugriff</button>
+              <button type="button" role="tab" id="pool-sessions-tab" aria-controls="pool-sessions-view" aria-selected="false" tabindex="-1">Sitzungsbetrieb</button>
+              <button type="button" role="tab" id="pool-rules-tab" aria-controls="pool-rules-view" aria-selected="false" tabindex="-1">Richtlinien</button>
             </div>
-
             <div class="policies-workspace">
-              <div class="policies-main">
+            <div role="tabpanel" aria-labelledby="pool-inventory-tab" id="pool-inventory-view" tabindex="0" class="policies-main">
+            <article class="card section-spaced-tight">
+              <div class="card-head">
+                <div>
+
+                  <h2>Verfügbare Desktops</h2>
+                </div>
+                <div class="button-row compact-row">
+                  <select aria-label="Pool auswählen" id="pool-overview-select" class="input-select compact-select"></select>
+                  <button class="button ghost small" id="pool-overview-refresh" type="button">Status laden</button>
+                </div>
+              </div>
+
+              <div class="table-wrap compact">
+                <table class="vm-table compact-table">
+                  <thead><tr><th>VM-ID</th><th>Benutzer</th><th>Status</th><th>Zugewiesen</th><th>Aktion</th></tr></thead>
+                  <tbody id="pool-overview-body">
+                    <tr><td colspan="5" class="empty-cell">Kein Pool ausgewählt.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="pool-scale-bar">
+                <label class="field pool-scale-field">
+                  <span>Warm-Pool Zielgröße</span>
+                  <input id="pool-scale-target" type="number" min="1" step="1" placeholder="keine Auswahl">
+                </label>
+                <div class="button-row compact-row">
+                  <button class="button primary small" id="pool-scale-apply" type="button">Skalieren</button>
+                </div>
+              </div>
+
+              <div class="pool-overview-stats" id="pool-overview-stats">
+                <span class="chip muted">free 0</span>
+                <span class="chip muted">in_use 0</span>
+                <span class="chip muted">recycling 0</span>
+                <span class="chip muted">error 0</span>
+              </div>
+
+              <div class="pool-catalog-summary" id="pool-catalog-summary">
+                <span class="chip muted">Pools 0</span>
+                <span class="chip muted">Gaming 0</span>
+                <span class="chip muted">Kiosk 0</span>
+                <span class="chip muted">Desktop 0</span>
+              </div>
+
+              <div id="pools-list" class="policy-list section-spaced-tight">
+                <div class="empty-card">Keine Pools geladen.</div>
+              </div>
+            </article>
+            </div>
+            <div role="tabpanel" aria-labelledby="pool-create-tab" id="pool-create-view" tabindex="0" hidden>
             <article class="card section-spaced-tight" id="policies-pools-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">VDI Pools</span>
-                  <h2>Desktop Pool Wizard</h2>
+
+                  <h2>Desktop-Pool erstellen</h2>
                 </div>
                 <div class="button-row compact-row">
-                  <button class="button ghost small" id="pool-wizard-reset" type="button">Reset</button>
-                  <button class="button ghost small" id="pool-data-refresh" type="button">Refresh</button>
+                  <button class="button ghost small" id="pool-wizard-reset" type="button">Zurücksetzen</button>
+                  <button class="button ghost small" id="pool-data-refresh" type="button">Aktualisieren</button>
                 </div>
               </div>
 
               <div class="pool-wizard-steps" id="pool-wizard-steps">
-                <button class="pool-wizard-step is-active" type="button" id="pool-step-btn-1" data-pool-step-target="1">1 Template</button>
-                <button class="pool-wizard-step" type="button" id="pool-step-btn-2" data-pool-step-target="2">2 Groesse &amp; Modus</button>
-                <button class="pool-wizard-step" type="button" id="pool-step-btn-3" data-pool-step-target="3">3 Entitlements</button>
-                <button class="pool-wizard-step" type="button" id="pool-step-btn-4" data-pool-step-target="4">4 Bestaetigung</button>
+                <button class="pool-wizard-step is-active" type="button" id="pool-step-btn-1" data-pool-step-target="1">1 · Vorlage</button>
+                <button class="pool-wizard-step" type="button" id="pool-step-btn-2" data-pool-step-target="2">2 · Größe und Modus</button>
+                <button class="pool-wizard-step" type="button" id="pool-step-btn-3" data-pool-step-target="3">3 · Zugriff</button>
+                <button class="pool-wizard-step" type="button" id="pool-step-btn-4" data-pool-step-target="4">4 · Bestätigung</button>
               </div>
 
               <div class="pool-wizard-grid" id="pool-wizard-grid">
                 <div class="pool-wizard-step-panel" data-pool-step="1">
-                  <label class="field"><span>Template</span><select id="pool-template" class="input-select"></select></label>
+                  <label class="field"><span>Vorlage</span><select id="pool-template" class="input-select"></select></label>
                   <label class="field"><span>Pool ID</span><input id="pool-id" type="text" autocomplete="off" placeholder="pool-engineering"></label>
                 </div>
 
@@ -1835,105 +1868,58 @@
 
                 <div class="pool-wizard-step-panel" data-pool-step="4" hidden>
                   <div class="pool-wizard-summary" id="pool-wizard-summary">
-                    <div class="empty-card">Bitte die Schritte 1 bis 3 ausfuellen.</div>
+                    <div class="empty-card">Bitte die Schritte 1 bis 3 ausfüllen.</div>
                   </div>
                 </div>
               </div>
 
               <div class="button-row section-spaced">
-                <button class="button ghost" id="pool-wizard-prev" type="button">Zurueck</button>
+                <button class="button ghost" id="pool-wizard-prev" type="button">Zurück</button>
                 <button class="button ghost" id="pool-wizard-next" type="button">Weiter</button>
                 <button class="button primary" id="pool-create" type="button" hidden>Pool erstellen</button>
               </div>
             </article>
-
-            <article class="card section-spaced-tight">
-              <div class="card-head">
-                <div>
-                  <span class="eyebrow">VDI Runtime</span>
-                  <h2>Pool Uebersicht</h2>
-                </div>
-                <div class="button-row compact-row">
-                  <select id="pool-overview-select" class="input-select compact-select"></select>
-                  <button class="button ghost small" id="pool-overview-refresh" type="button">Status laden</button>
-                </div>
-              </div>
-
-              <div class="table-wrap compact">
-                <table class="vm-table compact-table">
-                  <thead><tr><th>VMID</th><th>User</th><th>Status</th><th>Zugewiesen</th><th>Aktion</th></tr></thead>
-                  <tbody id="pool-overview-body">
-                    <tr><td colspan="5" class="empty-cell">Kein Pool ausgewaehlt.</td></tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="pool-scale-bar">
-                <label class="field pool-scale-field">
-                  <span>Warm-Pool Zielgroesse</span>
-                  <input id="pool-scale-target" type="number" min="1" step="1" placeholder="keine Auswahl">
-                </label>
-                <div class="button-row compact-row">
-                  <button class="button primary small" id="pool-scale-apply" type="button">Skalieren</button>
-                </div>
-              </div>
-
-              <div class="pool-overview-stats" id="pool-overview-stats">
-                <span class="chip muted">free 0</span>
-                <span class="chip muted">in_use 0</span>
-                <span class="chip muted">recycling 0</span>
-                <span class="chip muted">error 0</span>
-              </div>
-
-              <div class="pool-catalog-summary" id="pool-catalog-summary">
-                <span class="chip muted">Pools 0</span>
-                <span class="chip muted">Gaming 0</span>
-                <span class="chip muted">Kiosk 0</span>
-                <span class="chip muted">Desktop 0</span>
-              </div>
-
-              <div id="pools-list" class="policy-list section-spaced-tight">
-                <div class="empty-card">Keine Pools geladen.</div>
-              </div>
-            </article>
-
+            </div>
+            <div role="tabpanel" aria-labelledby="pool-templates-tab" id="pool-templates-view" tabindex="0" hidden>
             <article class="card section-spaced-tight" id="policies-templates-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">VDI Templates</span>
-                  <h2>Template-Bibliothek</h2>
+
+                  <h2>Vorlagenbibliothek</h2>
                 </div>
                 <div class="button-row compact-row">
-                  <span class="chip muted" id="template-library-summary">Templates 0</span>
+                  <span class="button-row compact-row" id="template-library-summary">0 Vorlagen</span>
                 </div>
               </div>
               <div id="template-library-list" class="template-library-grid">
-                <div class="empty-card">Keine Templates geladen.</div>
+                <div class="empty-card">Keine Vorlagen geladen.</div>
               </div>
             </article>
-
+            </div>
+            <div role="tabpanel" aria-labelledby="pool-access-tab" id="pool-access-view" tabindex="0" hidden>
             <article class="card section-spaced-tight" id="policies-entitlements-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Pool-Details</span>
-                  <h2>Entitlements</h2>
+
+                  <h2>Pool-Zugriff</h2>
                 </div>
                 <div class="button-row compact-row">
                   <span class="chip muted" id="pool-entitlement-pool">kein Pool ausgewählt</span>
-                  <button class="button ghost small" id="pool-entitlement-refresh" type="button">Refresh</button>
+                  <select class="input-select compact-select" id="pool-access-select" aria-label="Pool für Zugriffsrechte"></select>
+                  <button class="button ghost small" id="pool-entitlement-refresh" type="button">Aktualisieren</button>
                 </div>
               </div>
               <div class="pool-entitlement-editor">
                 <section class="pool-entitlement-column">
                   <div class="pool-entitlement-column-head">
-                    <span class="eyebrow">Users</span>
+
                     <strong>Pool-Zugriff für Benutzer</strong>
                   </div>
                   <div id="pool-entitlement-users" class="pool-entitlement-chip-list">
-                    <div class="empty-card">Kein Pool ausgewaehlt.</div>
+                    <div class="empty-card">Kein Pool ausgewählt.</div>
                   </div>
                   <div class="pool-entitlement-form">
-                    <input id="pool-entitlement-user-input" class="input-search" type="search" autocomplete="username" placeholder="User-ID">
+                    <input id="pool-entitlement-user-input" class="input-search" type="search" autocomplete="username" aria-label="Benutzer-ID für Poolzugriff" placeholder="Benutzer-ID">
                     <div class="button-row compact-row">
                       <button class="button primary small" id="pool-entitlement-user-add" type="button">Hinzufügen</button>
                     </div>
@@ -1941,14 +1927,14 @@
                 </section>
                 <section class="pool-entitlement-column">
                   <div class="pool-entitlement-column-head">
-                    <span class="eyebrow">Groups</span>
+
                     <strong>Pool-Zugriff für Gruppen</strong>
                   </div>
                   <div id="pool-entitlement-groups" class="pool-entitlement-chip-list">
-                    <div class="empty-card">Kein Pool ausgewaehlt.</div>
+                    <div class="empty-card">Kein Pool ausgewählt.</div>
                   </div>
                   <div class="pool-entitlement-form">
-                    <input id="pool-entitlement-group-input" class="input-search" type="search" placeholder="Gruppen-ID">
+                    <input id="pool-entitlement-group-input" class="input-search" type="search" aria-label="Gruppen-ID für Poolzugriff" placeholder="Gruppen-ID">
                     <div class="button-row compact-row">
                       <button class="button primary small" id="pool-entitlement-group-add" type="button">Hinzufügen</button>
                     </div>
@@ -1958,11 +1944,11 @@
               <div class="banner info" id="pool-entitlement-status">Wähle einen Pool, um Entitlements zu bearbeiten.</div>
             </article>
             </div>
-            <div class="policies-side">
+            <div role="tabpanel" aria-labelledby="pool-sessions-tab" id="pool-sessions-view" tabindex="0" class="policies-side" hidden>
             <article class="card section-spaced-tight" id="policies-sessions-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Gaming &amp; Kiosk</span>
+
                   <h2>Kiosk-Controller</h2>
                 </div>
               </div>
@@ -1970,42 +1956,41 @@
                 <div class="empty-card">Keine aktiven Kiosk-Sessions.</div>
               </div>
             </article>
-
             <article class="card section-spaced-tight">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Gaming Telemetrie</span>
-                  <h2>Gaming-Metrics</h2>
+
+                  <h2>Streaming-Leistung</h2>
                 </div>
                 <div class="button-row compact-row">
-                  <button class="button ghost small" id="gaming-metrics-refresh" type="button">Refresh</button>
+                  <button class="button ghost small" id="gaming-metrics-refresh" type="button">Aktualisieren</button>
                 </div>
               </div>
               <div id="gaming-metrics-dashboard" class="section-spaced-tight">
                 <div class="empty-card">Noch keine Gaming-Metriken geladen.</div>
               </div>
             </article>
-
             <article class="card section-spaced-tight">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Session Mobility</span>
-                  <h2>Session-Handover</h2>
+
+                  <h2>Sitzungsübergaben</h2>
                 </div>
                 <div class="button-row compact-row">
-                  <button class="button ghost small" id="session-handover-refresh" type="button">Refresh</button>
+                  <button class="button ghost small" id="session-handover-refresh" type="button">Aktualisieren</button>
                 </div>
               </div>
               <div id="session-handover-dashboard" class="section-spaced-tight">
-                <div class="empty-card">Noch keine Session-Handover-Daten geladen.</div>
+                <div class="empty-card">Noch keine Sitzungsübergaben-Daten geladen.</div>
               </div>
             </article>
-
+            </div>
+            <div role="tabpanel" aria-labelledby="pool-rules-tab" id="pool-rules-view" tabindex="0" hidden>
             <article class="card" id="policies-policy-editor-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Configuration</span>
-                  <h2>Assignment Policies</h2>
+
+                  <h2>Zuweisungsrichtlinien</h2>
                 </div>
               </div>
               <div class="policy-layout">
@@ -2031,7 +2016,7 @@
                             <option value="kiosk">kiosk</option>
                           </select>
                         </label>
-                        <label class="field"><span>Assigned VMID</span><input id="policy-assigned-vmid" type="number" min="1" step="1" placeholder="100"></label>
+                        <label class="field"><span>Assigned VM-ID</span><input id="policy-assigned-vmid" type="number" min="1" step="1" placeholder="100"></label>
                         <label class="field"><span>Assigned Node</span><input id="policy-assigned-node" type="text" autocomplete="off" placeholder="srv1"></label>
                         <label class="field"><span>Network Mode</span>
                           <select id="policy-network-mode" class="input-select">
@@ -2106,20 +2091,20 @@
                       </div>
                     </div>
                   </div>
-                  <label class="field field-wide"><span>Selector JSON</span><textarea id="policy-selector" rows="4" autocomplete="off" placeholder='{"vmid": 100}'></textarea></label>
-                  <label class="field field-wide"><span>Profile JSON Preview</span><textarea id="policy-profile" rows="6" readonly placeholder='{"assigned_target":{"vmid":100},"beagle_role":"endpoint"}'></textarea></label>
+                  <label class="field field-wide"><span>Auswahlregel (JSON)</span><textarea id="policy-selector" rows="4" autocomplete="off" placeholder='{"vmid": 100}'></textarea></label>
+                  <label class="field field-wide"><span>Profilvorschau (JSON)</span><textarea id="policy-profile" rows="6" readonly placeholder='{"assigned_target":{"vmid":100},"beagle_role":"endpoint"}'></textarea></label>
                   <div class="button-row">
                     <button class="button primary" id="policy-save" type="button">Speichern</button>
                     <button class="button ghost" id="policy-new" type="button">Neu</button>
-                    <button class="button danger" id="policy-delete" type="button">Loeschen</button>
+                    <button class="button danger" id="policy-delete" type="button">Löschen</button>
                   </div>
                 </div>
                 <div id="policies-list" class="policy-list">
-                  <div class="empty-card">Keine Policies geladen.</div>
+                  <div class="empty-card">Keine Richtlinien geladen.</div>
                 </div>
               </div>
             </article>
-              </div>
+            </div>
             </div>
           </section>
 
@@ -2128,12 +2113,11 @@
             <article class="card sessions-card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Pools &amp; Sessions</span>
-                  <h2>Sessions</h2>
+                  <h2>Aktive Verbindungen</h2>
                 </div>
                 <div class="button-row">
                   <span class="chip muted" id="sessions-count-chip">0 aktiv</span>
-                  <button class="button ghost small" id="sessions-refresh" type="button">Refresh</button>
+                  <button class="button ghost small" id="sessions-refresh" type="button">Aktualisieren</button>
                 </div>
               </div>
               <div class="sessions-layout">
@@ -2141,14 +2125,14 @@
                   <div class="table-wrap compact">
                     <table class="vm-table compact-table">
                       <thead>
-                        <tr><th>Session</th><th>User</th><th>Pool</th><th>VM</th><th>Status</th><th>Stream Health</th></tr>
+                        <tr><th>Sitzung</th><th>Benutzer</th><th>Pool</th><th>VM</th><th>Status</th><th>Streamqualität</th></tr>
                       </thead>
-                      <tbody id="sessions-table-body"><tr><td colspan="6" class="empty-cell">Keine aktiven Sessions.</td></tr></tbody>
+                      <tbody id="sessions-table-body"><tr><td colspan="6" class="empty-cell">Keine aktiven Sitzungen.</td></tr></tbody>
                     </table>
                   </div>
                 </section>
                 <section class="sessions-detail-pane">
-                  <h3>Session-Detail</h3>
+                  <h3>Verbindungsdetails</h3>
                   <div id="session-detail-body" class="section-spaced-tight">
                     <div class="empty-card">Keine Sitzung ausgewählt.</div>
                   </div>
@@ -2159,28 +2143,36 @@
 
           <!-- ============ ACCESS / IAM ============ -->
           <section class="panel-section" id="iam-section" data-panel-section="iam">
+            <div class="workspace-tabs" data-workspace-tabs role="tablist" aria-label="Zugriffsverwaltung">
+              <button type="button" role="tab" id="iam-accounts-tab" aria-controls="iam-accounts-view" aria-selected="true" tabindex="0">Benutzerkonten</button>
+              <button type="button" role="tab" id="iam-sessions-tab" aria-controls="iam-sessions-view" aria-selected="false" tabindex="-1">Anmeldesitzungen</button>
+              <button type="button" role="tab" id="iam-tenants-tab" aria-controls="iam-tenants-view" aria-selected="false" tabindex="-1">Mandanten</button>
+              <button type="button" role="tab" id="iam-providers-tab" aria-controls="iam-providers-view" aria-selected="false" tabindex="-1">Identitätsdienste</button>
+            </div>
+            <div class="iam-workspace">
+            <div role="tabpanel" aria-labelledby="iam-accounts-tab" id="iam-accounts-view" tabindex="0">
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Identity & Access</span>
+
                   <h2>Benutzer und Rollen</h2>
                 </div>
-                <button class="button ghost small" id="iam-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="iam-refresh" type="button">Aktualisieren</button>
               </div>
               <div class="iam-layout">
                 <section class="iam-column">
                   <h3>Benutzer</h3>
                   <div class="table-wrap compact">
                     <table class="vm-table compact-table">
-                      <thead><tr><th>Username</th><th>Rolle</th><th>Status</th></tr></thead>
-                      <tbody id="iam-users-body"><tr><td colspan="3" class="empty-cell">Keine User.</td></tr></tbody>
+                      <thead><tr><th>Benutzername</th><th>Rolle</th><th>Status</th></tr></thead>
+                      <tbody id="iam-users-body"><tr><td colspan="3" class="empty-cell">Keine Benutzerkonten.</td></tr></tbody>
                     </table>
                   </div>
                   <form class="iam-editor-grid" novalidate>
-                    <label class="field"><span>Username</span><input id="iam-user-username" type="text" autocomplete="username" placeholder="operator01"></label>
+                    <label class="field"><span>Benutzername</span><input id="iam-user-username" type="text" autocomplete="username" placeholder="operator01"></label>
                     <label class="field"><span>Rolle</span><select id="iam-user-role" class="input-select"></select></label>
                     <label class="field"><span>Passwort</span><input id="iam-user-password" type="password" autocomplete="new-password" placeholder="Neues Passwort"></label>
-                    <label class="field"><span>Tenant-ID</span><input id="iam-user-tenant" type="text" placeholder="tenant-a"></label>
+                    <label class="field"><span>Mandanten-ID</span><input id="iam-user-tenant" type="text" placeholder="tenant-a"></label>
                     <label class="check-label check-label-padded">
                       <input id="iam-user-enabled" type="checkbox" checked>
                       <span>Aktiv</span>
@@ -2189,100 +2181,100 @@
                   <div class="button-row">
                     <button class="button primary" id="iam-user-save" type="button">Speichern</button>
                     <button class="button ghost" id="iam-user-new" type="button">Neu</button>
-                    <button class="button ghost" id="iam-user-revoke" type="button">Sessions revoke</button>
-                    <button class="button danger" id="iam-user-delete" type="button">Loeschen</button>
+                    <button class="button danger" id="iam-user-revoke" type="button">Sitzungen widerrufen</button>
+                    <button class="button danger" id="iam-user-delete" type="button">Löschen</button>
                   </div>
                   <aside id="iam-user-detail" class="iam-detail-drawer" aria-live="polite">
-                    <div class="empty-card">Kein User ausgewaehlt.</div>
+                    <div class="empty-card">Kein Benutzer ausgewählt.</div>
                   </aside>
                 </section>
                 <section class="iam-column">
                   <h3>Rollen</h3>
                   <div class="table-wrap compact">
                     <table class="vm-table compact-table">
-                      <thead><tr><th>Rolle</th><th>Permissions</th></tr></thead>
+                      <thead><tr><th>Rolle</th><th>Berechtigungen</th></tr></thead>
                       <tbody id="iam-roles-body"><tr><td colspan="2" class="empty-cell">Keine Rollen.</td></tr></tbody>
                     </table>
                   </div>
                   <div class="iam-editor-grid iam-editor-stack">
                     <label class="field"><span>Rollenname</span><input id="iam-role-name" type="text" placeholder="ops-l2"></label>
-                    <label class="field"><span>Permission-Suche</span><input id="iam-role-permission-search" type="search" placeholder="cluster, pool, auth"></label>
+                    <label class="field"><span>Berechtigungen filtern</span><input id="iam-role-permission-search" type="search" placeholder="cluster, pool, auth"></label>
                     <div class="field field-wide">
                       <span class="field-label">Berechtigungen</span>
                       <div id="iam-role-permissions-grid" class="permission-tag-grid">
                         <p class="perm-empty">Wird geladen…</p>
                       </div>
                     </div>
-                    <div id="iam-role-diff" class="iam-role-diff">Keine Rolle ausgewaehlt.</div>
+                    <div id="iam-role-diff" class="iam-role-diff">Keine Rolle ausgewählt.</div>
                   </div>
                   <div class="button-row">
                     <button class="button primary" id="iam-role-save" type="button">Speichern</button>
                     <button class="button ghost" id="iam-role-new" type="button">Neu</button>
-                    <button class="button danger" id="iam-role-delete" type="button">Loeschen</button>
+                    <button class="button danger" id="iam-role-delete" type="button">Löschen</button>
                   </div>
                 </section>
               </div>
             </article>
-
-            <!-- Sessions -->
+            </div>
+            <div role="tabpanel" aria-labelledby="iam-sessions-tab" id="iam-sessions-view" tabindex="0" hidden>
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Sessions</span>
-                  <h2>Aktive Sessions</h2>
+
+                  <h2>Aktive Anmeldesitzungen</h2>
                 </div>
               </div>
               <div class="iam-filter-row">
-                <input id="iam-session-filter-user" class="input-search" type="search" autocomplete="username" placeholder="User filtern">
-                <input id="iam-session-filter-tenant" class="input-search" type="search" placeholder="Tenant filtern">
+                <input id="iam-session-filter-user" class="input-search" type="search" autocomplete="username" aria-label="Nach Benutzer filtern" placeholder="Benutzer">
+                <input id="iam-session-filter-tenant" class="input-search" type="search" aria-label="Nach Mandant filtern" placeholder="Mandant">
                 <button class="button ghost small" id="iam-sessions-reload" type="button">Suchen</button>
               </div>
               <div class="table-wrap compact">
                 <table class="vm-table compact-table">
-                  <thead><tr><th>Username</th><th>Rolle</th><th>Tenant</th><th>Laufzeit</th><th>Aktion</th></tr></thead>
+                  <thead><tr><th>Benutzername</th><th>Rolle</th><th>Mandant</th><th>Laufzeit</th><th>Aktion</th></tr></thead>
                   <tbody id="iam-sessions-body"><tr><td colspan="5" class="empty-cell">Wird geladen…</td></tr></tbody>
                 </table>
               </div>
             </article>
-
-            <!-- Tenants -->
+            </div>
+            <div role="tabpanel" aria-labelledby="iam-tenants-tab" id="iam-tenants-view" tabindex="0" hidden>
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Mandanten</span>
-                  <h2>Tenants</h2>
+
+                  <h2>Mandanten</h2>
                 </div>
               </div>
               <div id="iam-tenants-list" class="tenant-list">
                 <p class="empty-cell">Wird geladen…</p>
               </div>
             </article>
-
-            <!-- Identity Provider -->
+            </div>
+            <div role="tabpanel" aria-labelledby="iam-providers-tab" id="iam-providers-view" tabindex="0" hidden>
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Authentifizierung</span>
-                  <h2>Identity Provider</h2>
+
+                  <h2>Identitätsanbieter</h2>
                 </div>
               </div>
               <div id="iam-idp-cards" class="idp-cards-grid">
                 <p class="empty-cell">Wird geladen…</p>
               </div>
             </article>
-
-            <!-- SCIM -->
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">User-Sync</span>
-                  <h2>SCIM 2.0</h2>
+
+                  <h2>Verzeichnissynchronisierung (SCIM 2.0)</h2>
                 </div>
               </div>
               <div id="iam-scim-status">
                 <p class="empty-cell">Wird geladen…</p>
               </div>
             </article>
+            </div>
+            </div>
           </section>
 
           <!-- ============ AUDIT ============ -->
@@ -2290,26 +2282,25 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Compliance</span>
-                  <h2>Audit Events</h2>
+                  <h2>Ereignisprotokoll</h2>
                 </div>
                 <div class="button-row">
-                  <button class="button ghost small" id="audit-refresh" type="button">Refresh</button>
-                  <button class="button primary small" id="audit-export-csv" type="button">CSV Export</button>
+                  <button class="button ghost small" id="audit-refresh" type="button">Aktualisieren</button>
+                  <button class="button primary small" id="audit-export-csv" type="button">CSV exportieren</button>
                 </div>
               </div>
-              <div class="inv-filterbar">
-                <select id="audit-filter-range" class="input-select">
-                  <option value="1h">Letzte 1h</option>
-                  <option value="24h" selected>Letzte 24h</option>
+              <div class="audit-filters" role="group" aria-label="Ereignisse filtern">
+                <label class="field"><span>Zeitraum</span><select id="audit-filter-range" class="input-select">
+                  <option value="1h">Letzte Stunde</option>
+                  <option value="24h" selected>Letzte 24 Stunden</option>
                   <option value="7d">Letzte 7 Tage</option>
-                  <option value="custom">Custom</option>
-                </select>
-                <input id="audit-filter-start" class="input-search" type="text" placeholder="Start ISO 8601">
-                <input id="audit-filter-end" class="input-search" type="text" placeholder="Ende ISO 8601">
-                <input id="audit-filter-user" class="input-search" type="search" autocomplete="username" placeholder="User">
-                <input id="audit-filter-tenant" class="input-search" type="search" placeholder="Tenant">
-                <select id="audit-filter-action" class="input-select">
+                  <option value="custom">Eigener Zeitraum</option>
+                </select></label>
+                <label class="field audit-custom-range"><span>Von (ISO 8601)</span><input id="audit-filter-start" class="input-search" type="text" placeholder="Start ISO 8601"></label>
+                <label class="field audit-custom-range"><span>Bis (ISO 8601)</span><input id="audit-filter-end" class="input-search" type="text" placeholder="Ende ISO 8601"></label>
+                <label class="field"><span>Benutzer</span><input id="audit-filter-user" class="input-search" type="search" autocomplete="username" placeholder="Benutzer"></label>
+                <label class="field"><span>Mandant</span><input id="audit-filter-tenant" class="input-search" type="search" placeholder="Tenant"></label>
+                <label class="field"><span>Aktion</span><select id="audit-filter-action" class="input-select">
                   <option value="">Alle Aktionen</option>
                   <option value="vm.start">vm.start</option>
                   <option value="vm.stop">vm.stop</option>
@@ -2317,15 +2308,15 @@
                   <option value="auth.user.create">auth.user.create</option>
                   <option value="auth.user.delete">auth.user.delete</option>
                   <option value="audit.report.download">audit.report.download</option>
-                </select>
-                <select id="audit-filter-resource" class="input-select">
+                </select></label>
+                <label class="field"><span>Ressourcentyp</span><select id="audit-filter-resource" class="input-select">
                   <option value="">Alle Ressourcen</option>
                   <option value="vm">vm</option>
                   <option value="user">user</option>
                   <option value="audit-report">audit-report</option>
-                </select>
-                <button class="button ghost small" id="audit-reset" type="button">Zuruecksetzen</button>
-                <button class="button primary small" id="audit-apply" type="button">Anwenden</button>
+                </select></label>
+                <div class="button-row"><button class="button ghost small" id="audit-reset" type="button">Zurücksetzen</button>
+                <button class="button primary small" id="audit-apply" type="button">Filtern</button></div>
               </div>
               <div class="toolbar">
                 <span class="bulk-selection">Treffer: <strong id="audit-count">0</strong></span>
@@ -2333,7 +2324,7 @@
               <div class="table-wrap compact">
                 <table class="vm-table compact-table">
                   <thead>
-                    <tr><th>Zeit</th><th>Aktion</th><th>Result</th><th>User</th><th>Typ</th><th>Resource</th><th>Details</th></tr>
+                    <tr><th>Zeit</th><th>Aktion</th><th>Ergebnis</th><th>Benutzer</th><th>Typ</th><th>Ressource</th><th>Details</th></tr>
                   </thead>
                   <tbody id="audit-table-body"><tr><td colspan="7" class="empty-cell">Noch keine Daten geladen.</td></tr></tbody>
                 </table>
@@ -2344,10 +2335,9 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Compliance</span>
                   <h2>Export-Ziele</h2>
                 </div>
-                <button class="button ghost small" id="audit-targets-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="audit-targets-refresh" type="button">Aktualisieren</button>
               </div>
               <div id="audit-export-targets" class="audit-targets-list">
                 <p class="empty-cell">Noch nicht geladen.</p>
@@ -2358,19 +2348,18 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Compliance</span>
-                  <h2>Report Builder</h2>
+                  <h2>Bericht erstellen</h2>
                 </div>
-                <button class="button primary small" id="audit-builder-run" type="button">Report starten</button>
+                <button class="button primary small" id="audit-builder-run" type="button">Bericht erzeugen</button>
               </div>
               <div class="audit-builder-grid">
-                <div class="audit-builder-step"><strong>1 Zeitraum</strong><span id="audit-builder-range">Letzte 24h</span></div>
-                <div class="audit-builder-step"><strong>2 Filter</strong><span id="audit-builder-filters">Keine Zusatzfilter</span></div>
+                <div class="audit-builder-step"><strong>Zeitraum</strong><span id="audit-builder-range">Letzte 24 Stunden</span></div>
+                <div class="audit-builder-step"><strong>Aktive Filter</strong><span id="audit-builder-filters">Keine Zusatzfilter</span></div>
                 <label class="field"><span>Format</span><select id="audit-builder-format" class="input-select"><option value="csv">CSV</option><option value="json">JSON</option></select></label>
                 <div class="audit-builder-step"><strong>Status</strong><span id="audit-builder-status">Bereit</span></div>
               </div>
               <div id="audit-compliance-reports" class="audit-compliance-list">
-                <p class="empty-cell">Noch keine Reports in dieser Sitzung erzeugt.</p>
+                <p class="empty-cell">In dieser Sitzung wurden noch keine Berichte erstellt.</p>
               </div>
             </article>
 
@@ -2378,18 +2367,17 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Compliance</span>
                   <h2>Export-Fehler</h2>
                 </div>
                 <div class="button-row">
-                  <button class="button ghost small" id="audit-failures-refresh" type="button">Refresh</button>
-                  <button class="button primary small" id="audit-failures-replay" type="button">Replay</button>
+                  <button class="button ghost small" id="audit-failures-refresh" type="button">Aktualisieren</button>
+                  <button class="button primary small" id="audit-failures-replay" type="button">Erneut zustellen</button>
                 </div>
               </div>
               <div class="table-wrap compact">
                 <table class="vm-table compact-table">
                   <thead>
-                    <tr><th>Zeit</th><th>Ziel</th><th>Event-ID</th><th>Fehler</th></tr>
+                    <tr><th>Zeit</th><th>Zielversion</th><th>Ereignis-ID</th><th>Fehler</th></tr>
                   </thead>
                   <tbody id="audit-failures-body"><tr><td colspan="4" class="empty-cell">Noch nicht geladen.</td></tr></tbody>
                 </table>
@@ -2423,14 +2411,13 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Sicherheit</h2>
+                  <h2>Zertifikate und Anmeldung</h2>
                 </div>
-                <button class="button ghost small" id="settings-security-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-security-refresh" type="button">Aktualisieren</button>
               </div>
 
               <div class="settings-section-group">
-                <h3>TLS / SSL Zertifikat</h3>
+                <h3>TLS-Zertifikat</h3>
                 <div class="settings-info-grid" id="tls-status-grid">
                   <div class="info-item"><span class="info-label">Domain</span><span class="info-value" id="tls-domain">—</span></div>
                   <div class="info-item"><span class="info-label">Provider</span><span class="info-value" id="tls-provider">—</span></div>
@@ -2447,19 +2434,19 @@
               </div>
 
               <div class="settings-section-group">
-                <h3>Passwort-Richtlinie</h3>
+                <h3>Passwortrichtlinie</h3>
                 <div class="settings-form">
-                  <label class="field field-narrow"><span>Mindestlaenge</span><input id="sec-pw-min-length" type="number" min="8" max="128" value="8"></label>
+                  <label class="field field-narrow"><span>Mindestlänge</span><input id="sec-pw-min-length" type="number" min="8" max="128" value="8"></label>
                 </div>
               </div>
 
               <div class="settings-section-group">
-                <h3>Session-Einstellungen</h3>
+                <h3>Anmeldesitzungen</h3>
                 <div class="settings-form">
-                  <label class="field field-narrow"><span>Idle-Timeout (Min.)</span><input id="sec-session-idle" type="number" min="5" max="1440" value="30"></label>
-                  <label class="field field-narrow"><span>Max. Sessions pro User</span><input id="sec-session-max" type="number" min="1" max="50" value="5"></label>
+                  <label class="field field-narrow"><span>Abmeldung bei Inaktivität (Minuten)</span><input id="sec-session-idle" type="number" min="5" max="1440" value="30"></label>
+                  <label class="field field-narrow"><span>Maximale Sitzungen je Benutzer</span><input id="sec-session-max" type="number" min="1" max="50" value="5"></label>
                   <div class="button-row">
-                    <button class="button primary" id="settings-security-save" type="button">Sicherheit speichern</button>
+                    <button class="button primary" id="settings-security-save" type="button">Anmelderegeln speichern</button>
                   </div>
                 </div>
               </div>
@@ -2471,13 +2458,12 @@
             <article class="card settings-update-card settings-firewall-card" id="settings-firewall-card">
               <div class="settings-update-card-glow" aria-hidden="true"></div>
               <div class="settings-update-card-head">
-                <div class="settings-update-card-icon">FW</div>
+                <span class="ops-heading-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-lock"/></svg></span>
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Firewall</h2>
-                  <p>Nftables-Guard, Host-Ingress und VM-Forwarding werden als Beagle-Baseline verwaltet.</p>
+                  <h2>Netzwerkzugriff</h2>
+                  <p>Regeln für eingehende Verbindungen und weitergeleiteten VM-Verkehr.</p>
                 </div>
-                <div class="settings-update-card-pulse is-running" id="settings-firewall-pulse"><span></span><small>Pruefung</small></div>
+                <div class="settings-update-card-pulse is-running" id="settings-firewall-pulse"><span></span><small>Prüfung</small></div>
               </div>
 
               <div class="settings-update-console is-checking" id="settings-firewall-console">
@@ -2485,7 +2471,7 @@
                 <div class="settings-update-console-head">
                   <div>
                     <h3 id="fw-console-title">Firewall wird geladen</h3>
-                    <p id="fw-console-subtitle">Die Host-Regeln werden beim Oeffnen der Seite abgefragt.</p>
+                    <p id="fw-console-subtitle">Die Regeln des Hosts werden abgefragt.</p>
                   </div>
                   <span class="settings-update-mode is-off" id="fw-status">—</span>
                 </div>
@@ -2516,7 +2502,7 @@
               </div>
 
               <div class="settings-update-unified-actions settings-firewall-actions">
-                <button class="button ghost" id="settings-firewall-refresh" type="button">Alles neu laden</button>
+                <button class="button ghost" id="settings-firewall-refresh" type="button">Status aktualisieren</button>
                 <button class="button primary" id="fw-enable" type="button">Baseline anwenden</button>
                 <button class="button danger" id="fw-disable" type="button">Guard deaktivieren</button>
               </div>
@@ -2532,10 +2518,10 @@
                   </div>
                 </section>
                 <section class="settings-update-unified-block">
-                  <h3>Regel hinzufuegen</h3>
+                  <h3>Regel hinzufügen</h3>
                   <div class="settings-form settings-firewall-form">
                     <label class="field field-wide"><span>Regel</span><input id="fw-new-rule" type="text" placeholder="allow 443/tcp"></label>
-                    <button class="button primary" id="fw-add-rule" type="button">Hinzufuegen</button>
+                    <button class="button primary" id="fw-add-rule" type="button">Hinzufügen</button>
                   </div>
                 </section>
                 <section class="settings-update-unified-block">
@@ -2551,10 +2537,9 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
                   <h2>Netzwerk</h2>
                 </div>
-                <button class="button ghost small" id="settings-network-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-network-refresh" type="button">Aktualisieren</button>
               </div>
               <div class="settings-section-group">
                 <h3>Schnittstellen</h3>
@@ -2580,7 +2565,7 @@
                 </div>
               </div>
               <div class="settings-section-group">
-                <h3>DNS Server</h3>
+                <h3>DNS-Server</h3>
                 <div class="settings-info-grid" id="net-dns-grid">
                   <div class="info-item"><span class="info-label">Aktuell</span><span class="info-value" id="net-dns-current">—</span></div>
                   <div class="info-item"><span class="info-label">Default Gateway</span><span class="info-value" id="net-gateway">—</span></div>
@@ -2600,14 +2585,13 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Dienste</h2>
+                  <h2>Systemdienste</h2>
                 </div>
-                <button class="button ghost small" id="settings-services-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-services-refresh" type="button">Aktualisieren</button>
               </div>
               <div class="table-wrap compact">
                 <table class="vm-table compact-table">
-                  <thead><tr><th>Dienst</th><th>Status</th><th>Enabled</th><th>Aktion</th></tr></thead>
+                  <thead><tr><th>Dienst</th><th>Status</th><th>Autostart</th><th>Aktion</th></tr></thead>
                   <tbody id="svc-body"><tr><td colspan="4" class="empty-cell">Laden...</td></tr></tbody>
                 </table>
               </div>
@@ -2620,22 +2604,21 @@
               <div class="settings-update-card-glow" aria-hidden="true"></div>
 
               <div class="settings-update-card-head">
-                <div class="settings-update-card-icon">UPD</div>
+                <span class="ops-heading-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-refresh"/></svg></span>
                 <div>
-                  <span class="eyebrow">Update Center</span>
-                  <h2>Alles an einem Ort</h2>
-                  <p>Hier siehst du System-Updates, GitHub-Status und Artefakt-Build in einer einzigen Ansicht. Knopf druecken, fertig.</p>
+                  <h2>Update-Verwaltung</h2>
+
                   <div class="settings-update-hero-meta">
                     <div class="settings-update-hero-chip">
-                      <span>In Installation</span>
+                      <span>Installiert</span>
                       <strong id="update-center-installed-version">—</strong>
                     </div>
                     <div class="settings-update-hero-chip">
-                      <span>Ziel</span>
+                      <span>Zielversion</span>
                       <strong id="update-center-remote-version">—</strong>
                     </div>
                     <div class="settings-update-hero-chip">
-                      <span>Lage</span>
+                      <span>Versionsstand</span>
                       <strong id="update-center-position">—</strong>
                     </div>
                     <div class="settings-update-hero-chip settings-update-channel-chip">
@@ -2656,7 +2639,7 @@
                 <div class="settings-update-console-head">
                   <div>
                     <h3 id="update-console-title">Status wird geladen</h3>
-                  <p id="update-console-subtitle">Die Pruefung startet automatisch, sobald diese Seite geoeffnet wird.</p>
+                  <p id="update-console-subtitle">Paketquellen, Repository und Installationsmedien werden geprüft.</p>
                   </div>
                   <div class="settings-update-mode-row">
                     <span class="settings-update-mode is-off" id="update-live-state">LIVE AUS</span>
@@ -2683,24 +2666,24 @@
               </div>
 
               <div class="settings-update-unified-actions">
-                <button class="button ghost" id="settings-updates-refresh" type="button">Alles neu laden</button>
-                <button class="button primary" id="updates-auto-enable" type="button">Vollautomatik aktivieren</button>
-                <button class="button danger" id="updates-auto-disable" type="button">Vollautomatik deaktivieren</button>
-                <button class="button primary" id="updates-maintenance-run" type="button">Jetzt komplett pflegen</button>
-                <button class="button ghost" id="repo-update-check" type="button">Repo jetzt pruefen</button>
+                <button class="button ghost" id="settings-updates-refresh" type="button">Status aktualisieren</button>
+                <button class="button primary" id="updates-auto-enable" type="button">Automatik einschalten</button>
+                <button class="button danger" id="updates-auto-disable" type="button">Automatik ausschalten</button>
+                <button class="button primary" id="updates-maintenance-run" type="button">Wartung starten</button>
+                <button class="button ghost" id="repo-update-check" type="button">Repository prüfen</button>
                 <button class="button ghost" id="settings-artifacts-refresh" type="button">Build-Status neu laden</button>
                 <button class="button ghost" id="upd-apply" type="button">Systemupdates installieren</button>
                 <button class="button danger" id="artifacts-refresh-start" type="button">Artefakte verwalten</button>
               </div>
-              <p class="settings-update-quick-hint">Empfehlung: Einmal auf "Vollautomatik aktivieren" klicken. Danach regelt der Server Repo-Checks, Artefakt-Reparatur und Systemupdates selbst.</p>
+              <p class="settings-update-quick-hint">Die Automatik prüft das Repository, repariert Installationsmedien und aktualisiert Systempakete.</p>
 
               <details class="settings-disclosure settings-update-advanced">
-                <summary>Erweiterte Steuerung und Details</summary>
+                <summary>Einzelne Komponenten verwalten</summary>
                 <div class="settings-update-unified-grid">
                 <section class="settings-update-unified-block">
-                  <h3>System (APT)</h3>
-                  <div class="settings-update-status-banner subtle" id="upd-policy-message">APT-Updates werden bewusst manuell installiert. Die Automatik gilt nur fuer den GitHub-Repo-Update-Pfad.</div>
-                  <div class="settings-update-status-banner" id="upd-summary-message">Die automatische Pruefung startet beim Oeffnen dieser Seite.</div>
+                  <h3>Systempakete (APT)</h3>
+                  <div class="settings-update-status-banner subtle" id="upd-policy-message">APT-Updates werden bewusst manuell installiert. Die Automatik gilt nur für den GitHub-Repo-Update-Pfad.</div>
+                  <div class="settings-update-status-banner" id="upd-summary-message">Die automatische Prüfung startet beim Öffnen dieser Seite.</div>
                   <div class="settings-update-metrics">
                     <div class="settings-update-metric is-primary"><span>Offene Updates</span><strong id="upd-count">—</strong></div>
                     <div class="settings-update-metric"><span>Quelle</span><strong id="upd-source">—</strong></div>
@@ -2710,14 +2693,14 @@
                     <div class="table-wrap compact">
                       <table class="vm-table compact-table">
                         <thead><tr><th>Paket</th><th>Details</th></tr></thead>
-                        <tbody id="upd-packages-body"><tr><td colspan="2" class="empty-cell">Noch nicht geprueft.</td></tr></tbody>
+                        <tbody id="upd-packages-body"><tr><td colspan="2" class="empty-cell">Noch nicht geprüft.</td></tr></tbody>
                       </table>
                     </div>
                   </details>
                 </section>
 
                 <section class="settings-update-unified-block">
-                  <h3>Repo (GitHub)</h3>
+                  <h3>Repository auf GitHub</h3>
                   <input id="repo-update-url" type="hidden" value="https://github.com/meinzeug/beagle-os.git">
                   <input id="repo-update-branch" type="hidden" value="main">
                   <input id="repo-update-interval" type="hidden" value="1">
@@ -2726,15 +2709,15 @@
                     <span class="settings-switch-track" aria-hidden="true"></span>
                     <span>
                       <strong>Automatisch aktuell halten</strong>
-                      <small id="repo-update-mode-text">Regelmaessige Pruefung im Hintergrund</small>
+                      <small id="repo-update-mode-text">Regelmaessige Prüfung im Hintergrund</small>
                     </span>
                   </label>
                   <div class="settings-update-status-banner" id="repo-update-simple-message">Der GitHub-Status wird automatisch geladen.</div>
                   <div class="settings-update-metrics">
                     <div class="settings-update-metric is-primary"><span>Status</span><strong id="repo-update-state">—</strong></div>
                     <div class="settings-update-metric"><span>Ist-Stand</span><strong id="repo-update-current">—</strong></div>
-                    <div class="settings-update-metric"><span>Ziel</span><strong id="repo-update-target">—</strong></div>
-                    <div class="settings-update-metric"><span>Lage</span><strong id="repo-update-position">—</strong></div>
+                    <div class="settings-update-metric"><span>Zielversion</span><strong id="repo-update-target">—</strong></div>
+                    <div class="settings-update-metric"><span>Versionsstand</span><strong id="repo-update-position">—</strong></div>
                   </div>
                   <div class="settings-update-unified-inline-actions">
                     <button class="button ghost" id="repo-update-save" type="button">Repo-Automatik speichern</button>
@@ -2744,8 +2727,8 @@
                     <div class="settings-info-grid settings-info-grid-compact">
                       <div class="info-item"><span class="info-label">Installierter Commit</span><span class="info-value" id="repo-update-current-commit">—</span></div>
                       <div class="info-item"><span class="info-label">Kanal</span><span class="info-value" id="repo-update-channel-label">—</span></div>
-                      <div class="info-item"><span class="info-label">Update verfuegbar</span><span class="info-value" id="repo-update-available">—</span></div>
-                      <div class="info-item"><span class="info-label">Geprueft</span><span class="info-value" id="repo-update-checked">—</span></div>
+                      <div class="info-item"><span class="info-label">Update verfügbar</span><span class="info-value" id="repo-update-available">—</span></div>
+                      <div class="info-item"><span class="info-label">Geprüft</span><span class="info-value" id="repo-update-checked">—</span></div>
                       <div class="info-item"><span class="info-label">Remote Version</span><span class="info-value" id="repo-update-remote-version">—</span></div>
                       <div class="info-item"><span class="info-label">Remote Commit</span><span class="info-value" id="repo-update-remote">—</span></div>
                       <div class="info-item"><span class="info-label">Stable Release</span><span class="info-value" id="repo-update-stable-ref">—</span></div>
@@ -2759,7 +2742,7 @@
                 </section>
 
                 <section class="settings-update-unified-block">
-                  <h3>Artefakte / Build</h3>
+                  <h3>Installationsmedien</h3>
                   <input id="artifact-watchdog-auto-repair" type="checkbox" checked hidden>
                   <input id="artifact-watchdog-max-age-hours" type="hidden" value="6">
                   <label class="settings-switch settings-update-switch">
@@ -2771,7 +2754,7 @@
                     </span>
                   </label>
                   <div class="artifact-status-hub">
-                    <div class="artifact-status-overview" aria-label="Artefakt-Ueberblick">
+                    <div class="artifact-status-overview" aria-label="Artefakt-Überblick">
                       <div class="artifact-status-pill is-primary"><span>Downloads</span><strong id="artifact-ready">—</strong></div>
                       <div class="artifact-status-pill"><span>Build</span><strong id="artifact-refresh-result">—</strong></div>
                       <div class="artifact-status-pill"><span>Fehlend</span><strong id="artifact-missing-count">—</strong></div>
@@ -2783,14 +2766,14 @@
                           <span id="artifact-build-label">Build-Status</span>
                           <strong id="artifact-build-phase">wartet</strong>
                         </div>
-                        <div class="settings-build-bar" aria-hidden="true"><span id="artifact-build-progress-bar"></span></div>
-                        <p id="artifact-build-detail">Wenn ein Build laeuft, zeigt diese Karte die aktuelle Phase und erklaert, warum sie dauern kann.</p>
+                        <progress class="ops-build-progress" id="artifact-build-progress-bar" max="100" value="0" aria-label="Build-Fortschritt"></progress>
+                        <p id="artifact-build-detail">Wenn ein Build läuft, zeigt diese Karte die aktuelle Phase und erklärt, warum sie dauern kann.</p>
                         <div class="settings-build-meta">
                           <span>Schritt: <strong id="artifact-refresh-step">—</strong></span>
                           <span>Laufzeit: <strong id="artifact-build-elapsed">—</strong></span>
                           <span>Aktiv: <strong id="artifact-build-process-count">0 Prozesse</strong></span>
                         </div>
-                        <p class="settings-build-hint" id="artifact-build-hint">Lange ISO-/SquashFS-Builds koennen mehrere Minuten dauern.</p>
+                        <p class="settings-build-hint" id="artifact-build-hint">Lange ISO-/SquashFS-Builds können mehrere Minuten dauern.</p>
                       </div>
                       <div class="artifact-status-feed" id="artifact-status-feed" aria-live="polite">
                         <div class="artifact-status-feed-item is-muted"><span>Status</span><strong>Artefaktstatus wird geladen.</strong></div>
@@ -2799,14 +2782,14 @@
                   </div>
                   <div class="settings-update-unified-inline-actions">
                     <button class="button ghost" id="artifact-watchdog-save" type="button">Build-Automatik speichern</button>
-                    <button class="button ghost" id="artifact-watchdog-check" type="button">Watchdog jetzt pruefen</button>
+                    <button class="button ghost" id="artifact-watchdog-check" type="button">Watchdog jetzt prüfen</button>
                   </div>
                   <details class="settings-disclosure settings-update-details">
                     <summary>Artefakt-Details anzeigen</summary>
                     <div class="settings-info-grid settings-info-grid-compact">
                       <div class="info-item"><span class="info-label">Zuletzt aktualisiert</span><span class="info-value" id="artifact-refresh-updated">—</span></div>
                       <div class="info-item"><span class="info-label">Watchdog</span><span class="info-value" id="artifact-watchdog-state">—</span></div>
-                      <div class="info-item"><span class="info-label">Zuletzt geprueft</span><span class="info-value" id="artifact-watchdog-checked">—</span></div>
+                      <div class="info-item"><span class="info-label">Zuletzt geprüft</span><span class="info-value" id="artifact-watchdog-checked">—</span></div>
                       <div class="info-item"><span class="info-label">Reparatur</span><span class="info-value" id="artifact-watchdog-reaction">—</span></div>
                       <div class="info-item"><span class="info-label">Refresh Service</span><span class="info-value" id="artifact-refresh-service">—</span></div>
                       <div class="info-item"><span class="info-label">Refresh Timer</span><span class="info-value" id="artifact-refresh-timer">—</span></div>
@@ -2827,8 +2810,8 @@
                     </div>
                     <div class="table-wrap compact">
                       <table class="vm-table compact-table">
-                        <thead><tr><th>Artefakt</th><th>Status</th><th>Bytes</th><th>mtime</th></tr></thead>
-                        <tbody id="artifact-body"><tr><td colspan="4" class="empty-cell">Noch nicht geprueft.</td></tr></tbody>
+                        <thead><tr><th>Artefakt</th><th>Status</th><th>Größe (Bytes)</th><th>Geändert</th></tr></thead>
+                        <tbody id="artifact-body"><tr><td colspan="4" class="empty-cell">Noch nicht geprüft.</td></tr></tbody>
                       </table>
                     </div>
                   </details>
@@ -2843,19 +2826,18 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Backup</h2>
+                  <h2>Sicherungsplan</h2>
                 </div>
-                <button class="button ghost small" id="settings-backup-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-backup-refresh" type="button">Aktualisieren</button>
               </div>
               <div class="settings-form" id="settings-backup-form">
-                <label class="field"><span>Scope</span>
+                <label class="field"><span>Sicherungsumfang</span>
                   <select id="bak-scope-type" class="input-select">
                     <option value="pool" selected>Pool</option>
                     <option value="vm">VM</option>
                   </select>
                 </label>
-                <label class="field"><span>Scope-ID</span><input id="bak-scope-id" type="text" value="default" placeholder="z.B. default oder 101"></label>
+                <label class="field"><span>Kennung</span><input id="bak-scope-id" type="text" value="default" placeholder="z. B. default oder 101"></label>
                 <label class="check-label check-label-padded">
                   <input id="bak-enabled" type="checkbox">
                   <span>Automatisches Backup aktiviert</span>
@@ -2868,7 +2850,7 @@
                   </select>
                 </label>
                 <label class="field field-narrow"><span>Aufbewahrung (Tage)</span><input id="bak-retention" type="number" min="1" max="365" value="7"></label>
-                <label class="field"><span>Ziel-Backend</span>
+                <label class="field"><span>Speicherziel</span>
                   <select id="bak-target-type" class="input-select">
                     <option value="local" selected>Lokal</option>
                     <option value="nfs">NFS</option>
@@ -2920,10 +2902,9 @@
             <article class="card card-spaced">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Cross-Site-Replikation</h2>
+                  <h2>Sicherung auf zweiten Server kopieren</h2>
                 </div>
-                <button class="button ghost small" id="settings-replication-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-replication-refresh" type="button">Aktualisieren</button>
               </div>
               <form class="settings-form" id="settings-replication-form" novalidate>
                 <label class="check-label check-label-padded">
@@ -2934,20 +2915,20 @@
                   <input id="repl-auto" type="checkbox">
                   <span>Nach jedem Backup automatisch replizieren</span>
                 </label>
-                <label class="field field-wide"><span>Remote-URL</span><input id="repl-url" type="text" placeholder="https://remote-beagle.example.com"></label>
-                <label class="field field-wide"><span>API-Token (write-only)</span><input id="repl-token" type="password" autocomplete="new-password" placeholder="Leer lassen um bestehenden Token zu behalten"></label>
+                <label class="field field-wide"><span>Zielserver-URL</span><input id="repl-url" type="text" placeholder="https://remote-beagle.example.com"></label>
+                <label class="field field-wide"><span>API-Token ersetzen</span><input id="repl-token" type="password" autocomplete="new-password" placeholder="Leer lassen um bestehenden Token zu behalten"></label>
                 <div class="button-row">
                   <button class="button primary" id="settings-replication-save" type="button">Speichern</button>
-                  <button class="button ghost" id="settings-replication-run" type="button">Letzten Job jetzt replizieren</button>
+                  <button class="button ghost" id="settings-replication-run" type="button">Letzte Sicherung kopieren</button>
                 </div>
                 <div id="repl-status" class="info-item mt-2"></div>
               </form>
             </article>
 
             <!-- Restore Modal -->
-            <dialog id="bak-restore-modal" class="modal">
+            <dialog id="bak-restore-modal" class="modal" aria-labelledby="bak-restore-title">
               <article class="card modal-card-sm">
-                <div class="card-head"><h3>Backup Wiederherstellen</h3></div>
+                <div class="card-head"><h3 id="bak-restore-title">Sicherung wiederherstellen</h3></div>
                 <form class="settings-form" novalidate>
                   <input type="hidden" id="bak-restore-job-id">
                   <p class="hint">Job: <span id="bak-restore-job-label"></span></p>
@@ -2956,16 +2937,16 @@
                     <button class="button primary" id="bak-restore-confirm" type="button">Wiederherstellen</button>
                     <button class="button ghost" id="bak-restore-cancel" type="button">Abbrechen</button>
                   </div>
-                  <div id="bak-restore-result" class="mt-2"></div>
+                  <div id="bak-restore-result" role="status" class="mt-2"></div>
                 </form>
               </article>
             </dialog>
 
             <!-- File Browser Modal -->
-            <dialog id="bak-files-modal" class="modal">
+            <dialog id="bak-files-modal" class="modal" aria-labelledby="bak-files-title">
               <article class="card modal-card-lg">
                 <div class="card-head">
-                  <h3>Snapshot-Dateien</h3>
+                  <h3 id="bak-files-title">Snapshot-Dateien</h3>
                   <button class="button ghost small" id="bak-files-close" type="button">Schließen</button>
                 </div>
                 <div class="table-card scroll-table-container">
@@ -2974,6 +2955,7 @@
                     <tbody id="bak-files-body"><tr><td colspan="4" class="empty-cell">Lade Dateien…</td></tr></tbody>
                   </table>
                 </div>
+              <div id="bak-files-status" role="status"></div>
               </article>
             </dialog>
 
@@ -2984,24 +2966,23 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Webhooks</h2>
+                  <h2>HTTP-Benachrichtigungen</h2>
                 </div>
-                <button class="button ghost small" id="settings-webhooks-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-webhooks-refresh" type="button">Aktualisieren</button>
               </div>
 
               <div class="settings-section-group">
-                <h3>Neuer Webhook</h3>
+                <h3>Webhook konfigurieren</h3>
                 <form class="settings-form" novalidate>
                   <label class="field field-wide"><span>Ziel-URL</span><input id="wh-url" type="url" placeholder="https://example.internal/hooks/beagle"></label>
-                  <label class="field"><span>Events (kommagetrennt, z.B. vm.start)</span><input id="wh-events" type="text" placeholder="vm.start,vm.stop"></label>
-                  <label class="field"><span>HMAC Secret (nur bei Neuerstellung/Aenderung)</span><input id="wh-secret" type="password" autocomplete="new-password" placeholder="mindestens 12 Zeichen"></label>
+                  <label class="field"><span>Ereignisse (kommagetrennt)</span><input id="wh-events" type="text" placeholder="vm.start,vm.stop"></label>
+                  <label class="field"><span>HMAC-Schlüssel (nur bei Änderung eingeben)</span><input id="wh-secret" type="password" autocomplete="new-password" placeholder="mindestens 12 Zeichen"></label>
                   <label class="check-label check-label-padded">
                     <input id="wh-enabled" type="checkbox" checked>
                     <span>Aktiv</span>
                   </label>
                   <div class="button-row">
-                    <button class="button primary" id="wh-add" type="button">Zur Liste hinzufuegen</button>
+                    <button class="button primary" id="wh-add" type="button">Zur Liste hinzufügen</button>
                     <button class="button ghost" id="wh-clear" type="button">Formular leeren</button>
                     <button class="button ghost" id="wh-save" type="button">Liste speichern</button>
                   </div>
@@ -3009,7 +2990,7 @@
               </div>
 
               <div class="settings-section-group">
-                <h3>Registrierungen</h3>
+                <h3>Registrierte Webhooks</h3>
                 <div class="table-wrap compact">
                   <table class="vm-table compact-table">
                     <thead><tr><th>ID</th><th>URL</th><th>Events</th><th>Status</th><th>Secret</th><th>Letzter Versand</th><th>Aktion</th></tr></thead>

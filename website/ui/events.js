@@ -41,7 +41,7 @@ import {
   closeProvisionProgressModal,
   loadProvisioningCatalog,
   openProvisioningWorkspace,
-  renderProvisioningWorkspace
+  openProvisionedVm,
 } from './provisioning.js';
 import {
   closeTemplateBuilderModal,
@@ -195,7 +195,6 @@ export function bindEvents() {
   const passwordField = qs('auth-password');
   const authForm = qs('auth-form');
   const onboardingPasswordField = qs('onboarding-password');
-  const onboardingPasswordConfirmField = qs('onboarding-password-confirm');
 
   function submitAuthLogin() {
     markSessionActivity();
@@ -210,11 +209,15 @@ export function bindEvents() {
       (username ? passwordField : usernameField)?.focus();
       return Promise.resolve();
     }
-    return loginWithCredentials(username, password)
-      .then(() => loadDashboard().catch(error => {
-        eventHooks.setBanner('Anmeldung erfolgreich, aber das Dashboard konnte nicht geladen werden: ' + error.message, 'warn');
-      }))
-      .catch(error => eventHooks.setBanner('Anmeldung fehlgeschlagen: ' + error.message, 'warn'));
+    if (authForm.getAttribute('aria-busy') === 'true') return Promise.resolve();
+    authForm.setAttribute('aria-busy', 'true');
+    return Promise.resolve().then(() => loginWithCredentials(username, password))
+      .then(
+        () => loadDashboard(),
+        error => eventHooks.setBanner('Anmeldung fehlgeschlagen. ' + error.message, 'warn')
+      )
+      .catch(error => eventHooks.setBanner('Anmeldung erfolgreich, aber das Dashboard konnte nicht geladen werden: ' + error.message, 'warn'))
+      .finally(() => authForm.removeAttribute('aria-busy'));
   }
 
   function submitToken() {
@@ -255,44 +258,33 @@ export function bindEvents() {
     qs('close-auth-modal').addEventListener('click', closeAuthModal);
   }
 
-  if (qs('onboarding-complete')) {
-    qs('onboarding-complete').addEventListener('click', () => {
-      Promise.resolve().then(() => {
-        try {
-          const onboardingUser = sanitizeIdentifier(
-            String(qs('onboarding-username') ? qs('onboarding-username').value : ''),
-            'Onboarding-Benutzername',
-            USERNAME_PATTERN,
-            1,
-            MAX_USERNAME_LEN
-          );
-          const onboardingPw = sanitizePassword(String(qs('onboarding-password') ? qs('onboarding-password').value : ''), 'Onboarding-Passwort');
-          if (qs('onboarding-username')) {
-            qs('onboarding-username').value = onboardingUser;
-          }
-          if (qs('onboarding-password')) {
-            qs('onboarding-password').value = onboardingPw;
-          }
-        } catch (error) {
-          eventHooks.setBanner(error.message, 'warn');
-          throw error;
-        }
-      }).then(() => completeOnboarding()).then(() => {
-        if (state.onboarding && !state.onboarding.pending) {
-          openAuthModal();
-        }
-      }).catch(() => null);
-    });
-  }
-
-  [onboardingPasswordField, onboardingPasswordConfirmField].forEach((field) => {
-    if (field) {
-      field.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && qs('onboarding-complete')) {
-          qs('onboarding-complete').click();
-        }
-      });
+  qs('onboarding-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = qs('onboarding-complete');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const field = qs('onboarding-username');
+      field.value = sanitizeIdentifier(field.value, 'Benutzername', USERNAME_PATTERN, 1, MAX_USERNAME_LEN);
+      sanitizePassword(onboardingPasswordField.value, 'Passwort');
+      await completeOnboarding();
+      if (!state.onboarding.pending) openAuthModal();
+    } catch (error) {
+      eventHooks.setBanner(error.message, 'warn');
+    } finally {
+      button.disabled = false;
     }
+  });
+
+  qs('toggle-password')?.addEventListener('click', event => {
+    const field = qs('auth-password');
+    const reveal = field.type === 'password';
+    field.type = reveal ? 'text' : 'password';
+    event.currentTarget.setAttribute('aria-pressed', String(reveal));
+  });
+  document.querySelector('.skip-main')?.addEventListener('click', event => {
+    event.preventDefault();
+    qs('panel-title').focus();
   });
 
   if (qs('avatar-toggle')) {
@@ -329,11 +321,6 @@ export function bindEvents() {
       }
       const panelName = String(trigger.getAttribute('data-panel') || '').trim();
       markSessionActivity();
-      if (panelName === 'provisioning') {
-        openProvisioningWorkspace();
-        closeMobileSidebar();
-        return;
-      }
       setActivePanel(panelName);
       closeMobileSidebar();
     });
@@ -641,6 +628,17 @@ export function bindEvents() {
   }
 
   if (qs('detail-tabbar')) {
+    qs('detail-tabbar').addEventListener('keydown', event => {
+      const tabs = [...event.currentTarget.querySelectorAll('[role=tab]')];
+      const index = tabs.indexOf(event.target);
+      if (index < 0) return;
+      const keys = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+      if (!Object.hasOwn(keys, event.key)) return;
+      event.preventDefault();
+      const target = tabs[keys[event.key]];
+      target.focus();
+      target.click();
+    });
     qs('detail-tabbar').addEventListener('click', (event) => {
       const trigger = event.target.closest('[data-detail-panel]');
       if (!trigger) {
@@ -972,8 +970,8 @@ export function bindEvents() {
   }
   if (qs('provision-reset')) {
     qs('provision-reset').addEventListener('click', () => {
-      renderProvisioningWorkspace();
-      eventHooks.setBanner('Provisioning-Defaults geladen.', 'info');
+      loadProvisioningCatalog('prov-');
+      eventHooks.setBanner('Standardwerte geladen.', 'info');
     });
   }
   if (qs('provision-modal-create')) {
@@ -1011,9 +1009,7 @@ export function bindEvents() {
     });
   }
   if (qs('provision-progress-open-vm')) {
-    qs('provision-progress-open-vm').addEventListener('click', () => {
-      closeProvisionProgressModal(true);
-    });
+    qs('provision-progress-open-vm').addEventListener('click', openProvisionedVm);
   }
   if (qs('refresh-catalog')) {
     qs('refresh-catalog').addEventListener('click', () => {

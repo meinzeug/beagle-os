@@ -42,19 +42,9 @@ def _collect_layout_metrics(page: Any) -> dict[str, Any]:
         """
 () => {
   const selectors = [
-    '#main-column',
-    '#auth-status',
-    '#inventory-body',
-    '#virtualization-panel',
-    '#cluster-panel',
-    '#provisioning-panel',
-    '#policies-panel',
-    '#iam-panel',
-    '#audit-panel',
-    '#sessions-panel',
-    '#settings-content',
-    '.stat-grid',
-    '.panel-title',
+    '.app-header', '.sidebar', '.page-heading', '#panel-title', '#auth-status',
+    '.panel-section-active', '.panel-section-active .card', '.workspace-tabs',
+    '.resource-card', '.overview-list', '#inventory-body',
   ];
 
   const visibleRect = (el) => {
@@ -153,6 +143,7 @@ def _panel_ids(page: Any) -> list[str]:
         """
 () => {
   return Array.from(document.querySelectorAll('#sidebar-nav [data-panel]'))
+    .filter((node) => !node.closest('[hidden]'))
     .map((node) => String(node.getAttribute('data-panel') || '').trim())
     .filter(Boolean);
 }
@@ -160,45 +151,19 @@ def _panel_ids(page: Any) -> list[str]:
     )
 
 
-def _close_overlays(page: Any) -> None:
-        page.evaluate(
-                """
-() => {
-    const modalIds = [
-        'auth-modal',
-        'onboarding-modal',
-        'confirm-modal',
-        'provision-modal',
-        'provision-progress-modal',
-        'template-builder-modal',
-        'template-builder-progress-modal',
-    ];
-    for (const id of modalIds) {
-        const node = document.getElementById(id);
-        if (!node) continue;
-        node.hidden = true;
-        node.setAttribute('aria-hidden', 'true');
-    }
-    document.body.classList.remove('modal-open', 'auth-modal-open');
-}
-                """
-        )
-
-
 def _navigate_panel(page: Any, panel_id: str) -> None:
-    page.evaluate(
-        """
-(panelId) => {
-    window.location.hash = 'panel=' + encodeURIComponent(panelId);
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
-}
-        """,
-        panel_id,
-    )
+    trigger = page.locator(f'#sidebar-nav [data-panel="{panel_id}"]')
+    menu = page.locator("#mobile-menu-toggle")
+    if menu.is_visible() and menu.get_attribute("aria-expanded") != "true":
+        menu.click()
+    group = trigger.locator("xpath=ancestor::details[1]")
+    if group.count() and group.get_attribute("open") is None:
+        group.locator(":scope > summary").click()
+    trigger.click()
+    page.locator(f'[data-panel-section="{panel_id}"]').first.wait_for(state="visible")
 
 
 def _capture_panel(page: Any, panel_id: str, mode: str, output_dir: Path) -> dict[str, Any]:
-    _close_overlays(page)
     _navigate_panel(page, panel_id)
     page.wait_for_timeout(900)
     _set_mode(page, mode)

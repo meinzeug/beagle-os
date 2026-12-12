@@ -62,7 +62,7 @@ export const panelMeta = {
     description: 'Status, Kapazität und VM-Verteilung der Cluster-Knoten.'
   },
   provisioning: {
-    title: 'VM erstellen',
+    title: 'Bereitstellung',
     description: 'Desktops einrichten und Installationen verfolgen.'
   },
   policies: {

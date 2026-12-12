@@ -1,0 +1,35 @@
+@import url("/styles/_tokens.css");
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg-deepest); color: var(--text); font: 15px/1.5 var(--font); }
+.download-width { width: min(920px, calc(100% - 36px)); margin: auto; }
+.download-head { background: #1b1e25; color: #f5f6f7; }
+.download-head div { display: flex; align-items: center; justify-content: space-between; min-height: 62px; }
+.download-head a { color: inherit; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 680; font-size: 19px; letter-spacing: -.05em; }
+.brand img { border-radius: 7px; }
+main { padding: clamp(24px, 5vw, 52px) 0; }
+h1,h2,h3,p { margin: 0; }
+h1 { font-size: clamp(32px, 5vw, 47px); letter-spacing: -.055em; line-height: 1.1; }
+h2 { font-size: 21px; letter-spacing: -.035em; }
+h3 { font-size: 15px; }
+p { color: var(--text-muted); }
+.server { margin-top: 6px; }
+.server span { margin: 0 4px; }
+section, details { margin-top: 23px; }
+.vm-download { padding: clamp(18px, 3vw, 31px); border-radius: 14px; color: #f7f8fb; background: #181d25; }
+.vm-download p { max-width: 59ch; margin: 5px 0 18px; color: #cbd0d9; }
+a { color: var(--accent-text); text-underline-offset: .17em; }
+a.primary { display: inline-block; padding: 8px 13px; border-radius: 7px; font-size: 14px; font-weight: 610; color: #241810; background: #ff955d; text-decoration: none; }
+.systems { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(240px,100%),1fr)); gap: 12px; margin-top: 12px; }
+article, .files, details { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 19px; }
+article a { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border); text-decoration: none; }
+article a:hover { text-decoration: underline; }
+small { color: var(--text-muted); }
+.files div { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px; }
+summary { cursor: pointer; font-weight: 570; }
+dl { margin-bottom: 0; }
+dt { color: var(--text-muted); font-size: 13px; margin-top: 10px; }
+dd { margin: 1px 0 0; overflow-wrap: anywhere; }
+@media (prefers-color-scheme: light) {
+  body { color-scheme: light; --bg-deepest: #f6f7f9; --bg-card: white; --border: #dee2e8; --text: #202630; --text-muted: #606b79; --accent-text: #a4431c; }
+}

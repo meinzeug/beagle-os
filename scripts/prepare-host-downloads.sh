@@ -1019,53 +1019,6 @@ INSTALLER_SHA256="$(sha256sum "$HOST_INSTALLER_LATEST" | awk '{print $1}')"
 PAYLOAD_SHA256="$(sha256sum "$DIST_DIR/pve-thin-client-usb-payload-latest.tar.gz" | awk '{print $1}')"
 BOOTSTRAP_SHA256="$PAYLOAD_SHA256"
 
-cat > "$DIST_DIR/beagle-downloads-index.html" <<EOF
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Beagle OS Downloads</title>
-  <style>
-    body { font-family: sans-serif; margin: 2rem auto; max-width: 60rem; line-height: 1.5; padding: 0 1rem; }
-    code { background: #f4f4f4; padding: 0.15rem 0.3rem; border-radius: 0.25rem; }
-    table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
-    th, td { border-bottom: 1px solid #ddd; padding: 0.55rem; text-align: left; vertical-align: top; }
-    th { width: 18rem; }
-  </style>
-</head>
-<body>
-  <h1>Beagle OS Downloads</h1>
-  <p>Host-local thin-client media downloads for this Beagle server.</p>
-  <ul>
-    <li><a href="${DOWNLOADS_PATH%/}/pve-thin-client-usb-installer-host-latest.sh">Generic USB installer launcher (fallback)</a></li>
-    <li><a href="${DOWNLOADS_PATH%/}/pve-thin-client-live-usb-host-latest.sh">Generic live USB launcher</a></li>
-    <li><a href="${DOWNLOADS_PATH%/}/pve-thin-client-usb-installer-host-latest.ps1">Generic Windows USB installer launcher</a></li>
-    <li><a href="${DOWNLOADS_PATH%/}/pve-thin-client-live-usb-host-latest.ps1">Generic Windows live USB launcher</a></li>
-    <li><a href="${DOWNLOADS_PATH%/}/pve-thin-client-usb-payload-latest.tar.gz">USB payload bundle</a></li>
-    <li><a href="${INSTALLER_ISO_URL}">Public Beagle OS installer ISO</a></li>
-    <li>VM-specific installer scripts now download the installer ISO, write the USB stick and embed the selected VM profile for unattended Beagle deployment.</li>
-    <li>The generic installer remains available as fallback when no VM-specific preset should be embedded.</li>
-    <li><a href="${DOWNLOADS_PATH%/}/beagle-downloads-status.json">Status JSON</a></li>
-    <li><a href="${DOWNLOADS_PATH%/}/SHA256SUMS">SHA256SUMS</a></li>
-  </ul>
-  <p>The hosted USB installers pull the Beagle installer ISO during USB creation, then embed the selected VM profile so the installed thin client boots directly into Beagle Stream Client for that target VM.</p>
-  <table>
-    <tr><th>Release version</th><td><code>${VERSION}</code></td></tr>
-    <tr><th>Server</th><td><code>${SERVER_NAME}</code></td></tr>
-    <tr><th>VM installer template</th><td><code>${VM_INSTALLER_URL_TEMPLATE}</code></td></tr>
-    <tr><th>VM Windows installer template</th><td><code>${VM_WINDOWS_INSTALLER_URL_TEMPLATE}</code></td></tr>
-    <tr><th>VM Windows live USB template</th><td><code>${VM_WINDOWS_LIVE_USB_URL_TEMPLATE}</code></td></tr>
-    <tr><th>Status JSON</th><td><a href="${DOWNLOADS_PATH%/}/beagle-downloads-status.json">${STATUS_URL}</a></td></tr>
-    <tr><th>SHA256SUMS</th><td><a href="${DOWNLOADS_PATH%/}/SHA256SUMS">${SHA256SUMS_URL}</a></td></tr>
-    <tr><th>Hosted installer SHA256</th><td><code>${INSTALLER_SHA256}</code></td></tr>
-    <tr><th>Payload SHA256</th><td><code>${PAYLOAD_SHA256}</code></td></tr>
-    <tr><th>Bootstrap alias SHA256</th><td><code>${BOOTSTRAP_SHA256}</code></td></tr>
-  </table>
-</body>
-</html>
-EOF
-
 python3 "$PREPARE_HOST_DOWNLOADS_HELPER" write-download-status \
   --status-path "$STATUS_JSON_PATH" \
   --version "$VERSION" \
@@ -1094,6 +1047,7 @@ python3 "$PREPARE_HOST_DOWNLOADS_HELPER" write-download-status \
   --vm-windows-live-usb-url-template "$VM_WINDOWS_LIVE_USB_URL_TEMPLATE" \
   --vm-live-usb-url-template "$VM_LIVE_USB_URL_TEMPLATE" \
   --vm-installers-path "$VM_INSTALLERS_METADATA_PATH"
+python3 "$ROOT_DIR/scripts/lib/render_download_index.py" "$DIST_DIR"
 
 echo "Prepared host-local download artifacts under $DIST_DIR"
 echo "Hosted USB installer URL: $INSTALLER_URL"

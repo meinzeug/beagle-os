@@ -188,53 +188,49 @@ function openGpuActionModal(pciAddress, mode) {
     <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="gpu-action-title">
       <div class="modal-dialog-head">
         <div>
-          <span class="eyebrow">GPU Aktion</span>
-          <h2 id="gpu-action-title">${escapeHtml(action === 'assign' ? 'GPU einer VM zuweisen' : 'GPU von VM loesen')}</h2>
-          <p>${escapeHtml(pci)} · ${escapeHtml(action === 'assign' ? 'Diese Aenderung wirkt direkt auf die Ziel-VM.' : 'Die GPU wird aus der Ziel-VM-Konfiguration entfernt.')}</p>
+          <h2 id="gpu-action-title">${escapeHtml(action === 'assign' ? 'GPU einer VM zuweisen' : 'GPU von VM lösen')}</h2>
+          <p>${escapeHtml(pci)} · ${escapeHtml(action === 'assign' ? 'Diese Änderung wirkt direkt auf die Ziel-VM.' : 'Die GPU wird aus der Ziel-VM-Konfiguration entfernt.')}</p>
         </div>
-        <button class="icon-button" type="button" aria-label="Schliessen" id="gpu-action-close">×</button>
+        <button class="icon-button" type="button" aria-label="Schließen" id="gpu-action-close">×</button>
       </div>
       <div class="settings-form">
-        <div class="gpu-wizard-steps" aria-label="GPU Wizard Schritte">
-          <span class="active">1 GPU</span>
-          <span class="active">2 VM</span>
-          <span class="active">3 Bestaetigung</span>
-          <span>4 Ergebnis</span>
-        </div>
         <div class="field field-wide gpu-wizard-summary">
-          <span>Ausgewaehlte GPU</span>
+          <span>Ausgewählte GPU</span>
           <div class="settings-info-grid compact-grid">
             <div class="info-item"><span class="info-label">PCI</span><span class="info-value mono">${escapeHtml(pci)}</span></div>
             <div class="info-item"><span class="info-label">Modell</span><span class="info-value">${escapeHtml(String((gpu && gpu.model) || 'Unbekannt'))}</span></div>
             <div class="info-item"><span class="info-label">Treiber</span><span class="info-value">${chip((gpu && gpu.driver) || 'kein Treiber', (gpu && gpu.driver) === 'vfio-pci' ? 'ok' : 'warn')}</span></div>
-            <div class="info-item"><span class="info-label">Readiness</span><span class="info-value">${chip(readiness.label, readiness.tone)}</span></div>
+            <div class="info-item"><span class="info-label">Bereitschaft</span><span class="info-value">${chip(readiness.label, readiness.tone)}</span></div>
           </div>
           <p class="muted-text">${escapeHtml(readiness.reason + ' ' + readiness.nextStep)}</p>
         </div>
         <div class="field field-wide cluster-security-note">
-          <span>Wichtiger Hinweis</span>
+          <span>Voraussetzung</span>
           <p>${escapeHtml(action === 'assign'
-            ? 'Passthrough- oder vfio-aehnliche Geraete sollten nur ausgeschalteten oder sauber vorbereiteten VMs zugewiesen werden.'
-            : 'Das Loesen einer GPU kann Treiber- oder Boot-Folgen in der VM haben und sollte geplant erfolgen.')}</p>
+            ? 'Schalte die VM aus oder bereite sie auf die Änderung der durchgereichten Hardware vor.'
+            : 'Nach dem Entfernen kann sich das Boot- und Treiberverhalten der VM ändern.')}</p>
         </div>
-        <label class="field field-wide">
-          <span>Ziel-VM</span>
-          <select id="gpu-action-vm-select">${vmOptionHtml(suggestedVmid)}</select>
-          <input id="gpu-action-vmid" type="number" min="1" step="1" value="${escapeHtml(suggestedVmid > 0 ? String(suggestedVmid) : '')}" placeholder="z.B. 100">
-        </label>
+        <div class="gpu-target-fields field-wide">
+          <label class="field" for="gpu-action-vm-select">VM auswählen
+            <select id="gpu-action-vm-select">${vmOptionHtml(suggestedVmid)}</select>
+          </label>
+          <label class="field" for="gpu-action-vmid">VM-ID
+            <input id="gpu-action-vmid" type="number" min="1" step="1" value="${escapeHtml(suggestedVmid > 0 ? String(suggestedVmid) : '')}" placeholder="z. B. 100">
+          </label>
+        </div>
         <label class="field field-wide checkbox-field">
           <input id="gpu-action-ack" type="checkbox">
-          <span>${escapeHtml(action === 'assign' ? 'Ich bestaetige, dass die Ziel-VM ausgeschaltet oder fuer Hostdev-Aenderungen vorbereitet ist.' : 'Ich bestaetige, dass die GPU aus der VM-Konfiguration entfernt werden soll.')}</span>
+          <span>${escapeHtml(action === 'assign' ? 'Die Ziel-VM ist ausgeschaltet oder auf die Hardwareänderung vorbereitet.' : 'Ich möchte die GPU aus der VM-Konfiguration entfernen.')}</span>
         </label>
-        <div class="field field-wide">
-          <span>Payload</span>
+        <details class="settings-disclosure field-wide">
+          <summary>Auftragsdaten (JSON)</summary>
           <pre class="payload-preview" id="gpu-action-payload">${escapeHtml(JSON.stringify({ pci_address: pci, action, vmid: suggestedVmid || null }, null, 2))}</pre>
-        </div>
-        <div class="banner hidden" id="gpu-action-result"></div>
+        </details>
+        <div class="banner hidden" role="status" id="gpu-action-result"></div>
       </div>
       <div class="button-row provision-modal-buttons">
         <button class="button ghost" type="button" id="gpu-action-cancel">Abbrechen</button>
-        <button class="button ${action === 'assign' ? 'primary' : 'danger'}" type="button" id="gpu-action-confirm">${escapeHtml(action === 'assign' ? 'GPU zuweisen' : 'GPU loesen')}</button>
+        <button class="button ${action === 'assign' ? 'primary' : 'danger'}" type="button" id="gpu-action-confirm">${escapeHtml(action === 'assign' ? 'GPU zuweisen' : 'GPU lösen')}</button>
       </div>
     </div>
   `;
@@ -282,7 +278,7 @@ function openGpuActionModal(pciAddress, mode) {
         return;
       }
       if (!ackInput || !ackInput.checked) {
-        virtualizationHooks.setBanner('Bestaetigung fehlt.', 'warn');
+        virtualizationHooks.setBanner('Bestätigung fehlt.', 'warn');
         return;
       }
       const path = action === 'assign'
@@ -509,11 +505,11 @@ export function openStoragePoolDetail(poolName) {
       <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="virt-storage-detail-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Storage Detail</span>
+            <span class="eyebrow">Speicherpool</span>
             <h2 id="virt-storage-detail-title">${escapeHtml(pool)}</h2>
             <p>${escapeHtml(String(files.length))} Datei(en) im aktuell lesbaren Pool-Inhalt.</p>
           </div>
-          <button class="icon-button" type="button" aria-label="Schliessen" id="virt-storage-detail-close">×</button>
+          <button class="icon-button" type="button" aria-label="Schließen" id="virt-storage-detail-close">×</button>
         </div>
         <div class="settings-form">
           <div class="field field-wide">
@@ -805,11 +801,11 @@ export function openVirtualizationNodeDetail(nodeName) {
       <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="virt-node-detail-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Node Detail</span>
+            <span class="eyebrow">Cluster-Knoten</span>
             <h2 id="virt-node-detail-title">${escapeHtml(String(nodeData.label || nodeData.name || node))}</h2>
             <p>${escapeHtml(String(nodeData.local ? 'Lokaler Host' : 'Cluster-Knoten'))}${nodeData.api_url ? ' · ' + escapeHtml(String(nodeData.api_url)) : ''}</p>
           </div>
-          <button class="icon-button" type="button" aria-label="Schliessen" id="virt-node-detail-close">×</button>
+          <button class="icon-button" type="button" aria-label="Schließen" id="virt-node-detail-close">×</button>
         </div>
         <div class="settings-form">
           ${warnings.length ? `
@@ -821,7 +817,7 @@ export function openVirtualizationNodeDetail(nodeName) {
             </div>
           ` : ''}
           <div class="field field-wide">
-            <span>Services & Reachability</span>
+            <span>Dienste und Erreichbarkeit</span>
             <div class="settings-info-grid compact-grid">
               ${Object.keys(services).map((key) => (
                 '<div class="info-item">' +
@@ -946,11 +942,11 @@ export function openVirtualizationBridgeDetail(bridgeName) {
       <div class="modal-dialog provision-dialog" role="dialog" aria-modal="true" aria-labelledby="virt-bridge-detail-title">
         <div class="modal-dialog-head">
           <div>
-            <span class="eyebrow">Bridge Detail</span>
+            <span class="eyebrow">Netzwerkbrücke</span>
             <h2 id="virt-bridge-detail-title">${escapeHtml(String(bridgeData.name || bridge))}</h2>
             <p>${escapeHtml(String(bridgeData.node || '-'))} · ${escapeHtml(String(bridgeData.cidr || bridgeData.address || 'ohne Adresse'))}</p>
           </div>
-          <button class="icon-button" type="button" aria-label="Schliessen" id="virt-bridge-detail-close">×</button>
+          <button class="icon-button" type="button" aria-label="Schließen" id="virt-bridge-detail-close">×</button>
         </div>
         <div class="settings-form">
           ${warnings.length ? `

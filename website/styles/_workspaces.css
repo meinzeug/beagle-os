@@ -1,0 +1,65 @@
+/* Shared surfaces across management workspaces and their dialogs. */
+.skip-main { position: fixed; top: 8px; left: 12px; z-index: 12500; transform: translateY(-160%); padding: 9px 14px; border-radius: 8px; background: var(--bg-card); color: var(--text); }
+.skip-main:focus { transform: none; }
+body.auth-only .skip-main { display: none; }
+:is(.card, .modal, .panel-section) :is(input, select, textarea) { max-width: 100%; }
+:is(.card, .modal) .field > span, .field-label { text-transform: none; letter-spacing: 0; font-size: .81rem; font-weight: 570; color: var(--text-secondary); }
+:is(.card, .modal) .field > :is(input:not([type=checkbox]), select), .input-search, .input-select { min-height: 38px; }
+:is(.card, .modal) :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-color: var(--accent-text); box-shadow: none; }
+:is(.card, .modal) .field > :is(input, textarea)[readonly] { color: var(--text-secondary); background: var(--bg-elevated); }
+:is(.card, .modal) .button:disabled { cursor: not-allowed; }
+.panel-section .card-head, .modal .modal-dialog-head { align-items: flex-start; }
+.panel-section .card-head > div, .modal-dialog-head > div { min-width: 0; }
+.panel-section .card-head h2, .modal .modal-dialog-head h2 { overflow-wrap: anywhere; }
+.panel-section .card-head > .button-row { flex-wrap: wrap; }
+.panel-section .card-head h2 { font-size: 1.08rem; line-height: 1.35; letter-spacing: -.025em; }
+:is(.vm-table, .storage-table) th { text-transform: none; color: var(--text-secondary); font-size: .76rem; letter-spacing: .01em; }
+:is(.vm-table, .storage-table) td { font-variant-numeric: tabular-nums; }
+.table-wrap, .table-card, .scroll-table-container { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.empty-card, .empty-cell { font-style: normal; color: var(--text-muted); }
+.empty-card { background: var(--bg-elevated); padding: 18px 14px; border-color: var(--border); }
+.modal:not(dialog) { background: #10152191; backdrop-filter: blur(3px); }
+.modal.dialog-front { z-index: 11200; }
+#confirm-modal.dialog-front { z-index: 12000; }
+body:has(.dialog-front), body:has(dialog[open]) { overflow: hidden; }
+dialog.modal:not([open]) { display: none !important; }
+.modal > [role=dialog], .modal > .modal-content { min-width: 0; max-width: 100%; overscroll-behavior: contain; }
+.modal-dialog-head .icon-button, .modal-header .icon-button { flex: none; width: 34px; height: 34px; font-size: 20px; }
+#confirm-modal .confirm-dialog { width: min(440px, 100%); background: var(--bg-card); }
+#confirm-modal .confirm-title { font-size: 1.35rem; letter-spacing: -.035em; }
+.confirm-message { white-space: pre-line; overflow-wrap: anywhere; }
+.confirm-dialog .button-row { padding-top: 15px; border-top: 1px solid var(--border); }
+.confirm-dialog .button.danger { background: #a93336; color: white; border-color: #a93336; }
+.command-help { display: flex; align-items: center; gap: 18px; padding: 8px 16px; border-top: 1px solid var(--border); color: var(--text-muted); background: var(--bg-elevated); font-size: 12px; }
+.command-help kbd { font: 11px var(--font); padding: 1px 4px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 4px; }
+.hardware-details { min-width: 0; border: 1px solid var(--border); background: var(--bg-card); border-radius: var(--radius-lg); }
+.hardware-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; padding: 15px 18px; font-weight: 620; }
+.hardware-details > summary::-webkit-details-marker { display: none; }
+.hardware-details[open] > summary .ui-icon { transform: rotate(180deg); }
+.hardware-grid { margin: 0; padding: 0 14px 14px; grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr)); }
+.hardware-grid .card { min-width: 0; }
+.login-password { position: relative; }
+.login-password input { width: 100%; padding-inline-end: 44px; }
+.password-toggle { position: absolute; bottom: 3px; right: 3px; display: grid; place-items: center; border: none; border-radius: 7px; width: 35px; height: 35px; color: var(--text-muted); background: transparent; cursor: pointer; }
+.password-toggle:hover, .password-toggle[aria-pressed=true] { color: var(--accent-text); background: var(--accent-soft); }
+#onboarding-modal .auth-dialog { max-width: 500px; padding: clamp(20px,4vw,36px); border-radius: 16px; }
+.setup-mark { display: inline-flex; gap: 10px; align-items: center; font-weight: 670; color: var(--text); margin-bottom: 16px; }
+.setup-mark img { border-radius: 8px; }
+#onboarding-form { margin-top: 16px; }
+#onboarding-form .button { min-height: 40px; }
+.resource-row .capacity { font-size: .7rem; color: var(--text-muted); }
+.resource-row .capacity:empty { display: none; }
+.resource-row > div { align-items: baseline; flex-wrap: wrap; }
+.resource-row > div > span:last-child { margin-left: auto; }
+@media (max-width: 650px) {
+  .panel-section .card-head { flex-wrap: wrap; }
+  .card-head .button-row, .card-head .button-row > *, .modal .button-row > * { max-width: 100%; }
+  .modal:not(.auth-modal) { padding: 8px; }
+  .modal:not(.auth-modal) > :is(.modal-dialog, .modal-content) { max-height: calc(100dvh - 16px); border-radius: 14px; }
+  .modal .button-row { flex-wrap: wrap; }
+  .modal .button-row .button { white-space: normal; line-height: 1.25; padding-block: 6px; }
+  .hardware-grid { padding: 0 8px 8px; grid-template-columns: minmax(0, 1fr); }
+}
+#auth-form[aria-busy=true] .login-submit { cursor: progress; }
+#auth-form[aria-busy=true] .login-submit::after { content: ''; width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: provision-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { #auth-form[aria-busy=true] .login-submit::after { animation: none; } }

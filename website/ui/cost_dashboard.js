@@ -16,14 +16,16 @@ function renderAccessState(container) {
     return false;
   }
   if (!hasPermission('settings:read')) {
-    container.innerHTML = '<div class="empty-card">Keine Berechtigung fuer Kosten-Daten. Erforderlich: settings:read.</div>';
+    container.innerHTML = '<div class="empty-card">Keine Berechtigung für Kosten-Daten. Erforderlich: settings:read.</div>';
     return false;
   }
   return true;
 }
 
+const currency = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+
 function formatEur(value) {
-  return (Number(value) || 0).toFixed(2) + ' €';
+  return currency.format(Number(value) || 0);
 }
 
 function alertBadge(alert) {
@@ -78,10 +80,10 @@ function drilldownSection(item) {
           : '<tr><td colspan="5" class="empty-cell">Keine Sessions.</td></tr>';
         return `<details class="detail-block">
           <summary>${escapeHtml(user.user_id ?? '-')} · ${escapeHtml(String(user.session_count ?? 0))} Sessions · ${formatEur(user.total_cost_eur)}</summary>
-          <table class="data-table">
+          <div class="table-wrap"><table class="data-table">
             <thead><tr><th>Session</th><th>Pool</th><th>VM</th><th>Start</th><th>Kosten</th></tr></thead>
             <tbody>${sessionRows}</tbody>
-          </table>
+          </table></div>
         </details>`;
       }).join('')
     : '<div class="empty-card">Keine Benutzerdaten.</div>';
@@ -98,7 +100,7 @@ export async function renderCostDashboard() {
   if (!compactMode && state.activePanel !== 'costs') return;
   if (!renderAccessState(container)) return;
 
-  container.innerHTML = '<p class="loading">Lade Kostendaten…</p>';
+  container.innerHTML = '<p class="loading" role="status">Lade Kostendaten…</p>';
   const canWriteSettings = hasPermission('settings:write');
 
   let report = null;
@@ -114,7 +116,7 @@ export async function renderCostDashboard() {
       request('/costs/model').catch(() => ({ model: {}, budgets: [] }))
     ]);
   } catch (err) {
-    container.innerHTML = `<p class="error">Fehler: ${escapeHtml(String(err.message ?? err))}</p>`;
+    container.innerHTML = `<p class="banner warn" role="status">Fehler: ${escapeHtml(String(err.message ?? err))}</p>`;
     return;
   }
 
@@ -127,19 +129,20 @@ export async function renderCostDashboard() {
   const forecastTotal = Number(report?.forecast_total_cost_eur || 0);
   const totalEnergyCost = Number(report?.total_energy_cost_eur || 0);
 
-  if (compactMode) {
-    const departmentTotal = departments.reduce((sum, item) => sum + (Number(item.total_cost_eur) || 0), 0);
-    const topDepartment = departments.slice().sort((left, right) => Number(right.total_cost_eur || 0) - Number(left.total_cost_eur || 0))[0] || null;
-    container.innerHTML = `
+  const departmentTotal = departments.reduce((sum, item) => sum + (Number(item.total_cost_eur) || 0), 0);
+  const topDepartment = departments.slice().sort((left, right) => Number(right.total_cost_eur || 0) - Number(left.total_cost_eur || 0))[0] || null;
+  const metrics = `
       <div class="ops-summary-grid">
-        <div class="ops-summary-metric"><span>Monats-Forecast</span><strong>${formatEur(forecastTotal || departmentTotal)}</strong></div>
+        <div class="ops-summary-metric"><span>Monatsprognose</span><strong>${formatEur(forecastTotal || departmentTotal)}</strong></div>
         <div class="ops-summary-metric"><span>Energieanteil</span><strong>${formatEur(totalEnergyCost)}</strong></div>
         <div class="ops-summary-metric"><span>Abteilungen</span><strong>${escapeHtml(String(departments.length))}</strong></div>
-        <div class="ops-summary-metric"><span>Budget-Alerts</span><strong>${escapeHtml(String(alerts.length))}</strong></div>
-      </div>
+        <div class="ops-summary-metric"><span>Budgetwarnungen</span><strong>${escapeHtml(String(alerts.length))}</strong></div>
+      </div>`;
+  if (compactMode) {
+    container.innerHTML = `${metrics}
       <div class="ops-summary-foot">
-        <span class="muted-text">${topDepartment ? `Top: ${escapeHtml(String(topDepartment.department || '-'))} · ${formatEur(topDepartment.total_cost_eur || 0)}` : 'Noch keine verwertbaren Chargeback-Daten fuer diesen Monat.'}</span>
-        <button class="button ghost small" type="button" data-open-panel="costs">Kosten oeffnen</button>
+        <span class="muted-text">${topDepartment ? `Top: ${escapeHtml(String(topDepartment.department || '-'))} · ${formatEur(topDepartment.total_cost_eur || 0)}` : 'Noch keine verwertbaren Chargeback-Daten für diesen Monat.'}</span>
+        <button class="button ghost small" type="button" data-open-panel="costs">Kosten öffnen</button>
       </div>`;
     return;
   }
@@ -152,11 +155,11 @@ export async function renderCostDashboard() {
   if (departments.length > 0) {
     const rows = departments.map(departmentRow).join('');
     const total = departments.reduce((sum, d) => sum + (Number(d.total_cost_eur) || 0), 0);
-    tableHtml = `<table class="data-table">
+    tableHtml = `<div class="table-wrap"><table class="data-table">
       <thead>
         <tr>
           <th>Abteilung</th>
-          <th>Sessions</th>
+          <th>Sitzungen</th>
           <th>CPU-Kosten</th>
           <th>GPU-Kosten</th>
           <th>Gesamt</th>
@@ -169,28 +172,28 @@ export async function renderCostDashboard() {
           <td><strong>${formatEur(total)}</strong></td>
         </tr>
       </tfoot>
-    </table>`;
+    </table></div>`;
   }
 
-  const csvBtn = `<button class="btn btn-secondary" id="cost-csv-export-btn">
-    Chargeback CSV exportieren
+  const csvBtn = `<button class="button ghost" id="cost-csv-export-btn">
+    Abrechnung als CSV exportieren
   </button>`;
   const budgetsHtml = budgets.length
-    ? `<table class="data-table">
+    ? `<div class="table-wrap"><table class="data-table">
         <thead><tr><th>Abteilung</th><th>Budget</th><th>Alert bei</th><th>Letzter Alert</th></tr></thead>
         <tbody>${budgets.map(budgetRow).join('')}</tbody>
-      </table>`
+      </table></div>`
     : '<div class="empty-card">Keine Budget-Regeln hinterlegt.</div>';
   const topVmHtml = topVms.length
-    ? `<table class="data-table">
-        <thead><tr><th>VM</th><th>Abteilung</th><th>User</th><th>Sessions</th><th>Energie</th><th>Gesamt</th></tr></thead>
+    ? `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>VM</th><th>Abteilung</th><th>Benutzer</th><th>Sitzungen</th><th>Energie</th><th>Gesamt</th></tr></thead>
         <tbody>${topVms.map(topVmRow).join('')}</tbody>
-      </table>`
+      </table></div>`
     : '<div class="empty-card">Keine VM-Kostendaten für diesen Monat.</div>';
 
   container.innerHTML = `
     ${alertsHtml}
-    <section class="panel-section">
+    <section class="report-card">
       <h3>Kosten nach Abteilung — ${escapeHtml(month)}</h3>
       <div class="detail-grid section-spaced-tight">
         <div><strong>Forecast Monatsende</strong><div>${formatEur(forecastTotal)}</div></div>
@@ -199,15 +202,15 @@ export async function renderCostDashboard() {
       ${tableHtml}
       <div class="panel-actions">${csvBtn}</div>
     </section>
-    <section class="panel-section">
+    <section class="report-card">
       <h3>Top-10 kostenintensive VMs</h3>
       ${topVmHtml}
     </section>
-    <section class="panel-section">
+    <section class="report-card">
       <h3>Drilldown Abteilung → User → Session</h3>
       ${drilldown.length > 0 ? drilldown.map(drilldownSection).join('') : '<div class="empty-card">Keine Drilldown-Daten vorhanden.</div>'}
     </section>
-    <section class="panel-section">
+    <section class="report-card">
       <h3>Kostenmodell</h3>
       <div class="detail-grid">
         <label>CPU €/h<input id="cost-model-cpu" type="number" step="0.0001" value="${escapeHtml(String(model.cpu_hour_cost ?? 0.002))}"></label>
@@ -217,10 +220,10 @@ export async function renderCostDashboard() {
         <label>Strom €/kWh<input id="cost-model-electricity" type="number" step="0.0001" value="${escapeHtml(String(model.electricity_price_per_kwh ?? 0.3))}"></label>
       </div>
       <div class="panel-actions">
-        <button class="btn btn-primary" id="cost-model-save-btn" ${canWriteSettings ? '' : 'disabled'}>Kostenmodell speichern</button>
+        <button class="button primary" id="cost-model-save-btn" ${canWriteSettings ? '' : 'disabled'}>Kostenmodell speichern</button>
       </div>
     </section>
-    <section class="panel-section">
+    <section class="report-card">
       <h3>Budget-Regeln</h3>
       ${budgetsHtml}
       <div class="detail-grid section-spaced-tight">
@@ -229,7 +232,7 @@ export async function renderCostDashboard() {
         <label>Alert bei %<input id="cost-budget-threshold" type="number" step="1" min="1" max="100" value="80"></label>
       </div>
       <div class="panel-actions">
-        <button class="btn btn-secondary" id="cost-budget-save-btn" ${canWriteSettings ? '' : 'disabled'}>Budget-Regel speichern</button>
+        <button class="button ghost" id="cost-budget-save-btn" ${canWriteSettings ? '' : 'disabled'}>Budget-Regel speichern</button>
       </div>
     </section>`;
 

@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { escapeHtml, formatDate, qs, text } from './dom.js';
-import { apiBase, request } from './api.js';
+import { apiBase, blobRequest, request } from './api.js';
 
 const settingsHooks = {
   setBanner() {}
@@ -377,7 +377,7 @@ function renderArtifactBuildModal(data) {
   }
   const bar = qs('artifact-modal-progress-bar');
   if (bar) {
-    bar.style.width = String(progress) + '%';
+    bar.value = progress;
   }
   const body = qs('artifact-modal-process-body');
   if (body) {
@@ -1279,7 +1279,7 @@ function renderArtifactStatus(data) {
   const buildProgressBar = qs('artifact-build-progress-bar');
   if (buildProgressBar) {
     const width = runningRefresh && Number.isFinite(visibleProgress) ? Math.max(0, Math.min(100, Math.round(visibleProgress))) : 0;
-    buildProgressBar.style.width = String(width) + '%';
+    buildProgressBar.value = width;
   }
   text('artifact-preflight-free', formatBytesCompact(preflight.free_bytes || 0));
   text('artifact-preflight-deps', missingRequired.length ? ('fehlt: ' + missingRequired.join(', ')) : 'ok');
@@ -1754,8 +1754,8 @@ function renderBackupJobs(jobs) {
   tbody.innerHTML = jobs.map((job) => {
     const jid = escapeHtml(String(job.job_id || ''));
     const actions = job.status === 'success'
-      ? '<button class="button ghost small" onclick="openRestoreModal(\'' + jid + '\')" type="button">Restore</button> ' +
-        '<button class="button ghost small" onclick="openFileBrowser(\'' + jid + '\')" type="button">Dateien</button>'
+      ? '<button class="button ghost small" data-backup-restore="' + jid + '" type="button">Wiederherstellen</button> ' +
+        '<button class="button ghost small" data-backup-files="' + jid + '" type="button">Dateien</button>'
       : '';
     return '<tr>' +
       '<td><code>' + jid + '</code></td>' +
@@ -1878,7 +1878,7 @@ export function runBackupNow() {
 
 // ---------- Restore Modal (Schritt 4) ----------
 
-window.openRestoreModal = function(jobId) {
+function openRestoreModal(jobId) {
   const modal = document.getElementById('bak-restore-modal');
   if (!modal) { return; }
   document.getElementById('bak-restore-job-id').value = jobId;
@@ -1886,7 +1886,7 @@ window.openRestoreModal = function(jobId) {
   document.getElementById('bak-restore-path').value = '';
   document.getElementById('bak-restore-result').innerHTML = '';
   modal.showModal ? modal.showModal() : (modal.open = true);
-};
+}
 
 function initRestoreModal() {
   const confirmBtn = document.getElementById('bak-restore-confirm');
@@ -1920,32 +1920,36 @@ function initRestoreModal() {
 
 // ---------- File Browser Modal (Schritt 5) ----------
 
-window.openFileBrowser = function(jobId) {
+function openFileBrowser(jobId) {
   const modal = document.getElementById('bak-files-modal');
   const tbody = document.getElementById('bak-files-body');
   if (!modal || !tbody) { return; }
+  modal.dataset.jobId = jobId;
+  text('bak-files-status', '');
   tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">Lade Dateien…</td></tr>';
   modal.showModal ? modal.showModal() : (modal.open = true);
   request('/backups/' + encodeURIComponent(jobId) + '/files').then((data) => {
+    if (modal.dataset.jobId !== jobId) return;
     if (!data.ok || !Array.isArray(data.files) || !data.files.length) {
       tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">Keine Dateien gefunden.</td></tr>';
       return;
     }
     tbody.innerHTML = data.files.map((f) => {
       const dlBtn = !f.is_dir
-        ? '<a class="button ghost small" href="/api/v1/backups/' + encodeURIComponent(jobId) + '/files?path=' + encodeURIComponent(f.path) + '" target="_blank" download>Download</a>'
+        ? '<button type="button" class="button ghost small" data-backup-file="' + escapeHtml(f.path) + '">Herunterladen</button>'
         : '';
       return '<tr>' +
         '<td><code>' + escapeHtml(String(f.path || '')) + '</code></td>' +
-        '<td>' + escapeHtml(String(f.size || 0)) + '</td>' +
-        '<td>' + (f.is_dir ? 'Dir' : 'Datei') + '</td>' +
+        '<td>' + escapeHtml(formatBytesCompact(f.size)) + '</td>' +
+        '<td>' + (f.is_dir ? 'Ordner' : 'Datei') + '</td>' +
         '<td>' + dlBtn + '</td>' +
         '</tr>';
     }).join('');
   }).catch((err) => {
+    if (modal.dataset.jobId !== jobId) return;
     tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">Fehler: ' + escapeHtml(err.message) + '</td></tr>';
   });
-};
+}
 
 function initFileBrowserModal() {
   const closeBtn = document.getElementById('bak-files-close');
@@ -2421,6 +2425,25 @@ export function bindSettingsEvents() {
   if (qs('settings-replication-run')) {
     qs('settings-replication-run').addEventListener('click', runReplicationNow);
   }
+  qs('bak-jobs-body')?.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (button?.dataset.backupRestore) openRestoreModal(button.dataset.backupRestore);
+    if (button?.dataset.backupFiles) openFileBrowser(button.dataset.backupFiles);
+  });
+  qs('bak-files-body')?.addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-backup-file]');
+    if (!button) return;
+    const jobId = qs('bak-files-modal').dataset.jobId;
+    const path = button.dataset.backupFile;
+    button.disabled = true;
+    try {
+      await blobRequest('/backups/' + encodeURIComponent(jobId) + '/files?path=' + encodeURIComponent(path), path.split('/').pop() || 'Datei');
+    } catch (error) {
+      if (qs('bak-files-modal').dataset.jobId === jobId) text('bak-files-status', 'Download fehlgeschlagen. ' + error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
   // Restore + File Browser modals
   initRestoreModal();
   initFileBrowserModal();

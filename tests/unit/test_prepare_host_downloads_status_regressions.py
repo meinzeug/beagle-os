@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -12,6 +14,26 @@ SPEC = importlib.util.spec_from_file_location("beagle_prepare_host_downloads", H
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC is not None and SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
+
+
+def test_public_download_index_uses_published_manifest_and_escapes_labels(tmp_path: Path) -> None:
+    status = {
+        "server_name": "Test <Server>",
+        "version": "8.0",
+        "installer_iso_url": "https://example.test/installer.iso?build=8&arch=amd64",
+        "vm_installer_url_template": "/api/v1/vms/{vmid}/installer.sh",
+        "payload_sha256": "a" * 64,
+    }
+    (tmp_path / "beagle-downloads-status.json").write_text(json.dumps(status), encoding="utf-8")
+    subprocess.run([sys.executable, HELPER.with_name("render_download_index.py"), tmp_path], check=True)
+    html = (tmp_path / "beagle-downloads-index.html").read_text(encoding="utf-8")
+    assert "Test &lt;Server&gt;" in html
+    assert 'href="https://example.test/installer.iso?build=8&amp;arch=amd64"' in html
+    assert status["vm_installer_url_template"] in html
+    assert status["payload_sha256"] in html
+    for extension in ("sh", "ps1"):
+        for medium in ("usb-installer", "live-usb"):
+            assert f'href="pve-thin-client-{medium}-host-latest.{extension}" download' in html
 
 
 def test_write_download_status_omits_server_release_artifacts_when_not_hosted_locally() -> None:

@@ -660,20 +660,20 @@ function openMaintenanceDrainModal(nodeName, triggerEl) {
   if (triggerEl) {
     triggerEl.disabled = true;
   }
-  clusterHooks.setBanner('Pruefe betroffene VMs fuer Maintenance auf ' + nodeName + ' ...', 'info');
+  clusterHooks.setBanner('Prüfe betroffene VMs auf ' + nodeName + ' ...', 'info');
   postJson('/ha/maintenance/preview', { node_name: nodeName }, { __timeoutMs: 10000 }).then((payload) => {
     const actions = Array.isArray(payload && payload.actions) ? payload.actions : [];
     const modal = document.createElement('div');
     modal.className = 'modal cluster-job-progress-modal';
     modal.id = `maintenance-preview-modal-${nodeName}`;
     modal.innerHTML = `
-      <div class="modal-content">
-        <div class="modal-header">
-          <h3>${escapeHtml('Maintenance vorbereiten: ' + nodeName)}</h3>
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="maintenance-preview-title-${escapeHtml(nodeName)}">
+        <div class="modal-dialog-head">
+          <h2 id="maintenance-preview-title-${escapeHtml(nodeName)}">Wartung für ${escapeHtml(nodeName)} vorbereiten</h2>
         </div>
         <div class="modal-body">
           <div class="progress-message">
-            ${escapeHtml('Vor dem Drain werden alle betroffenen VMs geprueft. Danach startet ein Hintergrund-Job und zeigt den Fortschritt live an.')}
+            ${escapeHtml('Prüfe die geplante Aktion für jede VM. Nach dem Start zeigt das Auftragsprotokoll den Fortschritt an.')}
           </div>
           <div class="progress-log">
             ${
@@ -697,9 +697,9 @@ function openMaintenanceDrainModal(nodeName, triggerEl) {
             }
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="button ghost" id="maintenance-preview-cancel-${nodeName}">Abbrechen</button>
-          <button type="button" class="button danger" id="maintenance-preview-confirm-${nodeName}">Maintenance starten</button>
+        <div class="button-row provision-modal-buttons">
+          <button type="button" class="button ghost" id="maintenance-preview-cancel-${escapeHtml(nodeName)}" aria-label="Schließen und abbrechen">Abbrechen</button>
+          <button type="button" class="button danger" id="maintenance-preview-confirm-${escapeHtml(nodeName)}">Wartung starten</button>
         </div>
       </div>
     `;
@@ -1101,22 +1101,22 @@ function openJobProgressModal(jobId, title, onCompleteResult) {
   modal.className = 'modal cluster-job-progress-modal';
   modal.id = `job-progress-modal-${jobId}`;
   modal.innerHTML = `
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3>${escapeHtml(title)}</h3>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="job-progress-title-${escapeHtml(jobId)}">
+      <div class="modal-dialog-head">
+        <h2 id="job-progress-title-${escapeHtml(jobId)}">${escapeHtml(title)}</h2>
       </div>
       <div class="modal-body">
         <div class="progress-container">
           <div class="progress-bar-wrapper">
-            <div class="progress-bar progress-bar-empty" id="job-progress-bar-${jobId}"></div>
+            <progress id="job-progress-bar-${escapeHtml(jobId)}" value="0" max="100" aria-label="Auftragsfortschritt"></progress>
           </div>
-          <div class="progress-percent" id="job-progress-percent-${jobId}">0%</div>
+          <div class="progress-percent" id="job-progress-percent-${escapeHtml(jobId)}">0%</div>
         </div>
-        <div class="progress-message" id="job-progress-message-${jobId}">Starten...</div>
-        <div class="progress-log" id="job-progress-log-${jobId}"></div>
+        <div class="progress-message" role="status" id="job-progress-message-${escapeHtml(jobId)}">Auftrag wird gestartet …</div>
+        <div class="progress-log" id="job-progress-log-${escapeHtml(jobId)}"></div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="button ghost" id="job-progress-close-${jobId}" disabled>Schließen</button>
+      <div class="button-row provision-modal-buttons">
+        <button type="button" class="button ghost" aria-label="Schließen" id="job-progress-close-${escapeHtml(jobId)}" disabled>Schließen</button>
       </div>
     </div>
   `;
@@ -1135,7 +1135,7 @@ function openJobProgressModal(jobId, title, onCompleteResult) {
     jobId,
     // onProgress
     (update) => {
-      if (progressBar) progressBar.style.width = update.percent + '%';
+      if (progressBar) progressBar.value = Number(update.percent) || 0;
       if (progressPercent) progressPercent.textContent = update.percent + '%';
       if (progressMessage && update.message) {
         progressMessage.textContent = update.message;
@@ -1150,7 +1150,7 @@ function openJobProgressModal(jobId, title, onCompleteResult) {
     },
     // onComplete
     (result) => {
-      if (progressBar) progressBar.style.width = '100%';
+      if (progressBar) progressBar.value = 100;
       if (progressPercent) progressPercent.textContent = '100%';
       if (closeBtn) closeBtn.disabled = false;
       if (progressMessage) progressMessage.textContent = 'Abgeschlossen!';

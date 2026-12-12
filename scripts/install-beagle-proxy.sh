@@ -609,6 +609,8 @@ ${hsts_header}
         add_header Access-Control-Allow-Origin "https://beagle-os.com" always;
         autoindex on;
         types {
+            text/html html;
+            application/json json;
             application/x-sh sh;
             text/plain txt;
         }

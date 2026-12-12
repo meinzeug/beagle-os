@@ -1,0 +1,140 @@
+@import url("/styles/panels/_audit.css");
+
+/* Reports are document sections inside a workspace. Only the workspace is routed. */
+.operations-report {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.operations-report > .ops-summary-grid {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.operations-report .ops-summary-metric, .report-card {
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.operations-report .ops-summary-metric { padding: 16px 18px; }
+.operations-report .ops-summary-metric span {
+  color: var(--text-muted); font: 550 12px/1.35 var(--font); letter-spacing: 0; text-transform: none;
+}
+.operations-report .ops-summary-metric strong {
+  margin-top: 6px; font-size: clamp(20px, 2vw, 29px); font-weight: 650; letter-spacing: -.045em;
+}
+.report-card { padding: clamp(15px, 2vw, 22px); min-width: 0; }
+.report-card > h3 { margin: 0 0 16px; font: 635 18px/1.32 var(--font); letter-spacing: -.035em; }
+.report-card h4 { margin: 0 0 8px; font: 615 14px/1.4 var(--font); }
+.report-card .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 166px), 1fr)); gap: 12px; }
+.report-card .detail-grid label { display: grid; gap: 5px; align-content: end; min-width: 0; font-size: 13px; color: var(--text-secondary); }
+.report-card .detail-grid input { min-width: 0; width: 100%; }
+.report-card .detail-grid .checkbox-row { display: flex; align-items: center; gap: 8px; }
+.report-card .checkbox-row input { width: auto; }
+.report-card .table-wrap { max-width: 100%; margin-top: 10px; }
+.report-card .data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
+.report-card .data-table th { color: var(--text-muted); background: var(--bg-elevated); font-weight: 610; }
+.report-card .data-table :is(td, th) { padding: 8px 11px; border-bottom: 1px solid var(--border); }
+.report-card .data-table tbody tr:last-child td { border-bottom: 0; }
+.report-card .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.report-disclosure, .report-card .detail-block { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.report-disclosure > summary, .report-card .detail-block > summary { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.report-card .report-heatmap { overflow-x: auto; padding: 2px 0; }
+.report-card .mini-heat-row { grid-template-columns: 78px repeat(24, minmax(26px, 1fr)); gap: 3px; overflow: visible; }
+.report-card .green-hours-grid { grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 6px; }
+.green-hours-grid .empty-card, .operations-report > .banner { grid-column: 1 / -1; }
+#scheduler-insights-panel > .report-card:first-of-type, #energy-dashboard-panel > .report-card:last-child { grid-column: 1 / -1; }
+
+#audit-section.panel-section-active, #settings-backup-section.panel-section-active, #cluster-section.panel-section-active { display: grid !important; gap: 16px; }
+#audit-section > *, #cluster-section > *, [data-panel-section^="settings_"] .settings-form > * { min-width: 0; }
+.audit-filters {
+  display: grid; align-items: end; gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+  margin-bottom: 12px;
+}
+.audit-custom-range:has(input:disabled) { display: none; }
+.audit-filters .button-row { grid-column: 1 / -1; }
+#audit-section .ts-cell { white-space: normal; }
+#audit-section pre { max-width: min(45ch, 64vw); white-space: pre-wrap; overflow-wrap: anywhere; }
+#audit-section .audit-targets-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+
+[data-panel-section^="settings_"] .settings-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+[data-panel-section^="settings_"] .settings-form > .button-row { grid-column: 1 / -1; align-items: center; flex-wrap: wrap; }
+[data-panel-section^="settings_"] :is(.settings-section-group, .settings-update-unified-block) > h3 { font: 635 16px/1.35 var(--font); letter-spacing: -.025em; }
+[data-panel-section^="settings_"] .settings-section-group + .settings-section-group { margin-top: 20px; padding-top: 20px; }
+[data-panel-section^="settings_"] .settings-info-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); }
+#settings-general-form { max-width: 900px; }
+[data-panel-section^="settings_"] :is(.settings-update-card, .settings-update-console, .settings-update-unified-block),
+#cluster-section :is(.cluster-setup-card, .cluster-action-card) {
+  color: var(--text); background: var(--bg-card); border-color: var(--border); box-shadow: var(--shadow-sm); animation: none;
+}
+#cluster-section .section-spaced { margin-top: 0; }
+#cluster-section .cluster-setup-card::before, .settings-update-card .settings-update-console::before,
+.settings-update-console .settings-update-scanline { display: none; }
+#cluster-section :is(.cluster-leader-card, .cluster-setup-state, .cluster-technical-details) {
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0;
+}
+#cluster-section .cluster-action-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); }
+#cluster-section .cluster-action-card { min-height: 0; padding: 14px; gap: 7px; }
+#cluster-section .cluster-action-card:is(:hover, :focus-visible) { border-color: var(--accent-text); background: var(--accent-soft); transform: none; }
+#cluster-section .cluster-action-card.secondary { opacity: 1; }
+#cluster-section .cluster-action-icon, .ops-heading-icon {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; color: var(--accent-text);
+  border: 0; background: var(--accent-soft); border-radius: 9px;
+}
+#cluster-section .cluster-setup-summary { align-items: start; }
+.cluster-job-progress-modal .progress-bar-wrapper { height: 8px; background: var(--bg-elevated); }
+.cluster-job-progress-modal progress { display: block; width: 100%; height: 100%; border: 0; accent-color: var(--ok); }
+.cluster-job-progress-modal .progress-log { background: var(--bg-elevated); color: var(--text-secondary); overflow-wrap: anywhere; }
+
+[data-panel-section^="settings_"] .settings-update-card-head { grid-template-columns: auto minmax(0, 1fr); }
+[data-panel-section^="settings_"] .settings-update-console { background: var(--bg-elevated); border-left: 3px solid var(--info); }
+[data-panel-section^="settings_"] .settings-update-console.is-good { border-left-color: var(--ok); }
+[data-panel-section^="settings_"] .settings-update-console.is-warn { border-left-color: var(--warn); }
+[data-panel-section^="settings_"] .settings-update-console.is-error { border-left-color: var(--danger); }
+[data-panel-section^="settings_"] :is(.settings-update-flow-node, .settings-update-metric, .settings-update-hero-chip) {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: none; min-width: 0;
+}
+[data-panel-section^="settings_"] .settings-update-hero-meta { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+[data-panel-section^="settings_"] .settings-update-card-head h2 { font-size: 19px; }
+[data-panel-section^="settings_"] .settings-disclosure { background: var(--bg-elevated); }
+[data-panel-section^="settings_"] .settings-disclosure > summary { list-style: disclosure-closed; }
+[data-panel-section^="settings_"] .settings-disclosure[open] > summary { list-style-type: disclosure-open; }
+[data-panel-section^="settings_"] .settings-disclosure summary::-webkit-details-marker { display: inline; }
+[data-panel-section^="settings_"] .settings-update-unified-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+[data-panel-section^="settings_"] .settings-update-unified-grid > :last-child { grid-column: 1 / -1; }
+[data-panel-section^="settings_"] .settings-update-unified-actions, #artifact-build-modal .artifact-build-modal-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+#artifact-build-modal :is(.artifact-build-modal-main, .artifact-build-modal-side, .artifact-build-context-card, .table-wrap) { min-width: 0; }
+#artifact-build-modal :is(.artifact-build-modal-side .info-item, .artifact-build-context-card) { color: var(--text-secondary); background: var(--bg-elevated); }
+#artifact-build-modal .artifact-build-modal-grid { grid-template-columns: minmax(0, 2fr) minmax(170px, 1fr); }
+
+#virt-node-detail-modal .info-item, #virt-storage-detail-modal .info-item, #virt-bridge-detail-modal .info-item, #gpu-action-modal .info-item {
+  min-width: 0; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); overflow-wrap: anywhere;
+}
+#bak-restore-modal, #bak-files-modal { max-width: 100vw; }
+#bak-restore-modal > .modal-card-sm, #bak-files-modal > .modal-card-lg { width: min(100%, 34rem); max-width: 100%; min-width: 0; }
+#bak-files-modal > .modal-card-lg { width: min(100%, 48rem); }
+#gpu-action-modal .gpu-target-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
+.ops-build-progress { display: block; width: 100%; height: 7px; border: 0; border-radius: var(--radius); accent-color: var(--ok); }
+#gpu-action-modal pre { max-height: 12rem; overflow: auto; }
+#gpu-action-modal .cluster-security-note { background: var(--warn-soft); color: var(--warn); border-color: var(--border); }
+#virt-inspector-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+#virt-inspector-recent:empty { display: none; }
+
+@media (max-width: 700px) {
+  .operations-report > .ops-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .operations-report .ops-summary-metric { padding: 12px; }
+  [data-panel-section^="settings_"] .settings-form, #artifact-build-modal .artifact-build-modal-grid { grid-template-columns: minmax(0, 1fr); }
+  [data-panel-section^="settings_"] .settings-update-console-head { flex-wrap: wrap; }
+  [data-panel-section^="settings_"] .settings-update-card-head { display: block; }
+  .ops-heading-icon { display: none; }
+  #cluster-section .cluster-setup-summary { grid-template-columns: minmax(0, 1fr); }
+  #settings-updates-section .settings-update-hero-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #settings-updates-section .settings-update-channel-chip { grid-column: 1 / -1; }
+  #settings-firewall-section .settings-firewall-grid { grid-template-columns: 1fr; }
+  #virtualization-workspace-section .nodes-grid { grid-template-columns: minmax(0, 1fr); }
+}

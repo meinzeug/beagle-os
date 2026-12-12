@@ -11,12 +11,26 @@ function commands() {
     label: vm.name || 'VM ' + vm.vmid, type: 'VM ' + vm.vmid, icon: '#i-endpoint', keywords: vm.node || '',
     run: () => { window.location.hash = 'panel=inventory&vmid=' + Number(vm.vmid); }
   }));
-  return [...panels, ...machines,
+  const headings = [...document.querySelectorAll('.panel-section-active :is(.card-head h2, .card-head h3, .overview-card-head h2, .overview-insights > summary, .hardware-details > summary)')];
+  const sections = headings.filter(node => node.getClientRects().length && !node.closest('.modal')).map(heading => ({
+    label: heading.textContent.trim(), type: 'Auf dieser Seite', icon: '#i-next', keywords: '',
+    run() {
+      if (heading.tagName === 'SUMMARY') heading.parentElement.open = true;
+      else heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'center' });
+    }
+  }));
+  return [...panels, ...machines, ...sections,
     { label: 'Farbschema wechseln', type: 'Aktion', icon: '#i-sun', keywords: 'hell dunkel theme', run: () => document.getElementById('toggle-dark-mode').click() },
     { label: 'Daten aktualisieren', type: 'Aktion', icon: '#i-refresh', keywords: 'refresh', run: () => document.getElementById('refresh-all').click() },
-    ...[['thinclient', 'Thin Client mieten'], ['dedicated', 'Dedicated Server mieten']].map(([intent, label]) => ({
-      label, type: 'Bereitstellung', icon: '#i-provision', keywords: 'VM erstellen',
-      run: async () => (await import('./provisioning.js')).runProvisionQuickIntent(intent, 'prov-modal-', true)
+    ...[['thinclient', 'Thin Client einrichten'], ['dedicated', 'Dedicated Server einrichten']].map(([intent, label]) => ({
+      label, type: 'Bereitstellung', icon: '#i-provision', keywords: 'VM erstellen mieten',
+      run: async () => {
+        const provisioning = await import('./provisioning.js');
+        provisioning.openProvisionModal();
+        provisioning.runProvisionQuickIntent(intent, 'prov-modal-', false);
+      }
     }))
   ];
 }
@@ -45,6 +59,10 @@ export function initCommandPalette() {
       const haystack = [item.label, item.type, item.keywords].join(' ').toLocaleLowerCase('de');
       return words.every(word => haystack.includes(word));
     });
+    if (words[0]) {
+      const query = words.join(' ');
+      matches.sort((a, b) => Number(b.label.toLocaleLowerCase('de').startsWith(query)) - Number(a.label.toLocaleLowerCase('de').startsWith(query)));
+    }
     results.replaceChildren();
     matches.forEach((item, index) => {
       const row = document.createElement('li');
@@ -73,7 +91,7 @@ export function initCommandPalette() {
   }
 
   function open() {
-    if (document.body.classList.contains('auth-only') || document.querySelector('.modal[aria-hidden="false"]:not([hidden])')) return;
+    if (document.body.classList.contains('auth-only') || document.querySelector('.dialog-front, dialog.modal[open]')) return;
     if (dialog.open) return;
     input.value = '';
     dialog.showModal();

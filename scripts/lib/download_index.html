@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads · Beagle OS</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles/_downloads.css">
+</head>
+<body>
+  <header class="download-head"><div class="download-width"><a class="brand" href="/"><img src="/assets/beagle-mark.webp" alt="" width="34" height="34">Beagle OS</a><a href="/">Zur Konsole</a></div></header>
+  <main class="download-width">
+    <h1>Installationsmedien</h1>
+    <p class="server">$server_name <span>·</span> Beagle OS $version</p>
+    <section class="vm-download"><h2>Thin Client für eine VM installieren</h2><p>Öffne die gewünschte VM in der Konsole. Ihr USB-Installer übernimmt das passende Verbindungsprofil.</p><a class="primary" href="/#panel=inventory">Virtuelle Maschinen öffnen →</a></section>
+    <section><h2>USB-Stick ohne VM-Profil erstellen</h2><p>Wähle das Betriebssystem des Rechners, mit dem du den Stick schreibst.</p>
+      <div class="systems">
+        <article><h3>Linux</h3><a href="pve-thin-client-usb-installer-host-latest.sh" download>USB-Installer <small>.sh ↓</small></a><a href="pve-thin-client-live-usb-host-latest.sh" download>Live-USB <small>.sh ↓</small></a></article>
+        <article><h3>Windows</h3><a href="pve-thin-client-usb-installer-host-latest.ps1" download>USB-Installer <small>.ps1 ↓</small></a><a href="pve-thin-client-live-usb-host-latest.ps1" download>Live-USB <small>.ps1 ↓</small></a></article>
+      </div>
+    </section>
+    <section class="files"><h2>Abbilder und Prüfsummen</h2><div><a href="$installer_iso_url">Installer-ISO</a><a href="pve-thin-client-usb-payload-latest.tar.gz">USB-Datenpaket</a><a href="SHA256SUMS">SHA256SUMS</a><a href="beagle-downloads-status.json">Status als JSON</a></div></section>
+    <details><summary>Prüfwerte und VM-Adressen</summary><dl>$details</dl></details>
+  </main>
+</body>
+</html>

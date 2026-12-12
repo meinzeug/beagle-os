@@ -70,3 +70,23 @@
 		grid-template-columns: 1fr 1fr;
 	}
 }
+
+#stream-tune-modal .stream-preset {
+  min-width: 0; min-height: 60px; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--bg-card); color: var(--text); text-align: left;
+}
+#stream-tune-modal .stream-preset[aria-pressed="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
+#stream-tune-modal .stream-preset span { color: var(--text-muted); }
+.tune-advanced { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.tune-advanced > summary { color: var(--text-secondary); font-size: .88rem; font-weight: 600; cursor: pointer; }
+.tune-advanced .stream-tune-grid { margin: 12px 0 0; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); }
+#stream-tune-modal .stream-tune-hint { padding: 10px 0; border: 0; background: transparent; color: var(--text-muted); font-size: .82rem; }
+@media (max-width: 520px) {
+  #stream-tune-modal .stream-preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+}
+
+.sessions-card .sessions-detail-pane { padding: 15px; border: 1px solid var(--border); background: var(--bg-elevated); border-radius: var(--radius); }
+.sessions-card .session-row.active { background: var(--accent-soft); }
+.sessions-card .session-row.active td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.sessions-card .stream-profile-summary span { white-space: normal; overflow-wrap: anywhere; background: var(--bg-card); }
+.sessions-table-pane .session-select { min-width: 48px; }

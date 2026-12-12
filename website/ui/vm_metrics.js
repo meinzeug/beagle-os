@@ -40,10 +40,10 @@ function buildPanelHtml() {
   return `
     <section class="detail-section vm-metrics-section">
       <div class="vm-metrics-header">
-        <h3>Live Metriken</h3>
+        <h3>Live-Metriken</h3>
         <span class="chip muted" id="vdp-metrics-status">Verbinde…</span>
       </div>
-      <div class="banner info" id="vdp-metrics-banner">Live-SSE wird aufgebaut.</div>
+      <div class="banner info" id="vdp-metrics-banner">Messwerte werden geladen …</div>
 
       <div class="vm-metrics-grid">
         <div class="vm-metric-card">
@@ -61,25 +61,25 @@ function buildPanelHtml() {
         <div class="vm-metric-card">
           <div class="vm-metric-label">CPU</div>
           <div class="vm-metric-value" id="vdp-m-cpu-pct">—</div>
-          <progress class="vm-metric-bar bar-ok" id="vdp-m-cpu-bar" value="0" max="100"></progress>
+          <progress class="vm-metric-bar bar-ok" id="vdp-m-cpu-bar" aria-label="CPU-Auslastung" value="0" max="100"></progress>
         </div>
 
         <div class="vm-metric-card">
           <div class="vm-metric-label">RAM</div>
           <div class="vm-metric-value" id="vdp-m-ram-pct">—</div>
-          <progress class="vm-metric-bar bar-ok" id="vdp-m-ram-bar" value="0" max="100"></progress>
+          <progress class="vm-metric-bar bar-ok" id="vdp-m-ram-bar" aria-label="Speicherauslastung" value="0" max="100"></progress>
           <div class="vm-metric-sub" id="vdp-m-ram-detail">—</div>
         </div>
 
         <div class="vm-metric-card">
-          <div class="vm-metric-label">Disk (Dateisystem)</div>
+          <div class="vm-metric-label">Dateisystem</div>
           <div class="vm-metric-value" id="vdp-m-disk-pct">—</div>
-          <progress class="vm-metric-bar bar-ok" id="vdp-m-disk-bar" value="0" max="100"></progress>
+          <progress class="vm-metric-bar bar-ok" id="vdp-m-disk-bar" aria-label="Dateisystembelegung" value="0" max="100"></progress>
           <div class="vm-metric-sub" id="vdp-m-disk-detail">—</div>
         </div>
 
         <div class="vm-metric-card">
-          <div class="vm-metric-label">Disk I/O</div>
+          <div class="vm-metric-label">Datenträger-I/O</div>
           <div class="vm-metric-value" id="vdp-m-disk-io">—</div>
           <div class="vm-metric-sub">
             <span id="vdp-m-disk-rd">↑ 0 B/s</span>
@@ -90,7 +90,7 @@ function buildPanelHtml() {
         </div>
 
         <div class="vm-metric-card">
-          <div class="vm-metric-label">Netzwerk I/O</div>
+          <div class="vm-metric-label">Netzwerk-I/O</div>
           <div class="vm-metric-value" id="vdp-m-net-io">—</div>
           <div class="vm-metric-sub">
             <span id="vdp-m-net-rx">↓ 0 B/s</span>
@@ -101,7 +101,7 @@ function buildPanelHtml() {
         </div>
 
         <div class="vm-metric-card">
-          <div class="vm-metric-label">Letztes Update</div>
+          <div class="vm-metric-label">Letzte Messung</div>
           <div class="vm-metric-value vm-metric-ts" id="vdp-m-ts">—</div>
         </div>
 
@@ -182,7 +182,7 @@ function applyMetrics(data) {
       ? fmtBytes(data.disk_used_bytes) + ' / ' + fmtBytes(data.disk_total_bytes)
       : 'Kein Gast-Agent');
 
-  // Disk I/O
+  // Datenträger-I/O
   const rdBps = Number(data.disk_read_bps  || 0);
   const wrBps = Number(data.disk_write_bps || 0);
   updateText('vdp-m-disk-io', fmtBps(rdBps + wrBps));
