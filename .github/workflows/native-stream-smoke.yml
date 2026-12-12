@@ -40,8 +40,8 @@ jobs:
             echo "Testing candidate $revision"
             sha256sum client.AppImage
           else
-            curl -fsSL --retry 3 -o client.AppImage https://github.com/meinzeug/beagle-stream-client/releases/download/beagle-v0.1.0-e64c5eb/BeagleStream-latest-x86_64.AppImage
-            echo 'f73db175232d9ee2624527b05e35bc16cc27e78539e41440ce07c9fa9a698ece  client.AppImage' | sha256sum --strict -c -
+            curl -fsSL --retry 3 -o client.AppImage https://github.com/meinzeug/beagle-stream-client/releases/download/beagle-v0.1.0-a07cffe/BeagleStream-latest-x86_64.AppImage
+            echo 'a91294f11512782b515a8b0a2127b46b42c80dfe84fcde3479b3d0fbfe0142c6  client.AppImage' | sha256sum --strict -c -
           fi
           curl -fsSL --retry 3 -o server.deb https://github.com/meinzeug/beagle-stream-server/releases/download/beagle-v0.1.0-2bdd514/beagle-stream-server-latest-ubuntu-24.04-amd64.deb
           echo '6f8c160ede88c3586318050606f296850d82863369c55c23d2673e61e79d7916  server.deb' | sha256sum --strict -c -
