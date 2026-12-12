@@ -47,14 +47,65 @@ Die Konsole des BIOS-Live-Gasts zeigt zuerst die
 und danach den [lokalen X11-Desktop](evidence/thinclient/2026-12-12/desktop.png).
 Die Aufnahmen zeigen das Testgerät vor dem Verbindungsaufbau zur Desktop-VM.
 
-**Grenzen der Abnahme.** PowerShell 7 führte die Funktionen der generierten
-Windows-Skripte aus, einschließlich der Bootcodes, der FAT-Seriennummer,
-des Kopierens und der Dateivergleiche. Für Partitionierung und ISO-Zugriff
-wurden auf dem Linux-Helfer `sfdisk`, `mkfs.vfat`, `mtools` und
-`xorriso` eingesetzt. Windows-DiskPart, UAC, Windows-Laufwerkszuordnung und
-ein konkreter physischer USB-Controller bleiben gesonderte Hardwaretests.
-Die virtuellen Medien belegen weder den Zustand des ursprünglich verwendeten
-Sticks noch einen Test von Secure Boot.
+### Unverändertes Thinclient-ISO und separate VM-Profile
+
+Der [Build von `536a8bf`](https://github.com/meinzeug/beagle-os/actions/runs/49022816449)
+lieferte das ISO `beagle-os-installer-amd64.iso` mit SHA-256
+`9a4620c0fdf0f6185767cda66223c194785cc1353a14f8a710fcee19e7db8ec1`.
+Die Datei `live/SHA256SUMS` hatte SHA-256
+`a8f284952b655089c06865cab8bef5f75ad1d7affbe3d1b7c5a40920ebb9ccff`.
+Auf dem Hetzner-Helfer stimmten Archiv, ISO, Live-Dateien und Bootdateien
+mit den jeweiligen Prüfsummen überein.
+
+| Startmedium | VM-Profil auf separatem FAT32-Stick | Installation | Kaltstart ohne Wechselmedien |
+|---|---|---|---|
+| UEFI-DVD | `.ps1` | Offline aus den mitgelieferten Dateien, Abschluss um 21:08 UTC | UEFI, `/dev/vda2` mit ext4 |
+| BIOS-Hybrid-USB | `.sh` | Offline ohne Netzwerkkarte, Abschluss um 21:09 UTC | BIOS, `/dev/vda2` mit ext4 |
+
+Beide neuen Gäste hatten beim Kaltstart eine Netzwerkkarte. Das QEMU-Inventar
+enthielt jeweils nur die Zielplatte und bei UEFI die Firmware. Beide Gäste
+erhielten per DHCP eine Adresse. Der Testmanager bestätigte zwei Registrierungen
+mit HTTP 201 sowie zwei gerätegebundene Synchronisierungen mit HTTP 200.
+SSH, NetBridge, Xorg, Openbox und die Clientdatei waren verfügbar.
+Die Laufzeit meldete `prepare-runtime.ready` und `binary_available=1`.
+Der SHA-256-Marker des Clients lautete in beiden Fällen
+`a91294f11512782b515a8b0a2127b46b42c80dfe84fcde3479b3d0fbfe0142c6`.
+
+Beim Start ohne Netzwerkkarte meldete der ursprüngliche Installer nach
+über einer Minute einen Fehler von `systemd-networkd-wait-online`.
+Seit `2343d02` überspringt nur der Installationsmodus diesen Wartevorgang.
+`systemd-networkd` bleibt für die Netzwerkauswahl verfügbar. Der ISO-Test
+startet USB ohne Netzwerkkarte und DVD mit Netzwerkkarte und prüft beide Dienste.
+
+### Windows PowerShell und DiskPart
+
+Der [erste Windows-Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49026260832)
+scheiterte nach dem ISO-Download vor dem Formatieren, weil der Befehl
+`Get-FileHash` fehlte. Das Skript berechnet SHA-256 jetzt über einen
+.NET-Dateistream. Der
+[zweite Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49026736641)
+erzeugte die VM-spezifischen Skripte über `InstallerScriptService` mit
+Wegwerfprofilen. Er startete beide Downloads mit `powershell.exe` unter
+Windows und prüfte den Inhalt nach dem erneuten schreibgeschützten Einhängen.
+
+Der Test erzeugt für jede Variante eine eigene leere 8-GiB-VHD. Nur die
+Busbezeichnung dieses Datenträgers wird gegenüber dem Skript als USB
+ausgegeben. Der Test bietet keine Auswahl eines vorhandenen Datenträgers
+an. DiskPart, ISO-Einbindung, FAT32-Formatierung, Laufwerksbuchstaben,
+BIOS-Schreibzugriff und EFI-Kopie liefen unter Windows. Ein zweiter Leser
+verglich den Bootbereich und per Python die SHA-256-Werte von Kernel,
+Initramfs, SquashFS, Manifest und EFI-Datei mit dem ISO.
+
+Zur Wiederholung den Workflow `build-iso` manuell mit
+`build_target=thin-client` und `verify_windows_usb=true` starten. Ein
+erfolgreicher Lauf meldet `BEAGLE_WINDOWS_USB_REREAD_PASS` für
+`installer` und `live`. Der reguläre Prüflauf entfernt die VHDs beim
+Aufräumen. Nur für den Bootversuch bei Hetzner hat der separate Testzweig
+die beiden VHDs vor dem Entfernen verschlüsselt übertragen.
+
+**Grenzen der Abnahme.** Die Windows-Prüfung lief mit Administratorrechten.
+UAC-Bestätigung, physische USB-Controller, der ursprünglich verwendete
+Stick und Secure Boot bleiben gesonderte Hardwaretests.
 
 ## Wiederholung mit einem simulierten Stick
 

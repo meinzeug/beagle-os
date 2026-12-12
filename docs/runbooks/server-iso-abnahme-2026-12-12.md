@@ -158,3 +158,40 @@ Die API meldete zu diesem Zeitpunkt weiterhin `installing/autoinstall`.
 Erstboot, Rückmeldung des Ubuntu-Installers und Desktop dieses neuen Gastes
 bleiben offen. Die oben dokumentierte Anmeldung am Beagle-Host lief in
 einer separaten Prüfung.
+
+## Wiederholung mit einer frischen Serverinstallation und verschachteltem KVM
+
+Die unveränderte Server-ISO aus [Lauf 49003444010](https://github.com/meinzeug/beagle-os/actions/runs/49003444010)
+hatte SHA-256 `6559769a4c64a3382529b4ac6fe64394007cbe1ff202d1b4f6edb23577317bb4`.
+Das Testsystem hatte UEFI, vier virtuelle CPUs, 8 GiB RAM, eine leere
+112-GiB-Platte und ein separates schreibgeschütztes Antwortmedium.
+Die Plattenseriennummer `BEAGLELABHOST` begrenzte den Installationslauf auf
+den Testgast. Wegen langer Wartezeiten auf die Platten wurden die
+Schreibbarrieren des ext4-Testdateisystems vorübergehend abgeschaltet,
+einmal am Installationsziel und einmal im gestarteten Testhost. Die Einstellung
+bestand nur bis zum nächsten Aushängen. Diese Messung prüft keine
+Ausfallsicherheit bei Stromverlust.
+
+Die Installation von `fd47d7f` endete am 12. Dezember um 19:15 UTC. Nach dem
+Neustart ohne Installationsmedien erhielt der Host per DHCP eine Adresse.
+Chrome schloss die Erstanmeldung um 19:18 UTC ab. Die Gesundheitsprüfung,
+das VM-Inventar und die Virtualisierungsübersicht antworteten mit HTTP 200.
+Der lokale Speicherpool und das Netzwerk `beagle` waren aktiv.
+
+### Erneuter Aufbau von VM 299
+
+Beim ersten Versuch meldete Curtin einen SHA-256-Fehler für das Ubuntu-Paket
+`linux-firmware-marvell-prestera`. Die VM lief für die Fehlerdiagnose weiter,
+während das Dashboard noch „Installation läuft“ anzeigte. Die Anpassungen
+an der Installationsvorlage und der Fehleranzeige wurden auf dem getrennten
+Testhost und mit den lokalen Webdateien im Testbrowser geprüft. Sie waren
+beim ursprünglichen ISO-Build noch nicht enthalten.
+
+Chrome zeigte jetzt gleichzeitig den Betriebszustand „Läuft“ und den Hinweis
+auf das abgelehnte Paket. Das Löschen über die Weboberfläche endete nach
+14,7 Sekunden mit HTTP 200. Die Vorbereitung der neuen Installation lieferte
+HTTP 202. Bei der ersten Abfrage des Auftrags simulierte der Testbrowser
+einmalig HTTP 503. Das Dashboard fragte denselben Auftrag erneut ab.
+Die VM-Erstellung lieferte nach 95,3 Sekunden HTTP 201. Libvirt vergab für
+die wiederverwendete VM-ID eine neue UUID. Der Installer bezog eine
+DHCP-Adresse und begann die Partitionierung mit der geänderten APT-Vorlage.
