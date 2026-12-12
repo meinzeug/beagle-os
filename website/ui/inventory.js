@@ -401,7 +401,10 @@ export function renderInventory() {
   }
   updateInventoryWorkspaceLayout(rows.length);
   if (!rows.length) {
-    body.innerHTML = '<div class="vm-cards-empty">Keine passenden Beagle-VMs gefunden.</div>';
+    const message = state.inventoryUnavailable
+      ? 'Das VM-Inventar konnte nicht geladen werden.'
+      : 'Keine passenden Beagle-VMs gefunden.';
+    body.innerHTML = '<div class="vm-cards-empty">' + message + '</div>';
     updateBulkUiState();
     return;
   }

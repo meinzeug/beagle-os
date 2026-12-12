@@ -706,6 +706,7 @@ function applyLiveSnapshot(snapshot) {
 
   if (Array.isArray(snapshot.vms)) {
     state.inventory = snapshot.vms;
+    state.inventoryUnavailable = false;
   }
   if (Array.isArray(snapshot.endpoints)) {
     state.endpointReports = snapshot.endpoints;
@@ -756,7 +757,7 @@ function applyLiveSnapshot(snapshot) {
   }
 
   // Keep detail context alive when selected VM still exists.
-  if (state.selectedVmid) {
+  if (state.selectedVmid && !state.inventoryUnavailable) {
     const exists = state.inventory.some((v) => Number(profileOf(v).vmid) === state.selectedVmid);
     if (!exists) {
       closeDetail();

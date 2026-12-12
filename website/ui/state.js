@@ -162,6 +162,7 @@ export const state = {
     completed: false
   },
   inventory: [],
+  inventoryUnavailable: false,
   endpointReports: [],
   sessions: [],
   gamingMetrics: null,

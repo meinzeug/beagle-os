@@ -167,6 +167,7 @@ export function clearSessionState(reason, tone) {
     qs('api-token').value = '';
   }
   state.inventory = [];
+  state.inventoryUnavailable = false;
   state.endpointReports = [];
   state.virtualizationOverview = null;
   state.virtualizationNodeFilter = '';

@@ -1,4 +1,7 @@
+import json
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest import mock
 
@@ -28,6 +31,71 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def test_inventory_read_during_stop_and_delete_cannot_restore_an_old_list(self):
+        reader = BeagleHostProvider(state_dir=self._tmp.name)
+        reader_started = threading.Event()
+        resume_reader = threading.Event()
+
+        def observed_poweroff(vmid):
+            self.assertEqual(vmid, 101)
+            reader_started.set()
+            self.assertTrue(resume_reader.wait(10))
+            return False
+
+        with mock.patch.object(reader, "_libvirt_domain_running", side_effect=observed_poweroff), \
+             mock.patch.object(self.provider, "_libvirt_enabled", return_value=False), \
+             mock.patch.object(self.provider, "_libvirt_domain_running", return_value=True), \
+             ThreadPoolExecutor(max_workers=1) as pool:
+            self.provider.create_vm(100, {"status": "stopped"})
+            future = pool.submit(reader.list_vms, refresh=True)
+            try:
+                self.assertTrue(reader_started.wait(10))
+                self.provider.stop_vm(101)
+                self.provider.delete_vm(101)
+                self.provider.create_vm(102, {})
+            finally:
+                resume_reader.set()
+            observed = {vm["vmid"]: vm["status"] for vm in future.result()}
+            self.assertEqual(observed, {100: "stopped", 101: "stopped"})
+        self.assertEqual([vm["vmid"] for vm in reader.list_vms(refresh=True)], [100, 102])
+
+    def test_inventory_updates_from_separate_providers_preserve_other_vms(self):
+        gate = threading.Barrier(8)
+
+        def create(vmid):
+            provider = BeagleHostProvider(state_dir=self._tmp.name)
+            gate.wait(timeout=10)
+            provider.create_vm(vmid, {})
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(create, range(102, 110)))
+        rows = json.loads((Path(self._tmp.name) / "vms.json").read_text())
+        self.assertEqual([row["vmid"] for row in rows], list(range(101, 110)))
+
+    def test_corrupt_inventory_cannot_be_listed_as_empty_or_overwritten(self):
+        index = Path(self._tmp.name) / "vms.json"
+        damaged = index.read_bytes() + b': "old record"}]'
+        index.write_bytes(damaged)
+        with self.assertRaisesRegex(RuntimeError, "VM inventory"):
+            self.provider.list_vms(refresh=True)
+        with self.assertRaisesRegex(RuntimeError, "VM inventory"):
+            self.provider.create_vm(102, {})
+        self.assertEqual(index.read_bytes(), damaged)
+
+    def test_deleting_a_sqlite_backed_vm_removes_it_from_both_stores(self):
+        from core.persistence.sqlite_db import BeagleDb
+        from core.repository.vm_repository import VmRepository
+
+        db = BeagleDb(Path(self._tmp.name) / "state.db")
+        db.migrate(PROVIDERS_DIR.parents[1] / "core/persistence/migrations")
+        repo = VmRepository(db)
+        repo.save({"vmid": 102, "node": "beagle-0", "status": "stopped"})
+        provider = BeagleHostProvider(state_dir=self._tmp.name, vm_repository=repo)
+        with mock.patch.object(provider, "_libvirt_enabled", return_value=False):
+            provider.delete_vm(102)
+        self.assertIsNone(repo.get(102))
+        self.assertEqual([vm["vmid"] for vm in provider.list_vms()], [101])
 
     def test_rental_network_must_be_applied_before_defining_the_domain(self):
         self.provider.set_vm_options(101, {"tags": "beagle-rental"})

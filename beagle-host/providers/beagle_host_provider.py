@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from core.persistence.json_state_store import JsonStateStore
 from core.repository.vm_repository import VmRepository
 
 
@@ -43,6 +44,7 @@ class BeagleHostProvider:
         self._cpu_stat_prev: tuple[float, float] | None = None  # (idle_time, total_time)
         self._vm_repo: VmRepository | None = vm_repository
         self._ensure_layout()
+        self._vm_store = JsonStateStore(self._state_dir / "vms.json", default_factory=list)
 
     def _ensure_layout(self) -> None:
         self._state_dir.mkdir(parents=True, exist_ok=True)
@@ -72,9 +74,6 @@ class BeagleHostProvider:
 
     def _bridges_path(self) -> Path:
         return self._state_dir / "bridges.json"
-
-    def _vms_path(self) -> Path:
-        return self._state_dir / "vms.json"
 
     def _counters_path(self) -> Path:
         return self._state_dir / "counters.json"
@@ -481,51 +480,51 @@ class BeagleHostProvider:
         except Exception:
             return None
 
-    def _load_vms(self) -> list[dict[str, Any]]:
-        payload = self._read_json_file(self._vms_path(), [])
+    def _stored_vm_records(self, payload: Any) -> dict[int, dict[str, Any]]:
         if not isinstance(payload, list):
-            payload = []
-        # Overlay with SQLite repository when available
-        if self._vm_repo is not None:
-            repo_vms = {v["vmid"]: v for v in self._vm_repo.list() if isinstance(v.get("vmid"), int)}
-            for item in payload:
-                if isinstance(item, dict) and int(item.get("vmid") or 0) > 0:
-                    repo_vms[int(item["vmid"])] = item
-            payload = list(repo_vms.values())
-        vms: list[dict[str, Any]] = []
-        needs_write = False
-        for item in payload:
+            raise RuntimeError("VM inventory must be a JSON list")
+        records = {}
+        # Legacy deployments may have rows in either store. JSON takes precedence.
+        rows = self._vm_repo.list() if self._vm_repo is not None else []
+        for item in [*rows, *payload]:
             if not isinstance(item, dict):
-                continue
-            normalized = self._normalize_vm_record(item)
-            if normalized["vmid"] <= 0 or not normalized["node"]:
-                continue
-            # Reconcile stored status with actual libvirt domain state so that VMs
-            # shut down by autoinstall (poweroff) are not stuck at "running" indefinitely.
-            if normalized.get("status") == "running":
-                libvirt_running = self._libvirt_domain_running(normalized["vmid"])
-                if libvirt_running is False:
-                    normalized["status"] = "stopped"
-                    item["status"] = "stopped"
-                    needs_write = True
-            vms.append(normalized)
-        if needs_write:
-            try:
-                self._write_vms(vms)
-            except Exception:
-                pass
-        return sorted(vms, key=lambda item: int(item.get("vmid", 0) or 0))
+                raise RuntimeError("Invalid VM inventory entry")
+            record = self._normalize_vm_record(item)
+            if record["vmid"] <= 0 or not record["node"]:
+                raise RuntimeError("VM inventory entry is missing its ID or node")
+            records[record["vmid"]] = record
+        return records
 
-    def _write_vms(self, vms: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        normalized = [self._normalize_vm_record(item) for item in vms if isinstance(item, dict)]
-        normalized = sorted(normalized, key=lambda item: item["vmid"])
-        if self._vm_repo is not None:
-            for vm_dict in normalized:
-                try:
-                    self._vm_repo.save(vm_dict)
-                except Exception:  # pragma: no cover
-                    pass
-        return self._write_json_file(self._vms_path(), normalized)
+    def _load_vms(self) -> list[dict[str, Any]]:
+        try:
+            records = self._stored_vm_records(self._vm_store.load())
+        except (ValueError, TypeError) as exc:
+            raise RuntimeError("Cannot read VM inventory") from exc
+        vms = [records[vmid] for vmid in sorted(records)]
+        for vm in vms:
+            # A guest may power itself off. Observing it must never rewrite the inventory.
+            if vm["status"] == "running" and self._libvirt_domain_running(vm["vmid"]) is False:
+                vm["status"] = "stopped"
+        return vms
+
+    def _update_vm_inventory(self, vmid: int, record: dict[str, Any] | None, *, create: bool = False) -> None:
+        def update(payload: list[dict[str, Any]]) -> None:
+            records = self._stored_vm_records(payload)
+            if create and vmid in records:
+                raise RuntimeError(f"VM {vmid} already exists in beagle provider state")
+            if not create and vmid not in records:
+                raise RuntimeError(f"VM {vmid} not found in beagle provider state")
+            if record is None:
+                del records[vmid]
+                if self._vm_repo is not None:
+                    self._vm_repo.delete(vmid)
+            else:
+                records[vmid] = record
+                if self._vm_repo is not None:
+                    self._vm_repo.save(record)
+            payload[:] = [records[key] for key in sorted(records)]
+
+        self._vm_store.update(update)
 
     @staticmethod
     def _option_dict(options: Mapping[str, Any] | Iterable[tuple[str, Any]]) -> dict[str, Any]:
@@ -546,12 +545,10 @@ class BeagleHostProvider:
                 return item
         return None
 
-    def _replace_vm(self, record: dict[str, Any]) -> dict[str, Any]:
-        target_vmid = int(record["vmid"])
-        vms = [item for item in self._load_vms() if int(item.get("vmid", 0) or 0) != target_vmid]
-        vms.append(self._normalize_vm_record(record))
-        self._write_vms(vms)
-        return self._normalize_vm_record(record)
+    def _replace_vm(self, record: dict[str, Any], *, create: bool = False) -> dict[str, Any]:
+        normalized = self._normalize_vm_record(record)
+        self._update_vm_inventory(normalized["vmid"], normalized, create=create)
+        return normalized
 
     def _read_vm_config(self, node: str, vmid: int) -> dict[str, Any]:
         payload = self._read_json_file(self._vm_config_path(node, vmid), {})
@@ -1257,7 +1254,8 @@ class BeagleHostProvider:
                 "name": name,
                 "status": status,
                 "tags": tags,
-            }
+            },
+            create=True,
         )
         return f"created beagle skeleton vm {int(vmid)} on {node}"
 
@@ -1356,12 +1354,7 @@ class BeagleHostProvider:
                                     ET.tostring(entry, encoding="unicode"), "--live", "--config")
                     break
 
-        remaining = [
-            item
-            for item in self._load_vms()
-            if int(item.get("vmid", 0) or 0) != target_vmid
-        ]
-        self._write_vms(remaining)
+        self._update_vm_inventory(target_vmid, None)
 
         self._vm_config_path(node, target_vmid).unlink(missing_ok=True)
         self._guest_interfaces_path(target_vmid).unlink(missing_ok=True)

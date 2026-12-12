@@ -210,7 +210,12 @@ export function loadDashboard(options) {
 
       state.user = me.user || null;
       state.healthPayload = health;
-      state.inventory = vms.vms || [];
+      const inventoryUnavailable = !Array.isArray(vms.vms) || (vms.warnings || []).some(
+        (warning) => String(warning).startsWith('vm_inventory_unavailable:')
+      );
+      const availabilityChanged = inventoryUnavailable !== state.inventoryUnavailable;
+      state.inventoryUnavailable = inventoryUnavailable;
+      state.inventory = inventoryUnavailable ? [] : vms.vms;
       state.endpointReports = endpoints.endpoints || [];
       state.policies = policies.policies || [];
       state.virtualizationOverview = virtualizationOverview;
@@ -229,6 +234,8 @@ export function loadDashboard(options) {
       statCardFromHealth(health, state.virtualizationOverview);
       if (!silent) {
         renderActivePanelWidgets();
+      } else if (state.activePanel === 'inventory' && availabilityChanged) {
+        dashboardHooks.renderInventory();
       } else if (String(state.activePanel || 'overview') === 'overview') {
         renderActivePanelWidgets();
       }
@@ -236,13 +243,15 @@ export function loadDashboard(options) {
       if (silent) {
         return null;
       }
-      if (failedRequests > 0) {
+      if (inventoryUnavailable) {
+        dashboardHooks.setBanner('Das VM-Inventar konnte nicht geladen werden.', 'warn');
+      } else if (failedRequests > 0) {
         dashboardHooks.setBanner('Verbunden. ' + String(failedRequests) + ' API-Aufrufe momentan nicht verfuegbar.', 'warn');
       } else {
         dashboardHooks.setBanner('Verbunden. Inventar, Policies und Virtualisierung sind aktuell.', 'ok');
       }
 
-      if (state.selectedVmid) {
+      if (state.selectedVmid && !inventoryUnavailable) {
         // Only restore detail if the VM still exists in the loaded inventory
         const exists = state.inventory.some((v) => Number(dashboardHooks.profileOf(v).vmid) === state.selectedVmid);
         if (exists) {
