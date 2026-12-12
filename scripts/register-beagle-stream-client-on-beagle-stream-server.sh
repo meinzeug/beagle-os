@@ -88,6 +88,7 @@ cert = bytes(text[start:end], "utf-8").decode("unicode_escape")
 
 state = json.loads(beagle_stream_server_state.read_text())
 root = state.setdefault("root", {})
+root["uniqueid"] = str(root.get("uniqueid") or "").strip() or str(uuid.uuid4()).upper()
 named_devices = root.setdefault("named_devices", [])
 
 for entry in named_devices:

@@ -28,7 +28,6 @@ class ClusterMembershipService:
         public_manager_url: str,
         rpc_port: int,
         utcnow,
-        control_env_file: Path | None = None,
         install_check_report_token: str = "",
         rpc_request=None,
         rpc_credentials=None,
@@ -38,7 +37,6 @@ class ClusterMembershipService:
         self._public_manager_url = str(public_manager_url or "").strip().rstrip("/")
         self._rpc_port = int(rpc_port)
         self._utcnow = utcnow
-        self._control_env_file = Path(control_env_file) if control_env_file else None
         self._install_check_report_token = str(install_check_report_token or "").strip()
         self._rpc_request = rpc_request
         self._rpc_credentials = rpc_credentials
@@ -384,18 +382,32 @@ class ClusterMembershipService:
         return None
 
     def _probe_member_health(self, member: dict[str, Any], *, timeout: float = 3.0) -> bool:
-        """Return True if the member's minimal liveness endpoint responds 200."""
+        """Check the control plane, including installations behind the dashboard proxy."""
         api_url = str(member.get("api_url") or "").strip().rstrip("/")
         if not api_url:
             return False
         health_url = self._healthz_url(api_url)
-        try:
-            req = urllib.request.Request(health_url, method="GET", headers={"Accept": "application/json"})
-            ssl_context = ssl._create_unverified_context() if health_url.startswith("https://") else None
-            with urllib.request.urlopen(req, timeout=timeout, context=ssl_context) as resp:
-                return int(resp.status) == 200
-        except Exception:
-            return False
+        urls = [health_url]
+        if not urlparse(api_url).path:
+            urls.append(f"{api_url}/beagle-api/healthz")
+        ssl_context = ssl._create_unverified_context() if health_url.startswith("https://") else None
+        for url in urls:
+            req = urllib.request.Request(url, headers={"Accept": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=timeout, context=ssl_context) as resp:
+                    if int(resp.status) == 200 and resp.headers.get_content_type() == "application/json":
+                        payload = json.loads(resp.read(8192))
+                        return (
+                            isinstance(payload, dict)
+                            and payload.get("ok") is True
+                            and payload.get("service") == "beagle-control-plane"
+                        )
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    return False
+            except (OSError, ValueError):
+                return False
+        return False
 
     def probe_and_update_member_statuses(self, *, timeout: float = 3.0) -> None:
         """Probe each remote member's health and persist updated status.
@@ -572,7 +584,7 @@ class ClusterMembershipService:
                 "key_pem": key_path.read_text(encoding="utf-8"),
                 "ca_cert_pem": ca_cert_path.read_text(encoding="utf-8"),
             },
-            "install_check_report_token": self._install_check_report_token,
+            "install_check_report_token": self.report_token(),
         }
 
     def apply_join_response(self, *, node_name: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -583,7 +595,6 @@ class ClusterMembershipService:
         if not cluster or not member or not members or not certificate:
             raise RuntimeError("cluster join response is incomplete")
 
-        self._write_json(self.state_file(), cluster)
         normalized_members: list[dict[str, Any]] = []
         for item in members:
             if not isinstance(item, dict):
@@ -604,35 +615,31 @@ class ClusterMembershipService:
             self._ca_service.ca_cert_path().chmod(0o644)
         except OSError:
             pass
-        self._persist_install_check_report_token(str(payload.get("install_check_report_token") or "").strip())
+        token = str(payload.get("install_check_report_token") or "").strip()
+        token_path = self.cluster_dir() / "install-report-token.json"
+        if token:
+            self._write_json(token_path, {"token": token})
+        else:
+            token_path.unlink(missing_ok=True)
+        self._write_json(self.state_file(), cluster)
         return {
             "cluster": cluster,
             "member": member,
             "members": normalized_members,
         }
 
-    def _persist_install_check_report_token(self, token: str) -> None:
-        normalized = str(token or "").strip()
-        if not normalized or self._control_env_file is None:
-            return
-        path = self._control_env_file
-        lines: list[str] = []
-        if path.exists():
-            try:
-                lines = path.read_text(encoding="utf-8").splitlines()
-            except OSError:
-                lines = []
-        updated = False
-        next_lines: list[str] = []
-        for raw in lines:
-            if raw.startswith("BEAGLE_INSTALL_CHECK_REPORT_TOKEN="):
-                next_lines.append(f'BEAGLE_INSTALL_CHECK_REPORT_TOKEN="{normalized}"')
-                updated = True
-            else:
-                next_lines.append(raw)
-        if not updated:
-            next_lines.append(f'BEAGLE_INSTALL_CHECK_REPORT_TOKEN="{normalized}"')
-        path.write_text("\n".join(next_lines) + "\n", encoding="utf-8")
+    def report_token(self) -> str:
+        # Membership owns the shared credential. Standalone and older nodes
+        # continue to use the credential loaded by systemd at startup.
+        path = self._data_dir / "cluster" / "install-report-token.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return self._install_check_report_token
+        except (OSError, ValueError):
+            return ""
+        token = data.get("token") if isinstance(data, dict) else None
+        return token if isinstance(token, str) else ""
 
     def join_existing_cluster(
         self,

@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -48,8 +50,6 @@ class ClusterMembershipServiceTests(unittest.TestCase):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         root = Path(temp_dir.name)
-        env_file = root / "beagle-manager.env"
-        env_file.write_text('BEAGLE_MANAGER_API_TOKEN="local"\n', encoding="utf-8")
         ca_service = ClusterCaService(data_dir=root)
         service = ClusterMembershipService(
             data_dir=root,
@@ -57,7 +57,7 @@ class ClusterMembershipServiceTests(unittest.TestCase):
             public_manager_url="https://leader.example.test/beagle-api",
             rpc_port=9089,
             utcnow=lambda: "2026-04-23T12:00:00Z",
-            control_env_file=env_file,
+            install_check_report_token="standalone",
         )
 
         applied = service.apply_join_response(
@@ -102,7 +102,10 @@ class ClusterMembershipServiceTests(unittest.TestCase):
         )
 
         self.assertEqual(applied["member"]["name"], "node-b")
-        self.assertIn('BEAGLE_INSTALL_CHECK_REPORT_TOKEN="shared-token"', env_file.read_text(encoding="utf-8"))
+        self.assertEqual(service.report_token(), "shared-token")
+        self.assertEqual((service.cluster_dir() / "install-report-token.json").stat().st_mode & 0o777, 0o600)
+        service._cleanup_local_cluster_state("node-b")
+        self.assertEqual(service.report_token(), "standalone")
 
     def test_initialize_cluster_creates_local_member_and_ca(self):
         service = self.make_service()
@@ -687,18 +690,23 @@ class ClusterMembershipServiceTests(unittest.TestCase):
     def test_probe_member_health_uses_unverified_context_for_https(self):
         service = self.make_service()
 
-        class _Resp:
-            status = 200
+        def response(content_type, body):
+            resp = BytesIO(body)
+            resp.status = 200
+            resp.headers = Message()
+            resp.headers["Content-Type"] = content_type
+            return resp
 
-            def __enter__(self):
-                return self
+        def healthy():
+            return response("application/json", b'{"ok":true,"service":"beagle-control-plane"}')
 
-            def __exit__(self, exc_type, exc, tb):
-                return False
-
-        with patch("cluster_membership.urllib.request.urlopen", return_value=_Resp()) as urlopen:
-            healthy = service._probe_member_health({"api_url": "https://srv2.beagle-os.com/beagle-api/api/v1"})
-
-        self.assertTrue(healthy)
+        with patch("cluster_membership.urllib.request.urlopen", return_value=healthy()) as urlopen:
+            self.assertTrue(service._probe_member_health({"api_url": "https://srv2.beagle-os.com/beagle-api/api/v1"}))
+        landing_page = response("text/html", b"<html>Dashboard</html>")
+        with patch("cluster_membership.urllib.request.urlopen", side_effect=[landing_page, healthy()]) as proxy:
+            self.assertTrue(service._probe_member_health({"api_url": "https://node"}))
+            self.assertEqual(proxy.call_args.args[0].full_url, "https://node/beagle-api/healthz")
+        with patch("cluster_membership.urllib.request.urlopen", return_value=response("application/json", b"{}")):
+            self.assertFalse(service._probe_member_health({"api_url": "https://node"}))
         self.assertIn("context", urlopen.call_args.kwargs)
         self.assertIsNotNone(urlopen.call_args.kwargs["context"])

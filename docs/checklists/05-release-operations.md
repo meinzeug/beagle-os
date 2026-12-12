@@ -19,13 +19,13 @@
 - [x] noVNC-/Console-Token TTL + Scope + Audit
 - [x] Beagle Stream Server Stream-Prep unattended PASS auf VM100 (srv1)
 - [ ] **Frische ISO-Installation auf leerem Host:** Erst-Boot erreicht WebUI ohne manuelle Hotfixes
-- [ ] `scripts/check-beagle-host.sh` gruen nach Clean-Install
+- [x] `scripts/check-beagle-host.sh` grün nach Clean-Install aus dem veröffentlichten Hetzner-Installimage 8.3.19. [Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
   - Reproduzierbarer Nachweis via `scripts/ops/collect-r1-clean-install-evidence.sh <host>` (Artefakte unter `docs/runbooks/evidence/r1-clean-install/`)
 - [x] Dashboard, Settings, Updates, Downloads, Pools, Policies, IAM, Audit, Virtualization laden ohne `500` — `scripts/test-r1-dashboard-smoke.py` gegen `https://srv1.beagle-os.com/beagle-api` (8 Endpunkte, alle 200, 2026-04-30)
 - [x] VM-Lifecycle aus WebUI + API: create, start, snapshot, reboot, delete — API-Smoke `scripts/test-vm-lifecycle-r1-smoke.py` gegen `https://srv1.beagle-os.com/beagle-api` PASS (create/start/snapshot/reboot/delete, Cleanup inklusive, 2026-04-30)
 - [x] Löschen und Wiederverwenden einer VM-ID auf dem bestehenden `srv1` geprüft. VM198 wurde über das Dashboard entfernt und unter derselben ID neu angelegt. Beim Löschen der gestoppten libvirt-VM bestätigte der Browser auch eine um 25 Sekunden verzögerte Erfolgsantwort. [Abnahme vom 12. Dezember](../refactor/05-progress.md#2026-12-12--vm-id-nach-dem-löschen-wiederverwenden)
 - [ ] Autoinstall + Firstboot-Service melden Completion selbststaendig
-- [ ] Backup einer echten VM-Disk → Restore auf zweitem Host → Hash-Match
+- [x] Backup einer echten VM-Disk → Restore auf zweitem Host → Hash-Match und Gast-Boot. [Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
 
 ## R2 — Pilot-fertig
 
@@ -33,7 +33,7 @@
 - [ ] Mind. 1 Cluster-Smoke (Join + Drain + Failover) auf 2-Node-Hardware
 - [ ] HA-Manager + Fencing auf Hardware (kein Mock)
 - [ ] Session-Handover live zwischen 2 Nodes
-- [ ] WireGuard-Mesh + Stream-Tunnel mit echten Latenz-Messwerten
+- [x] WireGuard und nativen Desktopstream auf zwei Cloud-Hosts direkt und im Tunnel gemessen. Die engen Mehrlatenzziele bleiben offen. [Messwerte](../runbooks/mehrhost-abnahme-2026-12-12.md#nativer-desktopstream-und-latenz)
 
 ## R3 — Hardware-Abnahme (Bare-Metal + GPU)
 

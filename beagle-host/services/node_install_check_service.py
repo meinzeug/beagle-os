@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -13,21 +14,21 @@ class NodeInstallCheckService:
         self,
         *,
         state_file: Path,
-        report_token: str,
+        report_token: str | Callable[[], str],
         now: callable,
         persistence_support: Any,
         recent_window_hours: int = 24,
         max_reports: int = 50,
     ) -> None:
         self._state_file = Path(state_file)
-        self._report_token = str(report_token or "").strip()
+        self._report_token = report_token
         self._now = now
         self._persistence = persistence_support
         self._recent_window_hours = max(1, int(recent_window_hours))
         self._max_reports = max(1, int(max_reports))
 
     def is_authorized(self, authorization_header: str) -> bool:
-        expected = self._report_token
+        expected = self._report_token() if callable(self._report_token) else str(self._report_token or "").strip()
         if not expected:
             return False
         header = str(authorization_header or "").strip()

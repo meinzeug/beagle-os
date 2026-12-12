@@ -28,22 +28,28 @@ if [[ ! -x "$COLLECTOR" ]]; then
   exit 66
 fi
 
-set +e
-"$COLLECTOR" "$HOST"
-collector_rc=$?
-set -e
+result_path=$(mktemp)
+trap 'rm -f -- "$result_path"' EXIT
+collector_rc=0
+BEAGLE_R1_RESULT_PATH_FILE="$result_path" "$COLLECTOR" "$HOST" || collector_rc=$?
+latest_json=$(cat "$result_path")
 
-latest_json="$(
-  ls -1t "$ROOT_DIR"/docs/runbooks/evidence/r1-clean-install/*_"$(printf '%s' "$HOST" | tr -c '[:alnum:]._:-' '_')".json 2>/dev/null \
-    | head -n1
-)"
+# Existing custom collectors may only publish the timestamped artifact.
+if [[ -z "$latest_json" && -n "${BEAGLE_R1_EVIDENCE_COLLECTOR:-}" ]]; then
+  out_dir=${BEAGLE_R1_EVIDENCE_DIR:-$ROOT_DIR/docs/runbooks/evidence/r1-clean-install}
+  safe_host=$(printf '%s' "$HOST" | tr -c '[:alnum:]._:-' '_')
+  if [[ -d "$out_dir" ]]; then
+    mapfile -d '' -t candidates < <(find "$out_dir" -maxdepth 1 -type f -newer "$result_path" -name "*_${safe_host}.json" -print0)
+    if (( ${#candidates[@]} == 1 )); then latest_json=${candidates[0]}; fi
+  fi
+fi
 
-if [[ -z "$latest_json" ]]; then
+if [[ ! -f "$latest_json" ]]; then
   echo "[ERROR] No evidence json found for host: $HOST" >&2
   exit 2
 fi
 
-summary="$(python3 - "$latest_json" "$EXPECTED_VERSION" <<'PY'
+python3 - "$latest_json" "$EXPECTED_VERSION" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -71,9 +77,6 @@ if errors:
 
 print(f"PASS host={payload.get('target_host')} remote_version={remote_version}")
 PY
-)"
-
-echo "$summary"
 
 if [[ "$collector_rc" -ne 0 ]]; then
   echo "[ERROR] Collector exited non-zero before acceptance checks passed (rc=$collector_rc)." >&2

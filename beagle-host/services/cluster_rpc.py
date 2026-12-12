@@ -35,7 +35,7 @@ def build_server_ssl_context(*, ca_cert_path: Path, cert_path: Path, key_path: P
     context.check_hostname = False
     context.load_verify_locations(cafile=str(ca_cert_path))
     context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
-    context.set_alpn_protocols(["h2", "http/1.1"])
+    context.set_alpn_protocols(["http/1.1"])
     return context
 
 
@@ -51,7 +51,7 @@ def build_client_ssl_context(
     context.check_hostname = bool(check_hostname)
     if cert_path and key_path:
         context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
-    context.set_alpn_protocols(["h2", "http/1.1"])
+    context.set_alpn_protocols(["http/1.1"])
     return context
 
 

@@ -30,14 +30,16 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 
 ## E2 - Zwei-Host Pilot
 
+[Messwerte und Befunde vom 12. Dezember 2026](../runbooks/mehrhost-abnahme-2026-12-12.md)
+
 | Check | Nachweis | Status |
 |---|---|---|
-| Cluster Join | `srv1` + `srv2` Member healthy | offen |
-| Maintenance/Drain | Job-Log + Audit | offen |
-| HA/Fencing | kontrollierter Ausfalltest | offen |
-| Session-Handover | Stream bleibt nutzbar oder reconnectet kontrolliert | offen |
-| WireGuard-Latenz | Messprotokoll direct vs tunnel | offen |
-| Backup-Replica | zweite Node oder frischer Host | offen |
+| Cluster Join | Zwei unabhängige Mitglieder, gegenseitiger mTLS-RPC | bestanden auf zwei Cloud-Hosts |
+| Maintenance/Drain | Job-Log + Audit | Leerlauf geprüft, Drain mit laufenden VMs offen |
+| HA/Fencing | kontrollierter Ausfalltest | Dienst- und Hostausfall erkannt, automatisches Fencing offen |
+| Session-Handover | Stream bleibt nutzbar oder reconnectet kontrolliert | Broker-Zielwechsel geprüft, Medienpfad beim Hostwechsel offen |
+| WireGuard-Latenz | Messprotokoll direct vs tunnel | gemessen, Latenzziele offen |
+| Backup-Replica | Wiederherstellung auf frischem Host | Disk-Hash und Gast-Boot bestanden |
 
 ## E3 - Firmenangebot
 

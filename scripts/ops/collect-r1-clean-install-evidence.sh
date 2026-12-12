@@ -30,8 +30,8 @@ mkdir -p "$OUT_DIR"
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 safe_host="$(printf '%s' "$HOST" | tr -c '[:alnum:]._:-' '_')"
-log_file="$OUT_DIR/${timestamp}_${safe_host}.log"
-json_file="$OUT_DIR/${timestamp}_${safe_host}.json"
+log_file=$(mktemp --suffix="_${safe_host}.log" "$OUT_DIR/${timestamp}_XXXXXX")
+json_file="${log_file%.log}.json"
 
 {
   echo "R1_CLEAN_INSTALL_EVIDENCE_BEGIN"
@@ -99,6 +99,9 @@ PY
 echo "[OK] Evidence written:"
 echo "  - $log_file"
 echo "  - $json_file"
+if [[ -n "${BEAGLE_R1_RESULT_PATH_FILE:-}" ]]; then
+  printf '%s\n' "$json_file" > "$BEAGLE_R1_RESULT_PATH_FILE"
+fi
 if [[ "${ssh_rc:-1}" -ne 0 ]]; then
   echo "[ERR] SSH collection failed with exit code ${ssh_rc:-1}" >&2
   exit "${ssh_rc:-1}"

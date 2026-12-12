@@ -22,7 +22,7 @@
 
 - [x] Backup-Service inkl. 5GB-Lasttest auf srv1 (PASS 2026-04-29)
 - [x] Backup-Replikation auf zweiten Node nachgewiesen
-- [ ] Backup → Restore einer echten VM-Disk auf frischem Cleanhost reproduzierbar (R3)
+- [x] Backup → Restore einer echten VM-Disk auf frischem Cleanhost. Disk und Archiv per SHA-256 geprüft, wiederhergestellte VM bis zum Login gebootet. [Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
 - [ ] Disaster-Recovery-Runbook getestet und in `docs/runbooks/` (R4)
 
 ## VDI Pools

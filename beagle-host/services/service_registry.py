@@ -795,7 +795,7 @@ def node_install_check_service() -> NodeInstallCheckService:
     if NODE_INSTALL_CHECK_SERVICE is None:
         NODE_INSTALL_CHECK_SERVICE = NodeInstallCheckService(
             state_file=DATA_DIR / "install-checks.json",
-            report_token=INSTALL_CHECK_REPORT_TOKEN,
+            report_token=cluster_membership_service().report_token,
             now=lambda: datetime.now(timezone.utc),
             persistence_support=PERSISTENCE_SUPPORT_SERVICE,
         )
@@ -3195,7 +3195,6 @@ def cluster_membership_service() -> ClusterMembershipService:
             public_manager_url=PUBLIC_MANAGER_URL,
             rpc_port=CLUSTER_RPC_PORT,
             utcnow=utcnow,
-            control_env_file=Path("/etc/beagle/beagle-manager.env"),
             install_check_report_token=INSTALL_CHECK_REPORT_TOKEN,
             rpc_request=ClusterRpcService.request_json,
             rpc_credentials=_cluster_local_rpc_credentials,
