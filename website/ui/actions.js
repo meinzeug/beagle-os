@@ -30,6 +30,18 @@ export function configureActions(nextHooks) {
   Object.assign(actionHooks, nextHooks || {});
 }
 
+async function confirmVmAbsent(vmid) {
+  for (const delay of [0, 3000, 7000, 12000]) {
+    if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
+    try {
+      await request('/vms/' + vmid);
+    } catch (error) {
+      return error.status === 404 && error.detail === 'vm not found';
+    }
+  }
+  return false;
+}
+
 async function deleteVm(vmid) {
   const label = 'VM ' + vmid;
   actionHooks.setBanner(label + ' wird gelöscht …', 'info');
@@ -43,13 +55,7 @@ async function deleteVm(vmid) {
       return;
     }
     actionHooks.setBanner('Prüfe, ob ' + label + ' noch vorhanden ist …', 'info');
-    let absent = false;
-    try {
-      await request('/vms/' + vmid);
-    } catch (lookupError) {
-      absent = lookupError.status === 404 && lookupError.detail === 'vm not found';
-    }
-    if (!absent) {
+    if (!(await confirmVmAbsent(vmid))) {
       const message = 'Löschung von ' + label + ' noch nicht bestätigt. Bitte den VM-Bestand aktualisieren.';
       actionHooks.addToActivityLog('vm-delete', vmid, 'warn', message);
       actionHooks.setBanner(message, 'warn');

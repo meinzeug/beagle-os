@@ -4,7 +4,10 @@ import test from 'node:test';
 const timers = [];
 globalThis.window = {
   location: { origin: 'https://console.test' },
-  setTimeout(callback, ms) { timers.push(ms); return setTimeout(callback, ms); },
+  setTimeout(callback, ms) {
+    timers.push(ms);
+    return setTimeout(callback, ms < 20000 ? 0 : ms);
+  },
   clearTimeout
 };
 const { state } = await import('../../website/ui/state.js');
@@ -61,11 +64,24 @@ for (const [label, lookup, tone] of [
       return lookup;
     });
     await executeAction('vm-delete');
-    assert.deepEqual(calls.map(([method]) => method), ['DELETE','GET']);
+    const reads = lookup[0] === 200 ? 4 : 1;
+    assert.deepEqual(calls.map(([method]) => method), ['DELETE', ...Array(reads).fill('GET')]);
     assert.equal(banners.at(-1).tone, tone);
     assert.equal(state.selectedVmid, tone === 'ok' ? null : 101);
   });
 }
+
+test('a disconnect before deletion completes is reconciled with read-only requests', async () => {
+  let reads = 0;
+  const {calls, banners} = scenario(method => {
+    if (method === 'DELETE') return [504,{error:'gateway timeout'}];
+    if (++reads === 1) return [200,{profile:{vmid:101}}];
+    return [404,{error:'vm not found'}];
+  });
+  await executeAction('vm-delete');
+  assert.deepEqual(calls.map(([method]) => method), ['DELETE','GET','GET']);
+  assert.equal(banners.at(-1).tone, 'ok');
+});
 
 test('cancellation sends no request', async () => {
   const {calls} = scenario(() => assert.fail(), {confirm:false});
