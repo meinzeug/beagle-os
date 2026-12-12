@@ -422,3 +422,57 @@ def test_sync_accepts_explicit_unlock_without_resetting_unrelated_commands(tmp_p
     )
     assert not (state / "device.locked").exists()
     assert (state / "device.wipe-pending").exists()
+
+
+def test_boot_post_is_short_and_preserves_policy_until_heartbeat_succeeds(tmp_path: Path) -> None:
+    curl = tmp_path / "fake-curl"
+    _write_stub(curl, r'''#!/bin/bash
+while (($#)); do
+    case "$1" in
+      --connect-timeout) connect=$2; shift ;;
+      --max-time) total=$2; shift ;;
+      --output) response=$2; shift ;;
+    esac
+    shift
+done
+printf '%s %s\n' "$connect" "$total" >> "$TEST_TIMES"
+if [[ "$total" == 6 ]]; then
+    printf 000
+    exit 28
+fi
+printf '%s' '{"commands":{"lock_screen":false,"wipe_pending":false},"policy":{}}' > "$response"
+printf 200
+''')
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "device.locked").touch()
+    commands = r'''
+set -eu
+source "$1"
+PVE_THIN_CLIENT_BEAGLE_MANAGER_URL=https://manager.invalid/beagle-api
+PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN=test
+runtime_device_id() { echo qa; }
+runtime_endpoint_hostname() { echo guest; }
+runtime_record_boot_occurrence() { :; }
+runtime_wireguard_active() { return 1; }
+runtime_device_sync_payload() { echo '{}'; }
+runtime_curl_bin() { echo "$TEST_CURL"; }
+beagle_curl_tls_args() { :; }
+beagle_log_event() { :; }
+retry_pending_device_setup() { :; }
+if sync_device_runtime_state prepare; then exit 90; fi
+test -e "$BEAGLE_STATE_DIR/device.locked"
+sync_device_runtime_state
+test ! -e "$BEAGLE_STATE_DIR/device.locked"
+'''
+    env = {**os.environ, "BEAGLE_STATE_DIR": str(state), "TEST_TIMES": str(tmp_path / "times"),
+           "TEST_CURL": str(curl)}
+    subprocess.run(["bash", "-c", commands, "_", str(SCRIPT)], cwd=tmp_path, env=env, check=True, timeout=15)
+    assert (tmp_path / "times").read_text().splitlines() == ["3 6", "8 25"]
+
+
+def test_preparation_does_not_race_the_heartbeat():
+    heartbeat = SCRIPT.parents[1] / "live-build/config/includes.chroot/etc/systemd/system/beagle-runtime-heartbeat.service"
+    after = next(line for line in heartbeat.read_text().splitlines() if line.startswith("After="))
+    assert "beagle-thin-client-prepare.service" in after.split("=", 1)[1].split()
+    assert "sync_device_runtime_state prepare ||" in SCRIPT.with_name("prepare-runtime.sh").read_text()

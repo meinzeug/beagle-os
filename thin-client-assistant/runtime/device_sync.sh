@@ -753,6 +753,14 @@ sync_device_runtime_state() {
   local sync_url manager_token manager_pin manager_ca_cert device_id hostname_value wg_iface wg_active=0 wg_ip="" response_file payload_file http_status curl_bin
   local -a curl_args tls_args
 
+  # Only the initial POST is in the critical path to X11. A tunnel can
+  # still be changing the default route here. The timer retries after boot.
+  local connect_timeout=8 request_timeout=25
+  if [[ "${1:-}" == prepare ]]; then
+    connect_timeout=3
+    request_timeout=6
+  fi
+
   if (( EUID == 0 )); then retry_pending_device_setup; fi
 
   sync_url="$(runtime_manager_sync_url)" || return 0
@@ -774,7 +782,7 @@ sync_device_runtime_state() {
   curl_bin="$(runtime_curl_bin)"
   runtime_device_sync_payload "$device_id" "$hostname_value" "$wg_iface" "$wg_active" "$wg_ip" >"$payload_file"
 
-  curl_args=("$curl_bin" -fsS --connect-timeout 8 --max-time 25 --output "$response_file" --write-out '%{http_code}' \
+  curl_args=("$curl_bin" -fsS --connect-timeout "$connect_timeout" --max-time "$request_timeout" --output "$response_file" --write-out '%{http_code}' \
     -H "Authorization: Bearer ${manager_token}" \
     -H 'Content-Type: application/json')
   mapfile -t tls_args < <(beagle_curl_tls_args "$sync_url" "$manager_pin" "$manager_ca_cert")

@@ -1,7 +1,7 @@
 [Unit]
 ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Beagle OS runtime heartbeat
-After=network-online.target
+After=network-online.target beagle-thin-client-prepare.service
 
 [Service]
 Type=oneshot
