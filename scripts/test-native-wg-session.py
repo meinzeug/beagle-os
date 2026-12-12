@@ -43,6 +43,7 @@ def broker(port, public_key, pin, token):
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
             if valid:
+                print('Accepted authenticated allocation', flush=True)
                 self.wfile.write(json.dumps({'host_ip': '10.77.42.2', 'port': 47989, 'token': pin,
                     'wg_peer_config': {'public_key': public_key, 'endpoint': '10.77.41.2:51110',
                                        'allowed_ips': '10.77.42.2/32'}}).encode())
@@ -151,7 +152,7 @@ def exercise(assets, work, cleanup):
     config.mkdir(parents=True)
     conf = config / 'beagle-stream-server.conf'
     conf.write_text('encoder = software\nsw_preset = ultrafast\ncapture = x11\nhevc_mode = 0\nav1_mode = 0\n'
-                    'origin_web_ui_allowed = pc\norigin_pin_allowed = pc\nupnp = disabled\n')
+                    f'file_apps = {config / "apps.json"}\norigin_web_ui_allowed = pc\norigin_pin_allowed = pc\nupnp = disabled\n')
     (config/'apps.json').write_text(json.dumps({'apps':[{'name':'Desktop','image-path':'desktop.png'}]}))
     run('chown', '-R', str(account.pw_uid)+':'+str(account.pw_gid), str(home))
     spawn(server, 'audio', ['pulseaudio', '--daemonize=no', '--exit-idle-time=-1'], environment[server], user)
@@ -197,34 +198,22 @@ def exercise(assets, work, cleanup):
         'beagle_stream_server_name': 'Acceptance', 'stream_port': '47989'}}))
     registry = scripts.parent / 'thin-client-assistant/runtime/beagle_stream_client_host_registry.py'
     run(sys.executable, str(registry), 'sync-config', '--config', str(settings), '--response', str(response),
-        '--host', '10.77.41.2', '--connect-host', '10.77.41.2', '--port', '47989')
+        '--host', '10.77.42.2', '--connect-host', '10.77.42.2', '--port', '47989')
     start_encoder('encoder')
-    def desktop_ready():
-        try:
-            return 'Desktop' in net(client, str(app), 'list', '10.77.41.2',
-                                    env={**os.environ, **environment[client]}, timeout=8)
-        except subprocess.CalledProcessError as exc:
-            (work / 'app-list.log').write_text(exc.stderr or '')
-            return False
-        except subprocess.TimeoutExpired:
-            return False
-    # CLI list is asynchronous during certificate/host discovery; a fresh HTTPS
-    # serverinfo probe checks that the restarted service is ready for streaming.
     def server_ready():
         try:
             return '<uniqueid>' in net(server, 'curl', '-fsS', 'http://127.0.0.1:47989/serverinfo')
         except subprocess.CalledProcessError:
             return False
     until(server_ready, 'registered stream server')
-    if not desktop_ready():
-        print('App listing pending; validating the desktop through native decoding', flush=True)
     enrollment.write_text(f'control_plane=http://10.77.41.2:18651\npool_id=test\ndevice_id=acceptance\nenrollment_token={token}\n')
     enrollment.chmod(0o600)
     spawn(server, 'broker', [sys.executable, __file__, '--broker'], {}, stdin=[18651,public[server],pin,token])
     if peer_active():
         raise RuntimeError('Peer active before the native session')
-    process = spawn(client, 'decoder', [app, 'stream', '10.77.41.2', 'Desktop', '--720','--fps','30','--bitrate','2000','--video-decoder','software','--video-codec','H.264','--display-mode','fullscreen'],
+    process = spawn(client, 'decoder', [app, 'stream', 'Desktop', '--720','--fps','30','--bitrate','2000','--video-decoder','software','--video-codec','H.264','--display-mode','fullscreen'],
                     environment[client])
+    until(lambda: 'Accepted authenticated allocation' in (work/'broker.log').read_text(), 'authenticated broker allocation')
     until(peer_active, 'native peer activation')
     until(lambda: 'Reinit context to' in (work/'decoder.log').read_text(errors='replace'), 'decoded video', 45)
     until(lambda: int(net(client,'wg','show','wg-beagle','transfer').split()[1]) > 50000, 'WireGuard stream traffic')
