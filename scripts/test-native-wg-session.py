@@ -76,6 +76,7 @@ def exercise(assets, work, cleanup):
         upper.mkdir()
         layer.mkdir()
         run('mount', '-t', 'overlay', 'overlay', '-o', f'lowerdir=/{target},upperdir={upper},workdir={layer}', '/' + target)
+        cleanup.callback(run, 'umount', '/' + target)
     Path('/etc/beagle').mkdir(exist_ok=True)
     enrollment = Path('/etc/beagle/enrollment.conf')
     if enrollment.exists() or Path('/usr/assets').exists():
@@ -126,7 +127,7 @@ def exercise(assets, work, cleanup):
     account = pwd.getpwnam(user)
     work.chmod(0o711)
     environment = {}
-    # Use automatic X display selection, and distinct HOME and runtime directories.
+    # Each side owns a separate X display, HOME and runtime directory.
     for ns, display in ((client, '193'), (server, '194')):
         home = work / ns
         home.mkdir(mode=0o700)
@@ -170,7 +171,7 @@ def exercise(assets, work, cleanup):
     spawn(server, 'broker', [sys.executable, __file__, '--broker'], {}, stdin=[18651,public[server],pin,token])
     if peer_active():
         raise RuntimeError('Peer active before the native session')
-    process = spawn(client, 'decoder', [app, 'stream', '192.0.2.2', 'Desktop', '--720','--fps','30','--bitrate','2000','--codec','H.264'],
+    process = spawn(client, 'decoder', [app, 'stream', '192.0.2.2', 'Desktop', '--720','--fps','30','--bitrate','2000','--video-decoder','software','--video-codec','H.264','--display-mode','fullscreen'],
                     environment[client])
     until(peer_active, 'native peer activation')
     until(lambda: 'Reinit context to' in (work/'decoder.log').read_text(errors='replace'), 'decoded video', 45)
