@@ -2,13 +2,12 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
+from unittest.mock import patch
 
 
 BEAGLE_HOST_DIR = Path(__file__).resolve().parents[2] / "beagle-host"
 SERVICES_DIR = BEAGLE_HOST_DIR / "services"
 MODULE_PATH = SERVICES_DIR / "request_handler_mixin.py"
-sys.path.insert(0, str(SERVICES_DIR))
-sys.path.insert(0, str(BEAGLE_HOST_DIR / "bin"))
 
 service_registry_stub = types.ModuleType("service_registry")
 service_registry_stub.__all__ = ["API_V1_DEPRECATED_ENDPOINTS", "API_V1_DEPRECATION_SUNSET", "AUTH_REFRESH_TTL_SECONDS", "API_TOKEN", "SCIM_BEARER_TOKEN", "extract_bearer_token", "is_scim_bearer_token_valid", "load_endpoint_token"]
@@ -22,7 +21,7 @@ service_registry_stub.load_endpoint_token = lambda token: {"endpoint_id": "ep-1"
 service_registry_stub.API_V1_DEPRECATED_ENDPOINTS = set()
 service_registry_stub.API_V1_DEPRECATION_SUNSET = ""
 service_registry_stub.AUTH_REFRESH_TTL_SECONDS = 300
-sys.modules.setdefault("service_registry", service_registry_stub)
+_stubs = {"service_registry": service_registry_stub}
 
 for module_name, class_name in {
     "audit_report_http_surface": "AuditReportHttpSurfaceService",
@@ -34,12 +33,16 @@ for module_name, class_name in {
 }.items():
     stub = types.ModuleType(module_name)
     setattr(stub, class_name, type(class_name, (), {}))
-    sys.modules.setdefault(module_name, stub)
+    _stubs[module_name] = stub
 
 SPEC = importlib.util.spec_from_file_location("beagle_request_handler_mixin", MODULE_PATH)
 module = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
-SPEC.loader.exec_module(module)
+# Keep stubs local to this mixin. Later imports must see the real registry.
+with patch.dict(sys.modules, _stubs), patch.object(
+    sys, "path", [str(SERVICES_DIR), str(BEAGLE_HOST_DIR / "bin"), *sys.path]
+):
+    SPEC.loader.exec_module(module)
 module._svc_registry = service_registry_stub
 module.extract_bearer_token = service_registry_stub.extract_bearer_token
 module.load_endpoint_token = service_registry_stub.load_endpoint_token

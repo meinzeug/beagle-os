@@ -9,13 +9,12 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 BEAGLE_HOST_DIR = Path(__file__).resolve().parents[2] / "beagle-host"
 SERVICES_DIR = BEAGLE_HOST_DIR / "services"
 MODULE_PATH = SERVICES_DIR / "request_handler_mixin.py"
 
-sys.path.insert(0, str(SERVICES_DIR))
-sys.path.insert(0, str(BEAGLE_HOST_DIR / "bin"))
 
 # --- stubs required before loading the mixin module ---
 service_registry_stub = types.ModuleType("service_registry")
@@ -25,7 +24,7 @@ service_registry_stub.AUTH_IDLE_TIMEOUT_SECONDS = 1800
 service_registry_stub.AUTH_ABSOLUTE_TIMEOUT_SECONDS = 604800
 service_registry_stub.API_TOKEN = ""
 service_registry_stub.__all__ = []
-sys.modules["service_registry"] = service_registry_stub
+_stubs = {"service_registry": service_registry_stub}
 
 for _name, _cls in {
     "audit_report_http_surface": "AuditReportHttpSurfaceService",
@@ -37,11 +36,15 @@ for _name, _cls in {
 }.items():
     _stub = types.ModuleType(_name)
     setattr(_stub, _cls, type(_cls, (), {}))
-    sys.modules.setdefault(_name, _stub)
+    _stubs[_name] = _stub
 
 _SPEC = importlib.util.spec_from_file_location("beagle_request_handler_mixin", MODULE_PATH)
 _module = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_module)
+# Keep stubs local to this mixin. Later imports must see the real registry.
+with patch.dict(sys.modules, _stubs), patch.object(
+    sys, "path", [str(SERVICES_DIR), str(BEAGLE_HOST_DIR / "bin"), *sys.path]
+):
+    _SPEC.loader.exec_module(_module)
 HandlerMixin = _module.HandlerMixin
 
 
