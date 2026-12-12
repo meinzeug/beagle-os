@@ -6,6 +6,14 @@ on:
     paths:
       - 'server-installer/**'
       - 'beagle-host/**'
+      - 'thin-client-assistant/**'
+      - 'beagle-os/**'
+      - 'scripts/build-thin-client-installer.sh'
+      - 'scripts/test-thin-client-iso-boot.py'
+      - 'scripts/lib/stage-android-usb.sh'
+      - 'scripts/build-beagle-usbip-extender.sh'
+      - 'scripts/ensure-beagle-usbip-extender.sh'
+      - 'third_party/usbip-extender/**'
       - 'scripts/build-server-installer.sh'
       - 'scripts/build-server-source-archive.sh'
       - 'scripts/assemble-server-installer-iso.sh'
@@ -81,6 +89,7 @@ jobs:
               - 'thin-client-assistant/**'
               - 'beagle-os/**'
               - 'scripts/build-thin-client-installer.sh'
+              - 'scripts/test-thin-client-iso-boot.py'
               - 'scripts/build-beagle-usbip-extender.sh'
               - 'scripts/ensure-beagle-usbip-extender.sh'
               - 'third_party/usbip-extender/**'
@@ -421,13 +430,27 @@ jobs:
           BEAGLE_THINCLIENT_MIN_BUILD_FREE_GIB: "0"
           BEAGLE_THINCLIENT_MIN_DIST_FREE_GIB: "0"
 
+      - name: Verify the new thin-client image and boot DVD, USB and Windows GRUB
+        if: ${{ needs.detect-artifact-changes.outputs.rebuild_thin_client == 'true' || steps.reuse_thin_client.outcome != 'success' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf seabios fdisk
+          (cd dist/thin-client/live && sha256sum --strict -c SHA256SUMS)
+          unsquashfs -ll dist/thin-client/live/filesystem.squashfs > "$RUNNER_TEMP/thin-client-files"
+          grep -F 'multi-user.target.wants/beagle-netbridge-agent.service -> /etc/systemd/system/beagle-netbridge-agent.service' "$RUNNER_TEMP/thin-client-files"
+          if [[ -c /dev/kvm && ! -w /dev/kvm ]]; then
+            sudo usermod --append --groups kvm "$(id -un)"
+            sg kvm -c 'python3 scripts/test-thin-client-iso-boot.py dist/thin-client/beagle-os-installer-amd64.iso'
+          else
+            python3 scripts/test-thin-client-iso-boot.py dist/thin-client/beagle-os-installer-amd64.iso
+          fi
+
       - name: Compute SHA256 for thin-client artifacts
         id: sha256
         run: |
-          if compgen -G "dist/thin-client/*" > /dev/null; then
-            (cd dist/thin-client && sha256sum * > SHA256SUMS) || true
-            echo "sha256=$(cat dist/thin-client/SHA256SUMS | head -1 | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          fi
+          cd dist/thin-client
+          test -s beagle-os-installer-amd64.iso
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' | sort -z | xargs -0 sha256sum > SHA256SUMS
+          echo "sha256=$(awk '$2 == "beagle-os-installer-amd64.iso" {print $1}' SHA256SUMS)" >> "$GITHUB_OUTPUT"
 
       - name: Upload thin-client artifact
         uses: actions/upload-artifact@v4
