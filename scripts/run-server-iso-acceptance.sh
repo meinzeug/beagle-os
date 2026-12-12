@@ -4,8 +4,9 @@ set -euo pipefail
 
 iso="${1:?expected a server ISO}"
 screenshot="${2:?expected the screenshot destination}"
+shift 2
 npm ci --prefix website
-command=(python3 scripts/test-server-iso-install.py "$iso" --browser-screenshot "$screenshot")
+command=(python3 scripts/test-server-iso-install.py "$iso" --browser-screenshot "$screenshot" "$@")
 if [[ -c /dev/kvm && -n "${GITHUB_ACTIONS:-}" ]]; then
     sudo groupadd -f kvm
     sudo usermod -aG kvm "$(id -un)"

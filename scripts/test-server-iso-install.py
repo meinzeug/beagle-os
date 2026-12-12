@@ -133,11 +133,33 @@ def dashboard(port, proc, deadline, password, browser_screenshot=None):
         print(f"Installed host {path} returned HTTP 200", flush=True)
 
 
+def check_installed_host(port, password, work):
+    ssh = ["sshpass", "-e", "ssh", "-o", "PreferredAuthentications=password",
+           "-o", "PubkeyAuthentication=no", "-o", "StrictHostKeyChecking=accept-new",
+           "-o", f"UserKnownHostsFile={work}/host-check-known-hosts", "-o", "ConnectTimeout=12",
+           "-p", str(port), "operator@127.0.0.1", "sudo -S -p '' timeout 150 /opt/beagle/scripts/check-beagle-host.sh"]
+    env = {**os.environ, "SSHPASS": password}
+    for attempt in range(1, 4):
+        result = subprocess.run(ssh, input=password + "\n", capture_output=True, text=True, env=env, timeout=180)
+        rows = result.stdout.splitlines()
+        failed = [row for row in rows if row.startswith("ERR ")]
+        print(f"Host validation {attempt}: {sum(row.startswith('OK ') for row in rows)} passed, "
+              f"{len(failed)} reported failures, exit {result.returncode}", flush=True)
+        for row in failed:
+            print(row.replace(password, "[redacted]")[:250], flush=True)
+        if result.returncode == 0 and "Host validation completed successfully." in rows:
+            return
+        if attempt < 3:
+            time.sleep(60)
+    raise RuntimeError("Installed candidate did not pass check-beagle-host.sh")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iso", type=Path)
     parser.add_argument("--timeout", type=int, default=5400, help="maximum installation time in seconds")
     parser.add_argument("--browser-screenshot", type=Path, help="perform first onboarding and login in Chrome, then save the inventory screenshot")
+    parser.add_argument("--host-check", action="store_true", help="run the host validation script after onboarding")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file():
@@ -155,14 +177,17 @@ def main():
         subprocess.run(["qemu-img", "create", "-f", "qcow2", str(disk), "48G"], check=True)
         ovmf = Path("/usr/share/OVMF")
         shutil.copyfile(ovmf / "OVMF_VARS_4M.fd", work / "vars.fd")
-        with socket.socket() as sock:
+        with socket.socket() as sock, socket.socket() as ssh_socket:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+            ssh_socket.bind(("127.0.0.1", 0))
+            ssh_port = ssh_socket.getsockname()[1]
+        ssh_forward = f",hostfwd=tcp:127.0.0.1:{ssh_port}-:22" if args.host_check else ""
         qemu = ["qemu-system-x86_64", "-m", "2304", "-smp", "2", "-display", "none",
                 "-monitor", "none", "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf}/OVMF_CODE_4M.fd",
                 "-drive", f"if=pflash,format=raw,unit=1,file={work}/vars.fd",
                 "-drive", f"if=virtio,format=qcow2,file={disk}", "-netdev",
-                f"user,id=lan,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:443",
+                f"user,id=lan,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:443{ssh_forward}",
                 "-device", "virtio-net-pci,netdev=lan,addr=03.0"]
         if os.access("/dev/kvm", os.R_OK | os.W_OK):
             qemu.extend(["-accel", "kvm", "-cpu", "host"])
@@ -177,6 +202,8 @@ def main():
         with guest(qemu + ["-serial", f"file:{serial}"]) as proc:
             try:
                 dashboard(port, proc, time.monotonic() + 300, password, args.browser_screenshot)
+                if args.host_check:
+                    check_installed_host(ssh_port, password, work)
             except Exception:
                 for line in serial.read_text(errors="replace").splitlines()[-200:] if serial.exists() else []:
                     if any(marker in line for marker in ("BdsDxe:", "Linux version ", "Kernel panic", "ALERT!", "emergency mode", "login:", "Failed to start", "No bootable")):
