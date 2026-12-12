@@ -437,18 +437,25 @@ resolve_desktop_session() {
 }
 
 apt_retry() {
-  local attempt
+  local attempt status=1
   for attempt in $(seq 1 4); do
     repair_interrupted_dpkg || true
     if "$@"; then
       if repair_interrupted_dpkg; then
         return 0
       fi
+      status=1
+    else
+      status=$?
     fi
-    sleep $((attempt * 5))
-    ensure_dns_resolution || true
+    if (( attempt < 4 )); then
+      sleep $((attempt * 5))
+      ensure_dns_resolution || true
+    fi
   done
-  repair_interrupted_dpkg
+  # A clean dpkg audit alone cannot prove that the requested packages arrived.
+  repair_interrupted_dpkg || true
+  return "$status"
 }
 
 repair_interrupted_dpkg() {

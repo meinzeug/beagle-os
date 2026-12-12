@@ -2,7 +2,13 @@
 autoinstall:
   version: 1
   shutdown: poweroff
-  # Skip downloading updates during autoinstall (handled in firstboot)
+  # Install the base and kernel from the verified ISO. Keep DHCP for the
+  # manager callback. Firstboot refreshes APT and installs linux-generic.
+  apt:
+    geoip: false
+    mirror-selection:
+      primary: []
+    fallback: offline-install
   locale: __IDENTITY_LOCALE__
   network:
     version: 2
@@ -91,6 +97,26 @@ __FIRSTBOOT_SCRIPT__
 __DESKTOP_WALLPAPER_WRITE_FILE__
     runcmd:
       - [ systemctl, enable, --now, beagle-ubuntu-firstboot.service ]
+  error-commands:
+    - |
+      # Report a bounded diagnostic, never installer logs or the seed.
+      url="__CALLBACK_URL__"
+      url="${url%/complete}/failed"
+      body='{"phase":"autoinstall","error":"ubuntu_autoinstall_failed","message":"Ubuntu-Installation fehlgeschlagen. Details stehen in der VM-Konsole und in /var/log/installer/curtin-install.log."}'
+      if grep -qi 'Hash Sum mismatch' /var/log/installer/curtin-install.log 2>/dev/null; then
+        body='{"phase":"autoinstall","error":"apt_checksum_mismatch","message":"Ubuntu hat ein Paket mit falscher Prüfsumme abgelehnt. Bitte Paketquelle und Netzwerk prüfen."}'
+      fi
+      for attempt in 1 2 3; do
+        if command -v curl >/dev/null 2>&1; then
+          curl -fsS __PREPARE_FIRSTBOOT_CURL_ARGS__ --connect-timeout 5 --max-time 15 -H 'Content-Type: application/json' --data "$body" "$url" >/dev/null 2>&1 && exit 0
+        elif [ "__PREPARE_FIRSTBOOT_PINNED__" = 0 ]; then
+          python3 -c 'import sys,urllib.request; req=urllib.request.Request(sys.argv[1],data=sys.argv[2].encode(),headers={"Content-Type":"application/json"}); urllib.request.urlopen(req,timeout=15).close()' "$url" "$body" >/dev/null 2>&1 && exit 0
+        else
+          exit 1
+        fi
+        sleep 2
+      done
+      exit 1
   late-commands:
     # Refuse existing system identities before cloud-init creates the customer.
     - [curtin, in-target, --target=/target, --, sh, -ec, "if getent passwd \"$1\" || getent group \"$1\"; then exit 1; fi", sh, "__GUEST_USER__"]

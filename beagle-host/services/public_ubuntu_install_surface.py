@@ -139,6 +139,15 @@ class PublicUbuntuInstallSurfaceService:
             if state is None:
                 return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "ubuntu install token not found"})
             failure_payload = payload if isinstance(payload, dict) else {}
+            # A delayed installer error must not roll back a completed setup or
+            # cancel the restart that has already handed off to firstboot.
+            status = str(state.get("status", "")).strip().lower()
+            phase = str(state.get("phase", "")).strip().lower()
+            failed_phase = str(failure_payload.get("phase", "firstboot") or "firstboot").strip().lower()
+            if status == "completed" or (
+                failed_phase == "autoinstall" and (status != "installing" or phase != "autoinstall")
+            ):
+                return self._json_response(HTTPStatus.OK, {"ok": True, **self._envelope(ignored=True)})
             state["updated_at"] = self._utcnow()
             state["failed_at"] = self._utcnow()
             state["status"] = "failed"

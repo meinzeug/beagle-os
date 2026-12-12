@@ -4,7 +4,6 @@ import sys
 import unittest
 from pathlib import Path
 
-
 ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -148,3 +147,32 @@ class PublicUbuntuInstallSurfaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_installer_failure_reaches_dashboard_and_retries_do_not_replace_it():
+    service = _service(
+        state={"vmid": 299, "status": "installing", "phase": "autoinstall"},
+        finalize_calls=[], prepare_calls=[],
+    )
+    path = "/api/v1/public/ubuntu-install/tok/failed"
+    payload = {"phase": "autoinstall", "message": "Paket abgelehnt", "error": "apt_checksum_mismatch"}
+    result = service.route_post(path, query={}, payload=payload)
+    state = result["payload"]["ubuntu_beagle_install"]
+    assert state["status"] == "failed"
+    assert state["phase"] == "autoinstall"
+    assert state["error"] == "apt_checksum_mismatch"
+    assert state["message"] == payload["message"]
+    assert service.route_post(path, query={}, payload=payload)["payload"]["ignored"]
+
+
+def test_late_autoinstall_failure_cannot_overwrite_firstboot_or_completion():
+    for status, phase in (("completed", "complete"), ("installing", "firstboot")):
+        service = _service(
+            state={"vmid": 299, "status": status, "phase": phase},
+            finalize_calls=[], prepare_calls=[],
+        )
+        result = service.route_post(
+            "/api/v1/public/ubuntu-install/tok/failed", query={}, payload={"phase": "autoinstall"},
+        )
+        assert result["payload"]["ignored"]
+        assert "ubuntu_beagle_install" not in result["payload"]
