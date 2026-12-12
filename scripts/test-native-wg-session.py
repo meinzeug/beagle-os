@@ -11,6 +11,7 @@ import pwd
 import re
 import secrets
 import signal
+import shutil
 import ssl
 import subprocess
 import sys
@@ -153,7 +154,7 @@ def exercise(assets, work, cleanup):
     conf = config / 'beagle-stream-server.conf'
     conf.write_text('encoder = software\nsw_preset = ultrafast\ncapture = x11\nhevc_mode = 0\nav1_mode = 0\n'
                     f'file_apps = {config / "apps.json"}\norigin_web_ui_allowed = pc\norigin_pin_allowed = pc\nupnp = disabled\n')
-    (config/'apps.json').write_text(json.dumps({'apps':[{'name':'Desktop','image-path':'desktop.png'}]}))
+    shutil.copyfile(assets/'server/usr/assets/apps.json', config/'apps.json')
     run('chown', '-R', str(account.pw_uid)+':'+str(account.pw_gid), str(home))
     spawn(server, 'audio', ['pulseaudio', '--daemonize=no', '--exit-idle-time=-1'], environment[server], user)
     spawn(server, 'pattern', ['ffplay','-loglevel','error','-fs','-f','lavfi','testsrc2=size=1280x720:rate=15'],
