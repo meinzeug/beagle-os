@@ -150,10 +150,11 @@ def _queue_name(device: dict) -> str:
 
 def _device_uri(agent_host: str, device: dict) -> tuple[str, str] | None:
     services = device.get("services", {})
-    if "ipp" in services:
-        service = services["ipp"]
-        rp = service.get("rp", "ipp/print").lstrip("/")
-        return f"ipp://{agent_host}:{service['proxy_port']}/{rp}", "everywhere"
+    for protocol in ("ipp", "ipps"):
+        if protocol in services:
+            service = services[protocol]
+            rp = service.get("rp", "ipp/print").lstrip("/")
+            return f"{protocol}://{agent_host}:{service['proxy_port']}/{rp}", "everywhere"
     if "raw" in services:
         service = services["raw"]
         return f"socket://{agent_host}:{service['proxy_port']}", "raw"
@@ -163,9 +164,19 @@ def _device_uri(agent_host: str, device: dict) -> tuple[str, str] | None:
     return None
 
 
+def managed_queue_uris() -> dict[str, str]:
+    queues = {}
+    for line in _run(["lpstat", "-v"]).stdout.splitlines():
+        match = re.fullmatch(r"device for (\S+): (\S+)", line)
+        if match and match[1].startswith(MANAGED_PREFIX):
+            queues[match[1]] = match[2]
+    return queues
+
+
 def reconcile_printers(agent_host: str, devices: list[dict]) -> set[str]:
     desired: set[str] = set()
     first_queue = ""
+    existing = managed_queue_uris()
     # Prefer the manually configured proxy when mDNS also reports the same queue.
     for device in sorted(devices, key=lambda d: not d.get("manual", False)):
         if device.get("kind") != "printer" or _queue_name(device) in desired:
@@ -176,6 +187,11 @@ def reconcile_printers(agent_host: str, devices: list[dict]) -> set[str]:
         uri, model = target
         queue = _queue_name(device)
         desired.add(queue)
+        if existing.get(queue) == uri:
+            # Reinstalling a driverless queue contacts the printer. A sleeping
+            # device must retain its driver, queued jobs and pause state.
+            first_queue = first_queue or queue
+            continue
         description = device.get("make_model") or device.get("name") or "Local network printer"
         args = ["lpadmin", "-p", queue, "-E", "-v", uri,
                 "-D", f"{device.get('name', queue)} (Thin Client)",
@@ -184,6 +200,10 @@ def reconcile_printers(agent_host: str, devices: list[dict]) -> set[str]:
         if model == "everywhere":
             args += ["-m", "everywhere"]
         result = _run(args)
+        if result.returncode != 0 and queue in existing:
+            log(f"printer update deferred, keeping existing queue: {queue}")
+            first_queue = first_queue or queue
+            continue
         if result.returncode != 0 and model == "everywhere":
             # IPP Everywhere needs the printer reachable at setup time; fall back
             # to a raw socket queue if the device also exposes JetDirect.
@@ -226,10 +246,9 @@ def sync_once() -> bool:
     endpoints = agent_endpoints(env)
     if env.get("BEAGLE_NETBRIDGE_MANAGED") == "1":
         assigned = {host for host, _ in endpoints}
-        for line in _run(["lpstat", "-v"]).stdout.splitlines():
-            match = re.fullmatch(r"device for (\S+): (\S+)", line)
-            if match and match[1].startswith(MANAGED_PREFIX) and urlsplit(match[2]).hostname not in assigned:
-                _run(["lpadmin", "-x", match[1]])
+        for queue, uri in managed_queue_uris().items():
+            if urlsplit(uri).hostname not in assigned:
+                _run(["lpadmin", "-x", queue])
     catalog: dict | None = None
     for host, port in endpoints:
         catalog = fetch_catalog(host, port)

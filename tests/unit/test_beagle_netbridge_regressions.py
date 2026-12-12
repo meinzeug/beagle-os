@@ -503,3 +503,63 @@ def test_console_autologin_stream_reconnect_keeps_graphical_session(tmp_path, mo
     assert first.strip().isdigit() and marker.stat().st_mode & 0o777 == 0o644
     assert control.service_action(request)["ok"]
     assert marker.read_text() != first
+
+
+def test_unavailable_printer_keeps_existing_driverless_queue_and_jobs(monkeypatch) -> None:
+    from subprocess import CompletedProcess
+
+    client = _load(CLIENT, "netbridge_offline_queue")
+    device = {"kind": "printer", "name": "Office", "services": {
+        "ipp": {"proxy_port": 47101}, "raw": {"proxy_port": 47102}}}
+    calls = []
+
+    def cups(args):
+        calls.append(args)
+        if args == ["lpstat", "-v"]:
+            return CompletedProcess(args, 0, "device for beagle-net-office: ipp://tc:47101/ipp/print\n", "")
+        if args == ["lpstat", "-d"]:
+            return CompletedProcess(args, 0, "system default destination: beagle-net-office\n", "")
+        return CompletedProcess(args, 1, "", "Printer unreachable")
+
+    monkeypatch.setattr(client, "_run", cups)
+    assert client.reconcile_printers("tc", [device]) == {"beagle-net-office"}
+    assert calls == [["lpstat", "-v"], ["lpstat", "-d"]]
+    device["services"]["ipp"]["proxy_port"] = 47103
+    calls.clear()
+    assert client.reconcile_printers("tc", [device]) == {"beagle-net-office"}
+    writes = [args for args in calls if args[0] == "lpadmin"]
+    assert len(writes) == 1
+    assert "ipp://tc:47103/ipp/print" in writes[0]
+
+
+def test_ipps_proxy_retains_tls_for_a_secure_only_printer() -> None:
+    agent = _load(AGENT, "netbridge_ipps_agent")
+    client = _load(CLIENT, "netbridge_ipps_client")
+    assert agent.PRINTER_SERVICES["_ipps._tcp.local."] == "ipps"
+    assert client._device_uri("tc", {"services": {"ipps": {"proxy_port": 47109, "rp": "/ipp/print"}}}) == (
+        "ipps://tc:47109/ipp/print", "everywhere")
+
+
+def test_printer_can_reply_after_client_finishes_sending() -> None:
+    import socket
+
+    agent = _load(AGENT, "netbridge_half_closed_connection")
+    with socket.socket() as printer:
+        printer.bind(("127.0.0.1", 0))
+        printer.listen(1)
+        proxy = agent.Proxy("127.0.0.1", 0, "127.0.0.1", printer.getsockname()[1])
+        proxy.start()
+        try:
+            with socket.create_connection(proxy.listener.getsockname(), timeout=3) as client:
+                backend, _ = printer.accept()
+                with backend:
+                    backend.settimeout(3)
+                    client.sendall(b"print request")
+                    client.shutdown(socket.SHUT_WR)
+                    assert backend.makefile("rb").read() == b"print request"
+                    backend.sendall(b"printer response")
+                    backend.shutdown(socket.SHUT_WR)
+                    assert client.makefile("rb").read() == b"printer response"
+        finally:
+            proxy.shutdown()
+            proxy.thread.join(3)

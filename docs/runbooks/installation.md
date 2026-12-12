@@ -107,3 +107,25 @@ Das zur eigenen VM gehörende Installationsmedium kommt aus dem Beagle-Portal. B
 Im VM-Desktop zeigt **Beagle Thinclient Verwaltung** die Verbindung und die verfügbaren Geräte. Das Profil **Automatisch** ist für wechselnde Verbindungen vorgesehen. Für den geprüften kabelgebundenen Anschluss bietet **Flüssig** 1080p mit 60 Bildern/s. Ein neues Profil speichern und anschließend **Stream neu verbinden** wählen. Bereits geöffnete Programme bleiben in der VM. Die Schaltfläche kann die Verbindung auch nach Ende eines Netzengpasses neu bewerten.
 
 Ein im lokalen Netz gefundener IPP-Drucker erscheint über NetBridge in der Druckerauswahl der VM. Einen USB-Adapter am Thin Client einstecken und in der Geräteverwaltung freigeben, falls er noch nicht automatisch verbunden ist. Für das Mikrofon die Thin-Client-Quelle in den Audioeinstellungen der VM auswählen. Welche Kombinationen am realen Gerät geprüft wurden, steht im [Abnahmeprotokoll](../../STREAMING-VERIFICATION.md).
+
+### Druckpfad prüfen
+
+Die VM zeigt mit `LC_ALL=C lpstat -p` die verwaltete CUPS-Warteschlange und
+mit `LC_ALL=C lpstat -v` deren Geräte-URI. Für eine IPP-Warteschlange lässt
+sich der Weg bis zum Drucker prüfen, ohne Papier zu verbrauchen.
+
+```bash
+ipptool -tv '<Geräte-URI aus lpstat -v>' /usr/share/cups/ipptool/get-printer-attributes.test
+```
+
+Entscheidend ist eine IPP-Antwort mit Druckerattributen. Eine angenommene
+TCP-Verbindung oder ein CUPS-Status „idle“ reicht dafür nicht aus. Bei einem
+Timeout dieselbe Abfrage im lokalen Netz direkt an der angekündigten
+Druckeradresse wiederholen. Bereits konfigurierte Treiber und angehaltene
+Aufträge bleiben bei einer vorübergehenden Verbindungsstörung erhalten.
+
+Am 12. Dezember 2026 lieferte ein IPP-Testdrucker in einem isolierten
+Netzwerk über den Beagle-NetBridge-Proxy die Druckerattribute und bestätigte
+`Validate-Job`. Ein eingereichtes PDF mit 31.694 Bytes lag bytegleich im
+Spool des Testdruckers. Die SHA-256-Prüfsumme war
+`4b61d9d78631da8032f500b9ad255d72ec4a8d0260499ea09b2a9d721f2c58a3`.
