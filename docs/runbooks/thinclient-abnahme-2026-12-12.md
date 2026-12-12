@@ -29,6 +29,7 @@ wurde ausschließlich die beschriebene Platte in einen neuen Gast eingehängt.
 | Korrigierter ISO-Kandidat mit separatem FAT-Profil | UEFI-DVD mit `.ps1` und BIOS-Hybrid-USB mit `.sh`. Beide Profile wurden als Daten eingelesen. Beide Installationen und Kaltstarts gelangen. Im BIOS-Fall war während der Installation keine Netzwerkkarte vorhanden. |
 | Linux-Writer mit korrigiertem Testpaket, Manifest `fcecbd58a9b4…` | Live-USB unter UEFI mit X11, Openbox und Gerätesynchronisierung. BIOS-Installation mit abschließendem Lesevergleich. UEFI-Kaltstart von `/dev/vda2` mit X11, Openbox und verfügbarem Client. |
 | Linux-Writer nach Bereinigung des Live-Dateisystems, Manifest `6f8c27dfa428…` | BIOS-Live-Start und UEFI-Installation mit Lesevergleich. BIOS-Kaltstart von der Platte ohne Stick. In beiden Fällen stimmten Kernelname, `hostname` und Profil überein. Debian `start-stop-daemon` 1.22.22, DHCP, SSH, X11, Openbox und Streaming-Client geprüft. |
+| PowerShell, korrigiertes Test-ISO `567f0acaf716…` | FAT-Inhalte beider Medien erneut gelesen. UEFI-Live-Start bis zur Gerätesynchronisierung und zum Desktop. BIOS-Installation mit UEFI-Kaltstart. Weitere UEFI-Installation mit BIOS-Kaltstart ohne Stick im isolierten Netzwerk des neuen Testprogramms. |
 
 Beim Live-Start war `/run/live/medium` die FAT-Partition `/dev/sda1`,
 beim Kaltstart die ext4-Partition `/dev/vda2`. Das Testnetz lieferte
@@ -79,6 +80,35 @@ dem Bootversuch zu entfernen. Für die ISO prüft
 Firmwarevarianten als DVD, Hybrid-USB und mit den Windows-Bootdateien.
 Der letzte Test prüft den Bootloader, die vollständigen Installationen
 stehen gesondert in der Tabelle.
+
+Der zweite Test läuft als normaler Benutzer. Er braucht QEMU, OVMF, SSH
+und `sshpass`. Die Datei `$HOME/test-password` enthält ausschließlich das
+lokale Passwort des Kontos `thinclient` im Wegwerfprofil und hat Modus 0600.
+Für `stick` den absoluten Pfad aus `BEAGLE_USB_REREAD_PASS` einsetzen.
+Das folgende Beispiel prüft den Installationsstick unter UEFI und startet
+danach die neue Platte unter BIOS. Für den Live-Stick `installer` durch
+`live` ersetzen und `--disk-firmware bios` weglassen.
+
+```bash
+umask 077
+work=$(mktemp -d)
+sudo cp --sparse=always -- "$stick" "$work/stick.raw"
+sudo chown "$(id -u):$(id -g)" "$work/stick.raw"
+sudo systemd-run --collect --wait --pipe --uid="$(id -u)" --gid="$(id -g)" \
+  -p PrivateNetwork=yes -p NoNewPrivileges=yes --working-directory="$PWD" \
+  /usr/bin/python3 -u scripts/test-thin-client-usb-boot.py installer "$work/stick.raw" \
+  --firmware uefi --disk-firmware bios --password-file "$HOME/test-password"
+```
+
+QEMU erhält eine temporäre Kopie beim Schreiben und eine eigene, leere
+14-GiB-Testplatte. Der Test bestätigt ausschließlich `/dev/vda`. Im zweiten
+QEMU-Prozess fehlt der USB-Speicher. Der separate Netzwerk-Namespace
+enthält nur Loopback. QEMU stellt DHCP und eine Standardroute bereit.
+`BEAGLE_USB_DESKTOP_OK` setzt den richtigen Bootmodus, das erwartete
+Dateisystem, eine DHCP-Adresse, die aktive Laufzeit, X11, Openbox und
+einen ausführbaren nativen Client voraus. Die Registrierung wird getrennt
+mit dem isolierten Testmanager geprüft. Nach dem Test beide privaten
+Stick-Kopien und die Zugangsdaten entfernen.
 
 Für das generische ISO die unveränderte VM-spezifische Installerdatei
 aus dem Dashboard auf einen zweiten FAT-Stick kopieren. Nach dem Start
