@@ -403,6 +403,13 @@ refresh_live_rootfs_from_repo_overlay() {
     return 1
   fi
   mounted=1
+  # A repository overlay cannot undo dpkg diversions in an older image.
+  # Use the writable staging path for those images instead.
+  if ! python3 "$ROOT_DIR/scripts/lib/finalize_thinclient_rootfs.py" --check "$rootfs_mount"; then
+    trap - RETURN
+    cleanup_live_rootfs_overlay
+    return 1
+  fi
 
   populate_live_rootfs_stage_from_repo "$overlay_stage" 0
   write_live_rootfs_overlay_defs "$overlay_stage" "$exclude_file" "$pseudo_file"
@@ -441,8 +448,9 @@ refresh_live_rootfs_from_repo() {
   rootfs_stage="$(mktemp -d)"
   trap 'cleanup_rootfs_stage' RETURN
 
-  unsquashfs -d "$rootfs_stage" "$squashfs_path" >/dev/null
+  unsquashfs -d "$rootfs_stage" "$squashfs_path" >/dev/null || return 1
   populate_live_rootfs_stage_from_repo "$rootfs_stage" 1
+  python3 "$ROOT_DIR/scripts/lib/finalize_thinclient_rootfs.py" "$rootfs_stage" || return 1
 
   mksquashfs "$rootfs_stage" "${squashfs_path}.new" -comp xz -noappend >/dev/null
   mv "${squashfs_path}.new" "$squashfs_path"
@@ -564,7 +572,7 @@ ensure_bootstrap_from_deployed_iso() {
       return 1
     }
 
-  refresh_live_rootfs_from_repo "$live_dir/filesystem.squashfs"
+  refresh_live_rootfs_from_repo "$live_dir/filesystem.squashfs" || return 1
 
   (
     cd "$live_dir"
@@ -674,7 +682,7 @@ validate_and_repair_payload_assets() {
       return 1
     }
 
-  refresh_live_rootfs_from_repo "$live_dir/filesystem.squashfs"
+  refresh_live_rootfs_from_repo "$live_dir/filesystem.squashfs" || return 1
 
   (
     cd "$live_dir"

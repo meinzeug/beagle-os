@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'assets/branding/**'
       - 'server-installer/**'
       - 'beagle-host/**'
       - 'thin-client-assistant/**'
@@ -11,6 +12,7 @@ on:
       - 'scripts/build-thin-client-installer.sh'
       - 'scripts/test-thin-client-iso-boot.py'
       - 'scripts/lib/stage-android-usb.sh'
+      - 'scripts/lib/finalize_thinclient_rootfs.py'
       - 'scripts/build-beagle-usbip-extender.sh'
       - 'scripts/ensure-beagle-usbip-extender.sh'
       - 'third_party/usbip-extender/**'
@@ -67,6 +69,7 @@ jobs:
         with:
           filters: |
             server_release:
+              - 'assets/branding/**'
               - 'server-installer/**'
               - 'beagle-host/**'
               - 'core/**'
@@ -86,6 +89,7 @@ jobs:
               - 'scripts/lib/**'
               - 'VERSION'
             thin_client:
+              - 'assets/branding/**'
               - 'thin-client-assistant/**'
               - 'beagle-os/**'
               - 'scripts/build-thin-client-installer.sh'

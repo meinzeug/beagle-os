@@ -491,6 +491,10 @@ EOF
   ensure_rootfs_wants_link pve-thin-client-runtime.service multi-user.target
   ensure_rootfs_wants_link pve-thin-client-installer-menu.service multi-user.target
   ensure_rootfs_wants_link pve-thin-client-installer-menu-serial.service multi-user.target
+
+  # lb build can leave chroot diversions installed, including hostname and
+  # start-stop-daemon. Restore them after all chroot package operations.
+  python3 "$ROOT_DIR/scripts/lib/finalize_thinclient_rootfs.py" "$ROOTFS_STAGE_DIR" || return 1
 }
 
 enable_rootfs_units() {
@@ -703,6 +707,28 @@ stage_live_runtime() {
 }
 stage_live_runtime
 
+# Some older live-build helpers link chroot/sbin/start-stop-daemon to
+# /bin/true and then write through that absolute link from outside the
+# chroot. Give only those builders a private copy of the host executable.
+run_thinclient_live_build() {
+  local helper
+  for helper in /usr/lib/live/build/{lb_chroot_dpkg,chroot_dpkg}; do
+    [[ -f "$helper" ]] || continue
+    if grep -Eq '>[[:space:]]*chroot/(usr/)?sbin/start-stop-daemon' "$helper"; then
+      unshare --mount --propagation private -- bash -euc '
+        copy=$(mktemp)
+        trap "rm -f -- \"\$copy\"" EXIT
+        install -m 0755 /bin/true "$copy"
+        mount --bind "$copy" /bin/true
+        rm -f -- "$copy"
+        exec lb build
+      '
+      return $?
+    fi
+  done
+  lb build
+}
+
 # Validate XML configurations before building
 validate_thinclient_xml_configs "$BUILD_DIR/config/includes.chroot" || exit 1
 
@@ -714,7 +740,7 @@ while (( attempt <= THINCLIENT_LB_BUILD_ATTEMPTS )); do
   THINCLIENT_ARCH="$THINCLIENT_ARCH" ./auto/config
   lb clean --purge || true
   set +e
-  lb build
+  run_thinclient_live_build
   BUILD_RC=$?
   set -e
   if [[ "$BUILD_RC" -eq 0 ]]; then
