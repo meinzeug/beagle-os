@@ -23,7 +23,7 @@ on:
         required: false
         type: string
       verify_server_install:
-        description: 'Install the server ISO on an empty UEFI disk and check first-boot onboarding (iso or both)'
+        description: 'Also build and install the server ISO on an empty UEFI disk and check onboarding'
         required: false
         default: false
         type: boolean
@@ -179,7 +179,7 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      (github.event.inputs.build_target == 'iso' || github.event.inputs.build_target == 'both')
+      (inputs.verify_server_install || inputs.build_target == 'iso' || inputs.build_target == 'both')
 
     steps:
       - uses: actions/checkout@v4
