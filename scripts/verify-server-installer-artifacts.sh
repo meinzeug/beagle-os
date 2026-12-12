@@ -97,6 +97,7 @@ verify_iso_contents() {
   local tmp_dir squashfs_path installer_script
   require_tool xorriso
   require_tool unsquashfs
+  "$ROOT_DIR/scripts/check-server-iso-boot.sh" "$iso"
 
   tmp_dir="$(mktemp -d)"
   squashfs_path="$tmp_dir/filesystem.squashfs"
