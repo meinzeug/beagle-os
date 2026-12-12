@@ -75,3 +75,18 @@ chroot_run() {
 }
 ''' + shell_function("install_beagle_host_stack") + '\ninstall_beagle_host_stack\ntest -f called'
     subprocess.run(["bash", "-c", script], cwd=tmp_path, env={**os.environ, "SAMPLE": "a'b $HOME ; $(example)"}, check=True)
+
+
+def test_dhcp_seed_installs_the_client_invoked_by_ifupdown2(tmp_path):
+    setup = '''
+set -eu
+host_provider_kind() { echo beagle; }
+chroot_run_with_retry() { printf '%s' "$2" > "$INSTALL_NETWORK_MODE.packages"; }
+'''
+    subprocess.run(["bash", "-c", setup + shell_function("install_host_provider_packages") + '''
+for INSTALL_NETWORK_MODE in dhcp static; do install_host_provider_packages; done
+'''], cwd=tmp_path, check=True)
+    for mode in ("dhcp", "static"):
+        packages = (tmp_path / f"{mode}.packages").read_text().split()
+        assert "ifupdown2" in packages
+        assert ("isc-dhcp-client" in packages) == (mode == "dhcp")

@@ -58,3 +58,18 @@ Bash brach dort beim Erzeugen der Cluster-Beitrittsumgebung mit
 Der Installer übergibt die Seed-Werte nun als Umgebungsvariablen an den
 Chroot. Ein Ausführungstest prüft den Wertetransport bis in einen Kindprozess,
 einschließlich Leerzeichen, Apostroph und Dollarzeichen.
+
+Der dritte Durchlauf installierte den Host-Stack und startete selbstständig
+neu. Ohne Installationsmedium bootete die virtuelle Platte über UEFI. Bei
+Netzwerkmodus DHCP blieb die Ethernet-Schnittstelle zunächst ohne Adresse.
+Das Journal von ifupdown2 meldete, dass der Aufruf von `/sbin/dhclient` für
+`ens3` fehlschlug. Der Installer fordert nun auf DHCP-Systemen das Debian-Paket
+`isc-dhcp-client` an. Ein Ausführungstest deckt DHCP und statische Adressierung ab.
+
+Zur Gegenprobe wurde das Paket auf dem isolierten Testgast installiert.
+Nach einem weiteren Plattenstart erhielt `ens3` die Lease `10.0.2.15/24`.
+Der Zugriff über SSH und HTTPS gelang. Das Root-Dateisystem lag auf
+`/dev/vda3`, die EFI-Partition auf `/dev/vda2`. Networking, nginx und
+libvirt waren aktiv. Die Ersteinrichtung im Browser legte den Administrator
+an. Die API bestätigte Anmeldung, VM-Inventar und Virtualisierungsübersicht
+mit HTTP 200. Dieser Durchlauf benötigte die nachträgliche Paketinstallation.
