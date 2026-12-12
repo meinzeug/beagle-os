@@ -69,8 +69,24 @@ Prüfung gelang auch mit einer älteren Statusdatei. Ein ungültiger
 Pflicht-Peer wurde vor dem Clientstart abgewiesen.
 
 Der Test ist mit `sudo scripts/test-thin-client-wireguard-peer.sh`
-wiederholbar. Das automatische Entfernen durch den nativen Client bei einem
-regulären Sitzungsende bleibt als eigener Abnahmepunkt offen.
+wiederholbar.
+
+### Reguläres Sitzungsende im nativen Client
+
+Der veröffentlichte Client aus `e64c5eb` öffnete den WireGuard-Peer, blieb
+beim synchronen Start über den internen Broker aber vor dem ersten Bild
+stehen. Qt meldete einen zweiten Seitenwechsel während der Aktivierung der
+ersten Ansicht. Client-Commit `a07cffe` startet die CLI-Anforderung nach
+Abschluss dieses Ansichtswechsels.
+
+Der Test startete den gebauten AppImage-Kandidaten per `stream Desktop` auf
+einem isolierten Client ohne vorkonfigurierten Stream-Peer. Er bestätigte
+die authentifizierte Broker-Zuteilung, Aktivierung des dynamischen Peers,
+dekodiertes H.264-Video und mehr als 50.000 empfangene Tunnelbytes. Danach
+schloss der Fenstermanager das SDL-Streamingfenster. Der Client beendete
+sich erfolgreich und der Peer verschwand aus dem WireGuard-Kernelzustand.
+Der verwendete Broker war eine lokale Testinstanz. [Abnahmelauf mit beiden
+nativen Programmen](https://github.com/meinzeug/beagle-os/actions/runs/48998126812)
 
 ## NetBridge im Desktop von VM100
 
