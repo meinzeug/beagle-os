@@ -8577,3 +8577,11 @@ im WebUI-Provisioning mit `Permission denied: '/tmp/beagle-autoinstall-iso-.../g
   - Live-API-Smoke: `POST /api/v1/provisioning/vms` liefert wieder `201`
     statt `Permission denied ... grub.cfg`; der Test erzeugte eine nicht
     gestartete Skeleton-VM und wurde danach bereinigt.
+
+## 2026-12-12 – VM-ID nach dem Löschen wiederverwenden
+
+Auf `srv1` brach der Browser den Löschaufruf für VM101 um 11:24:39 Uhr MEZ ab (Nginx 499). Der Manager protokollierte um 11:24:56 Uhr MEZ für denselben Pfad HTTP 200. Domain und Festplatte waren entfernt. Das Dashboard hatte nach seinem Standardlimit von 20 Sekunden bereits einen Fehler angezeigt.
+
+Im anschließenden Browsertest auf dem bestehenden Host wurde die separate VM198 angelegt, über den Bestätigungsdialog gelöscht und unter derselben ID mit neuem Namen angelegt. Für den zweiten Durchlauf wurde sie gestartet und gestoppt. Libvirt bestätigte eine eigene qcow2-Disk und die beiden Installationsmedien. Nach dem Klick wurde allein die HTTP-Antwort an den Browser künstlich um 25 Sekunden verzögert. Chrome empfing HTTP 200 nach 30,8 Sekunden, schloss die Detailansicht und zeigte VM100 weiter im Inventar. Pro Durchlauf wurde genau ein DELETE übertragen.
+
+Nach der Löschung meldete die VM-API HTTP 404. Libvirt-Domain, zugeordnete Festplatte, Seed-ISO, Provider-Konfiguration und VM-Zugangsdaten waren entfernt. Das gemeinsame Ubuntu-ISO war weiterhin vorhanden. Eine weitere Anlage unter ID 198 lieferte HTTP 201, einen neuen Datenträgerbezeichner und ein eigenes Seed-ISO. Nach dem Aufräumen enthielt das Inventar ausschließlich die laufende VM100. Die Neuinstallation des Beagle-Hosts und der vollständige Firstboot einer neuen Gast-VM bleiben eigene R1-Abnahmen.

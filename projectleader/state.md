@@ -1,6 +1,6 @@
 # Projectleader State
 
-Last updated: 2026-08-02
+Last updated: 2026-12-12
 
 ## Role
 
@@ -243,3 +243,8 @@ LastHope/Diamond gates moving forward.
   device sync requests now return HTTP 200.
 - Thinclient, `srv1` and VM100 have no failed systemd units and no new error
   journal entries after the fixes. RAID1 is healthy, and `smartd` is active.
+
+
+## 2026-12-12
+
+The installed host runs 8.3.20. The public stable channel still serves 8.3.19. The VM deletion timeout was reproduced from the host logs and the corrected browser flow passed with a delayed response on srv1. Fresh-host R1 and a successful public prerelease deployment remain open. [R1 evidence](../docs/refactor/05-progress.md#2026-12-12--vm-id-nach-dem-löschen-wiederverwenden) · [Release channel evidence](../.agents/backlog.md)

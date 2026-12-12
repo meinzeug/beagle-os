@@ -23,6 +23,7 @@
   - Reproduzierbarer Nachweis via `scripts/ops/collect-r1-clean-install-evidence.sh <host>` (Artefakte unter `docs/runbooks/evidence/r1-clean-install/`)
 - [x] Dashboard, Settings, Updates, Downloads, Pools, Policies, IAM, Audit, Virtualization laden ohne `500` — `scripts/test-r1-dashboard-smoke.py` gegen `https://srv1.beagle-os.com/beagle-api` (8 Endpunkte, alle 200, 2026-04-30)
 - [x] VM-Lifecycle aus WebUI + API: create, start, snapshot, reboot, delete — API-Smoke `scripts/test-vm-lifecycle-r1-smoke.py` gegen `https://srv1.beagle-os.com/beagle-api` PASS (create/start/snapshot/reboot/delete, Cleanup inklusive, 2026-04-30)
+- [x] Löschen und Wiederverwenden einer VM-ID auf dem bestehenden `srv1` geprüft. VM198 wurde über das Dashboard entfernt und unter derselben ID neu angelegt. Beim Löschen der gestoppten libvirt-VM bestätigte der Browser auch eine um 25 Sekunden verzögerte Erfolgsantwort. [Abnahme vom 12. Dezember](../refactor/05-progress.md#2026-12-12--vm-id-nach-dem-löschen-wiederverwenden)
 - [ ] Autoinstall + Firstboot-Service melden Completion selbststaendig
 - [ ] Backup einer echten VM-Disk → Restore auf zweitem Host → Hash-Match
 

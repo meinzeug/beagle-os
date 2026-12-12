@@ -282,3 +282,9 @@ Thinclient-Artefakt bauen und ohne Hotpatch booten.
 - Relevante Unit-/Integrationstests, Shell-Syntax und Diff-Check sind gruen.
 - Offen bleibt der frische Boot aus einem neu gebauten Image; der aktuelle
   Hardwarelauf nutzt den live deployten Repository-Stand.
+
+## 2026-12-12
+
+VM101 wurde auf `srv1` trotz abgebrochener Browseranfrage gelöscht. Die Korrektur wurde mit VM198 und einer verzögerten Erfolgsantwort geprüft. [R1-Nachweis](../docs/refactor/05-progress.md#2026-12-12--vm-id-nach-dem-löschen-wiederverwenden)
+
+Die Stable-Prüfung aller sechs öffentlichen Artefakt-URLs für 8.3.19 bestand. Die korrigierte Kanaltrennung bestand lokal mit echtem rsync. Der letzte reale Alpha-Lauf veröffentlichte das GitHub-Release, sein Mirror-Job schlug fehl. [Release-Backlog](backlog.md)

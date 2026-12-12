@@ -27,7 +27,7 @@ Last updated: 2026-08-02
   - libvirt domain starts;
   - firstboot/provisioning completes;
   - VM reaches desktop-ready state.
-- [ ] Delete and recreate VM without stale state.
+- [ ] Repeat VM deletion and ID reuse after the clean install. The existing `srv1` passed the lifecycle check with VM198 on 2026-12-12. [R1 checklist](../docs/checklists/05-release-operations.md)
 
 ## Streaming Gate
 

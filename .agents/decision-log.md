@@ -63,3 +63,7 @@
 - Entscheidung: Ein explizit gesetzter `PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_CONFIG` Pfad ist autoritativ; ein unlesbarer Pfad faellt nicht still auf fremde User-Konfigurationen zurueck.
 - Entscheidung: Manager-`pairing_mode=token` wird als erfolgreiche Token-Kopplung behandelt. Der alte PIN-Kompatibilitaets-Handshake laeuft nur noch fuer `pin-compat`.
 - Grund: Der lokale no-hotpatch-Boot aus Slot `b` blieb bei Schritt 6 stehen, weil der frische Client vor dem Manager-Exchange keine lokale Client-Credentials hatte und der Token-Modus faelschlich in den PIN-Pfad weiterlief.
+
+## 2026-12-12 – Löschbestätigung und getrennte Release-Kanäle
+
+Nach einem Verbindungsabbruch prüft das Dashboard die angeforderte VM-ID mit lesenden Anfragen. Ein weiterer Löschauftrag könnte bei Wiederverwendung der ID eine andere VM treffen. Der Release-Publizierer schützt den Vorschaukanal beim Abgleich des Stable-Verzeichnisses und veröffentlicht das jeweilige Kanalmanifest nach dem Dateitransfer.

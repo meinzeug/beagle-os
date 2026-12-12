@@ -36,7 +36,7 @@ Ziel: ein einzelner frischer Host kann ohne Entwickler-Hotfix produktiv starten.
 - [ ] `scripts/check-beagle-host.sh` nach Install gruen.
   - Nachweis standardisiert mit `scripts/ops/collect-r1-clean-install-evidence.sh <host>` und Ablage unter `docs/runbooks/evidence/r1-clean-install/`.
 - [ ] Neue VM ueber WebUI erstellen und Firstboot/Reboot/Desktop abschliessen.
-- [ ] VM loeschen/neu erstellen, ohne stale State.
+- [ ] Löschen und Wiederanlegen nach dem R1-Clean-Install wiederholen. Auf dem bestehenden `srv1` wurde der Ablauf mit VM198 geprüft. [R1-Checkliste](../checklists/05-release-operations.md)
 
 Akzeptanz:
 
