@@ -586,16 +586,32 @@ apply_runtime_sync_response() {
   engine_marker="$state_dir/beagle-os-update.requested"
   system_marker="$state_dir/system-update.requested"
 
-  python3 - "$response_file" "$lock_file" "$wipe_file" "$policy_file" "$stream_env_file" "$restart_marker" "$update_file" "$update_env_file" "$engine_marker" "$system_marker" <<'PY'
+  python3 - "$response_file" "$lock_file" "$wipe_file" "$policy_file" "$stream_env_file" "$restart_marker" "$update_file" "$update_env_file" "$engine_marker" "$system_marker" <<'PY' || return 1
 import json, sys
 from pathlib import Path
 
-payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-commands = payload.get("commands") if isinstance(payload, dict) else {}
-policy = payload.get("policy") if isinstance(payload, dict) else {}
-updates = payload.get("updates") if isinstance(payload, dict) else {}
-if not isinstance(updates, dict):
-  updates = {}
+# Validate the complete response before touching any existing device state.
+try:
+    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    raise SystemExit("Invalid device sync response") from None
+if not isinstance(payload, dict) or payload.get("ok", True) is not True:
+    raise SystemExit("Device sync failed")
+commands = payload.get("commands")
+policy = payload.get("policy")
+updates = payload.get("updates", {})
+if not isinstance(commands, dict) or not commands or not isinstance(policy, dict) or not isinstance(updates, dict):
+    raise SystemExit("Incomplete device sync response")
+for field in ("lock_screen", "wipe_pending", "install_update", "install_sys_update", "restart_stream"):
+    if field in commands and not isinstance(commands[field], bool):
+        raise SystemExit("Invalid device command")
+for field in ("beagle_os", "system", "logging"):
+    if not isinstance(updates.get(field, {}), dict):
+        raise SystemExit("Invalid device update settings")
+    if not isinstance(updates.get(field, {}).get("install_requested", False), bool):
+        raise SystemExit("Invalid device update request")
+if policy.get("stream_profile") is not None and not isinstance(policy["stream_profile"], dict):
+    raise SystemExit("Invalid device stream profile")
 
 lock_file = Path(sys.argv[2])
 wipe_file = Path(sys.argv[3])
@@ -609,12 +625,12 @@ system_marker = Path(sys.argv[10])
 
 if commands.get("lock_screen"):
     lock_file.write_text("locked\n", encoding="utf-8")
-else:
+elif "lock_screen" in commands:
     lock_file.unlink(missing_ok=True)
 
 if commands.get("wipe_pending"):
     wipe_file.write_text("wipe_pending\n", encoding="utf-8")
-else:
+elif "wipe_pending" in commands:
     wipe_file.unlink(missing_ok=True)
 
 policy_file.write_text(json.dumps(policy, indent=2), encoding="utf-8")
@@ -770,7 +786,11 @@ sync_device_runtime_state() {
   http_status="$("${curl_args[@]}" --data-binary "@${payload_file}" "$sync_url" || true)"
 
   if [[ "$http_status" == "200" ]]; then
-    apply_runtime_sync_response "$response_file" || true
+    if ! apply_runtime_sync_response "$response_file"; then
+      beagle_log_event "device.sync.error" "device_id=${device_id} status=200 reason=apply_failed"
+      rm -f "$payload_file" "$response_file"
+      return 1
+    fi
     beagle_log_event "device.sync.ok" "device_id=${device_id} wg_active=${wg_active} status=200"
     rm -f "$payload_file" "$response_file"
     return 0

@@ -5,7 +5,6 @@ import os
 import subprocess
 from pathlib import Path
 
-
 ROOT_DIR = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT_DIR / "thin-client-assistant" / "runtime" / "device_sync.sh"
 
@@ -372,3 +371,54 @@ retry_pending_device_setup "$marker"
 '''
     subprocess.run(["bash", "-c", script, "--", str(SCRIPT)], check=True,
                    env={**os.environ, "TEST_STATE": str(tmp_path)})
+
+
+def test_invalid_sync_keeps_device_state_and_returns_an_error(tmp_path: Path) -> None:
+    response = tmp_path / "sync.json"
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    original = {
+        "device.locked": "locked\n",
+        "device.wipe-pending": "wipe_pending\n",
+        "device-policy.json": '{"policy_id": "previous"}',
+        "stream-profile.env": "previous",
+        "device-updates.env": "updates",
+    }
+    for name, value in original.items():
+        (state_dir / name).write_text(value, encoding="utf-8")
+    valid = {"commands": {"lock_screen": False}, "policy": {}}
+    for data in (
+        "garbage",
+        "null",
+        '{"ok": true}',
+        json.dumps({**valid, "ok": False}),
+        json.dumps({**valid, "commands": None}),
+        json.dumps({**valid, "commands": {"wipe_pending": "false"}}),
+        json.dumps({**valid, "updates": {"logging": "true"}}),
+        json.dumps({**valid, "policy": {"stream_profile": ["broken"]}}),
+    ):
+        response.write_text(data, encoding="utf-8")
+        check = subprocess.run(
+            ["bash", "-c", 'source "$1"; if apply_runtime_sync_response "$2"; then exit 0; else exit 1; fi',
+             "test", str(SCRIPT), str(response)],
+            env={**os.environ, "BEAGLE_STATE_DIR": str(state_dir)},
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        assert check.returncode == 1
+        assert "Traceback" not in check.stderr
+        assert {file.name: file.read_text(encoding="utf-8") for file in state_dir.iterdir()} == original
+
+
+def test_sync_accepts_explicit_unlock_without_resetting_unrelated_commands(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    for name in ("device.locked", "device.wipe-pending"):
+        (state / name).touch()
+    response = tmp_path / "sync.json"
+    response.write_text('{"commands":{"lock_screen":false},"policy":{}}', encoding="utf-8")
+    subprocess.run(
+        ["bash", "-c", 'source "$1"; apply_runtime_sync_response "$2"', "test", str(SCRIPT), str(response)],
+        env={**os.environ, "BEAGLE_STATE_DIR": str(state)}, timeout=10, check=True,
+    )
+    assert not (state / "device.locked").exists()
+    assert (state / "device.wipe-pending").exists()
