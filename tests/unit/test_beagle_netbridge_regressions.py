@@ -390,7 +390,11 @@ def test_agent_service_grants_state_directory() -> None:
     # ProtectSystem=strict would otherwise make read-only.
     for unit in (AGENT_UNIT, TC_AGENT_UNIT):
         text = unit.read_text(encoding="utf-8")
-        assert "StateDirectory=beagle/netbridge" in text
+        assert "StateDirectory=beagle/netbridge beagle-os" in text
+        assert "CacheDirectory=beagle-os" in text
+        assert "LogsDirectory=beagle-os" in text
+        assert "ConditionKernelCommandLine=!pve_thin_client.mode=installer" in text
+        assert "ProtectSystem=strict" in text
         assert "ReadWritePaths=/var/lib/beagle-os /var/cache/beagle-os /var/log/beagle-os" in text
         assert "RuntimeDirectory=beagle-os" in text
         assert "RuntimeDirectoryPreserve=yes" in text

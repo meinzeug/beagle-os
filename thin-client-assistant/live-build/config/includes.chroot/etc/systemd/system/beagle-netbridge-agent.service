@@ -15,7 +15,11 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 # Persist manual devices added through the in-VM manager under /var/lib/beagle/netbridge.
-StateDirectory=beagle/netbridge
+# Create the directories before systemd applies the writable namespace.
+# They are initially absent on a freshly booted live system.
+StateDirectory=beagle/netbridge beagle-os
+CacheDirectory=beagle-os
+LogsDirectory=beagle-os
 # The shared updater lock is in /run; keep it across agent restarts.
 RuntimeDirectory=beagle-os
 RuntimeDirectoryPreserve=yes
