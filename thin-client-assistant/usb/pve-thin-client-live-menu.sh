@@ -1184,13 +1184,30 @@ install_manual_profile() {
   run_installer_as_root
 }
 
+import_vm_profile() {
+  local vmid=""
+  if ! acquire_auto_install_lock; then
+    dialog_msgbox "Installer busy" "Another session is already using the installer."
+    return 1
+  fi
+  vmid="$(privileged_run python3 "$SCRIPT_DIR/usb_preset.py" --import-usb 2>/dev/null || true)"
+  release_auto_install_lock
+  if [[ "$vmid" =~ ^[1-9][0-9]{0,9}$ ]]; then
+    BUNDLED_PRESET_MODE=1
+    dialog_msgbox "VM profile loaded" "VM $vmid is ready. Remove only the profile stick. Keep the installation medium connected. Review the profile and start installation when ready."
+    return 0
+  fi
+  dialog_msgbox "VM profile not loaded" "Use a separate FAT32 USB stick. Copy exactly one unmodified VM-specific .sh or .ps1 writer from the dashboard to its top folder. Keep the original file name. Insert the stick and retry."
+  return 1
+}
+
 main_menu() {
   local answer=""
-  local action_label="Retry preset detection + install"
+  local action_label="Load VM profile from USB"
   if have_tui_dialog; then
     local menu_text="Bundled VM preset detected. The profile is preloaded, but you must choose the target disk before installation starts."
     if [[ "$BUNDLED_PRESET_MODE" != "1" ]]; then
-      menu_text="No bundled VM preset found. Re-plug USB stick or recreate it with a VM-specific installer package."
+      menu_text="Copy one VM-specific .sh or .ps1 writer from the dashboard to the top folder of a separate FAT32 USB stick. Insert it here to load the profile."
     else
       action_label="Start preset installation"
     fi
@@ -1213,7 +1230,7 @@ main_menu() {
       printf 'Bundled VM preset detected. The profile is preloaded, but you must choose the target disk before installation starts.\n'
       action_label="Start preset installation"
     else
-      printf 'No bundled VM preset found. Recreate the USB stick with a VM-specific installer package.\n'
+      printf 'No bundled VM preset found. Put one VM-specific .sh or .ps1 writer from the dashboard on a separate FAT32 USB stick.\n'
     fi
     printf '1) %s\n' "$action_label"
     printf '2) Set up network\n'
@@ -1240,6 +1257,15 @@ while true; do
   log_msg "main menu selection: ${choice:-<empty>}"
   case "$choice" in
     1)
+      if [[ "$BUNDLED_PRESET_MODE" != "1" ]]; then
+        if has_bundled_preset; then
+          BUNDLED_PRESET_MODE=1
+          dialog_msgbox "VM profile detected" "Review the profile, then start installation when ready."
+        else
+          import_vm_profile || true
+        fi
+        continue
+      fi
       if has_bundled_preset; then
         BUNDLED_PRESET_MODE=1
         if install_from_bundled_preset; then
@@ -1254,7 +1280,7 @@ while true; do
         fi
       else
         BUNDLED_PRESET_MODE=0
-        dialog_msgbox "No Bundled Preset Found" "No bundled VM preset is available on this USB stick. Recreate the stick from the VM-specific installer package."
+        import_vm_profile || true
       fi
       ;;
     2)

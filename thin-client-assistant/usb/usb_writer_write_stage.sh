@@ -259,9 +259,7 @@ EOF
 
   if [[ ! -f "$live_state_dir/local-auth.env" ]]; then
     printf '%s\n' "local-auth.env missing after write-config; restoring runtime password file" >&2
-    cat >"$live_state_dir/local-auth.env" <<EOF
-PVE_THIN_CLIENT_RUNTIME_PASSWORD="${PVE_THIN_CLIENT_PRESET_THINCLIENT_PASSWORD:-}"
-EOF
+    (umask 077; printf 'PVE_THIN_CLIENT_RUNTIME_PASSWORD=%q\n' "${PVE_THIN_CLIENT_PRESET_THINCLIENT_PASSWORD:-}" >"$live_state_dir/local-auth.env")
   fi
 
   if [[ ! -f "$live_state_dir/local-auth.env" ]]; then

@@ -698,7 +698,7 @@ else:
     raise SystemExit(f"unsupported preset codec: {codec}")
 
 target.write_bytes(decoded)
-target.chmod(0o644)
+target.chmod(0o600)
 source.write_text("cmdline\n", encoding="utf-8")
 PY
   then
@@ -1020,7 +1020,7 @@ cache_beagle_vm_preset() {
   "$BEAGLE_API_HELPER" \
     "${helper_args[@]}" >"$tmp_preset"
 
-  install -m 0644 "$tmp_preset" "$CACHED_PRESET_FILE"
+  install -m 0600 "$tmp_preset" "$CACHED_PRESET_FILE"
   printf 'beagle-api\n' >"$CACHED_PRESET_SOURCE_FILE"
   rm -f "$tmp_preset"
   PRESET_FILE="$CACHED_PRESET_FILE"
@@ -1035,7 +1035,7 @@ print_target_disks_json() {
   local live_disk
   live_disk="$(current_live_disk 2>/dev/null || true)"
 
-  python3 - "$live_disk" <<'PY'
+  python3 - "$live_disk" "$PRESET_SOURCE" <<'PY'
 import json
 import re
 import shlex
@@ -1057,6 +1057,8 @@ for line in output.splitlines():
         continue
     device = f"/dev/{entry['NAME']}"
     if device == live_disk:
+        continue
+    if sys.argv[2] == "usb-profile" and (entry.get("TRAN") == "usb" or entry.get("RM") == "1"):
         continue
     if any(device.startswith(prefix) for prefix in ("/dev/loop", "/dev/sr", "/dev/ram", "/dev/zram", "/dev/fd", "/dev/nbd")):
         continue
@@ -1217,6 +1219,9 @@ validate_install_target() {
   [[ "$(lsblk -dnro TYPE "$device")" == disk && "$(blockdev --getro "$device")" == 0 ]] || return 1
   [[ "$device" != /dev/fd* && "$device" != /dev/nbd* && "$device" != /dev/ram* && "$device" != /dev/zram* ]] || return 1
   [[ ! "$device" =~ ^/dev/mmcblk[0-9]+(boot[0-9]+|rpmb)$ ]] || return 1
+  if [[ "$PRESET_SOURCE" == "usb-profile" ]]; then
+    [[ "$(lsblk -dnro RM "$device")" == 0 && "$(lsblk -dnro TRAN "$device")" != usb ]] || return 1
+  fi
   mounts="$(lsblk -nr -o MOUNTPOINTS "$device")" || return 1
   [[ -z "$mounts" ]] || return 1
   while IFS= read -r source; do
@@ -1308,9 +1313,14 @@ load_profile() {
 
 load_embedded_preset() {
   local attempt=1
-  local max_attempts delay_seconds
+  local max_attempts delay_seconds assignments line
 
   max_attempts="$PRESET_LOAD_RETRIES"
+  # A fully mounted generic ISO has no preset. Do not spend six rounds
+  # remounting devices before the operator can import a VM profile.
+  if [[ -z "$PRESET_FILE" && -s "$LIVE_ASSET_DIR/SHA256SUMS" ]]; then
+    max_attempts=1
+  fi
   delay_seconds="$PRESET_LOAD_RETRY_DELAY"
   [[ "$max_attempts" =~ ^[0-9]+$ ]] || max_attempts=6
   [[ "$delay_seconds" =~ ^([0-9]+([.][0-9]+)?)$ ]] || delay_seconds=1
@@ -1319,8 +1329,15 @@ load_embedded_preset() {
   while (( attempt <= max_attempts )); do
     if [[ -f "$PRESET_FILE" ]]; then
       log_msg "loading bundled preset from $PRESET_FILE (attempt $attempt)"
-      # shellcheck disable=SC1090
-      source "$PRESET_FILE"
+      # Parse only VM data. Never evaluate a shell program from removable media.
+      if ! assignments="$(python3 "$SCRIPT_DIR/usb_preset.py" --read "$PRESET_FILE")"; then
+        log_msg "invalid bundled preset, install cancelled"
+        echo "Invalid VM profile. Download the writer again from the dashboard." >&2
+        exit 1
+      fi
+      while IFS= read -r line; do
+        printf -v "${line%%=*}" '%s' "${line#*=}"
+      done <<<"$assignments"
       PRESET_ACTIVE="1"
       log_msg "preset active: profile=${PVE_THIN_CLIENT_PRESET_PROFILE_NAME:-} vmid=${PVE_THIN_CLIENT_PRESET_BEAGLE_VMID:-} host=${PVE_THIN_CLIENT_PRESET_BEAGLE_HOST:-}"
       persist_logs_to_medium
@@ -1356,7 +1373,7 @@ cache_bundled_preset() {
     log_msg "cache_bundled_preset: preset is already cached at $CACHED_PRESET_FILE"
   else
     mkdir -p "$CACHED_STATE_DIR"
-    install -m 0644 "$PRESET_FILE" "$CACHED_PRESET_FILE"
+    install -m 0600 "$PRESET_FILE" "$CACHED_PRESET_FILE"
     printf 'medium\n' >"$CACHED_PRESET_SOURCE_FILE"
     log_msg "cache_bundled_preset: cached preset to $CACHED_PRESET_FILE from $PRESET_FILE"
   fi
@@ -2012,9 +2029,7 @@ copy_assets() {
   "$INSTALL_ROOT_DIR/installer/write-config.sh" "$STATE_DIR"
 
   if [[ ! -f "$STATE_DIR/local-auth.env" ]]; then
-    cat >"$STATE_DIR/local-auth.env" <<EOF
-PVE_THIN_CLIENT_RUNTIME_PASSWORD="$THINCLIENT_PASSWORD"
-EOF
+    (umask 077; printf 'PVE_THIN_CLIENT_RUNTIME_PASSWORD=%q\n' "$THINCLIENT_PASSWORD" >"$STATE_DIR/local-auth.env")
   fi
 
   [[ -f "$STATE_DIR/local-auth.env" ]] || {
@@ -2123,7 +2138,7 @@ main() {
 
   setup_logging
   log_runtime_snapshot
-  log_msg "starting local installer with args: $*"
+  log_msg "starting local installer"
   parse_args "$@"
   if [[ "$CLEAR_CACHED_PRESET" == "1" ]]; then
     clear_cached_preset

@@ -12,9 +12,35 @@ if [[ "$MODE" != "BEAGLE_STREAM_CLIENT" ]]; then
   exit 1
 fi
 
+# The runtime sources these files as Bash assignments. Render the literal
+# templates below using only variable lookups, keeping passwords and names
+# intact even if they contain quotes, dollar signs or backticks.
+render_settings() {
+  local key field value
+  while IFS='=' read -r key field; do
+    if [[ "$key" == \#* ]]; then
+      printf '%s\n' "$key"
+      continue
+    fi
+    [[ "$key" =~ ^PVE_THIN_CLIENT_[A-Z0-9_]+$ && "$field" =~ ^\"\$([A-Z0-9_]+)\"$ ]] || return 1
+    field="${BASH_REMATCH[1]}"
+    value="${!field}"
+    if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+      printf 'Invalid line break in %s\n' "$key" >&2
+      return 1
+    fi
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//\$/\\\$}"
+    value="${value//\`/\\\`}"
+    printf '%s="%s"\n' "$key" "$value"
+  done
+}
+
+umask 077
 install -d -m 0755 "$CONFIG_DIR"
 
-cat > "$CONFIG_DIR/thinclient.conf" <<EOF
+render_settings > "$CONFIG_DIR/thinclient.conf" <<'EOF'
 # pve-thin-client runtime configuration
 PVE_THIN_CLIENT_MODE="$MODE"
 PVE_THIN_CLIENT_RUNTIME_USER="$RUNTIME_USER"
@@ -88,7 +114,7 @@ PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_PRIVATE_KEY_FILE="$BEAGLE_USB_TUNNEL_PRIVATE_K
 PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_KNOWN_HOSTS_FILE="$BEAGLE_USB_TUNNEL_KNOWN_HOSTS_FILE"
 EOF
 
-cat > "$CONFIG_DIR/network.env" <<EOF
+render_settings > "$CONFIG_DIR/network.env" <<'EOF'
 PVE_THIN_CLIENT_NETWORK_MODE="$NETWORK_MODE"
 PVE_THIN_CLIENT_NETWORK_INTERFACE="$NETWORK_INTERFACE"
 PVE_THIN_CLIENT_NETWORK_STATIC_ADDRESS="$NETWORK_STATIC_ADDRESS"
@@ -97,7 +123,7 @@ PVE_THIN_CLIENT_NETWORK_GATEWAY="$NETWORK_GATEWAY"
 PVE_THIN_CLIENT_NETWORK_DNS_SERVERS="$NETWORK_DNS_SERVERS"
 EOF
 
-cat > "$CONFIG_DIR/credentials.env" <<EOF
+render_settings > "$CONFIG_DIR/credentials.env" <<'EOF'
 PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_PRIVATE_KEY_B64="$BEAGLE_USB_TUNNEL_PRIVATE_KEY_B64"
 PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_KNOWN_HOST_B64="$BEAGLE_USB_TUNNEL_KNOWN_HOST_B64"
 PVE_THIN_CLIENT_CONNECTION_USERNAME="$CONNECTION_USERNAME"
@@ -116,7 +142,7 @@ PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_UNIQUEID="$BEAGLE_STREAM_SERVER_UNIQUEID"
 PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_CERT_B64="$BEAGLE_STREAM_SERVER_CERT_B64"
 EOF
 
-cat > "$CONFIG_DIR/local-auth.env" <<EOF
+render_settings > "$CONFIG_DIR/local-auth.env" <<'EOF'
 PVE_THIN_CLIENT_RUNTIME_PASSWORD="$RUNTIME_PASSWORD"
 EOF
 
