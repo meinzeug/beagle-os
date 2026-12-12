@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Standalone package regression fixtures can provide all settings via environment.
+if [[ -f "$ROOT_DIR/scripts/public-deployment-environment.sh" ]]; then
+  source "$ROOT_DIR/scripts/public-deployment-environment.sh"
+fi
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist}"
 REMOTE_TARGET="${BEAGLE_PUBLIC_UPDATE_TARGET:-}"
 PUBLIC_BASE_URL="${BEAGLE_PUBLIC_UPDATE_BASE_URL:-https://beagle-os.com/beagle-updates}"

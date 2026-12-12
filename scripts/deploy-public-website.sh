@@ -2,11 +2,18 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$root/scripts/public-deployment-environment.sh"
 source_dir=${BEAGLE_PUBLIC_SITE_DIR:-$root/public-site}
 target=${BEAGLE_PUBLIC_SITE_TARGET:?Set the Beagle website SSH destination}
 version=$(tr -d '[:space:]' < "$root/VERSION")
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+checkout=
+trap 'rm -rf "$stage"; if [[ -n "$checkout" ]]; then rm -rf "$checkout"; fi' EXIT
+if [[ ! -d "$source_dir" && -z "${BEAGLE_PUBLIC_SITE_DIR:-}" ]]; then
+  checkout=$(mktemp -d)
+  gh repo clone meinzeug/beagle-os.com "$checkout" -- --depth 1 --quiet
+  source_dir=$checkout
+fi
 
 # Keep repository administration, infrastructure and update artifacts out of Express.
 rsync -a --exclude='/.git*' --exclude='/.github/' --exclude='/deploy/' \
