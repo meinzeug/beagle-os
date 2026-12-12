@@ -20,11 +20,12 @@
 @import url("/styles/panels/_policies.css");
 @import url("/styles/panels/_iam.css");
 @import url("/styles/panels/_settings.css");
-@import url("/styles/panels/_scope-switcher.css");
 @import url("/styles/panels/_sessions.css");
 @import url("/styles/panels/_jobs.css");
 @import url("/styles/panels/_vm_metrics.css");
 @import url("/styles/_responsive.css");
 @import url("/styles/_reduced-motion.css");
 @import url("/styles/_modern.css");
-@import url("/styles/_scifi.css");
+@import url("/styles/_console.css");
+@import url("/styles/_overview.css");
+@import url("/styles/_login.css");

@@ -1,6 +1,6 @@
 import { currentUserPermissions, state } from './state.js';
+import { renderManagerStatus, renderOverview } from './overview.js';
 import { request } from './api.js';
-import { text } from './dom.js';
 
 let dashboardLoadInFlight = null;
 
@@ -16,9 +16,6 @@ function canReadWithPermissions(permissions, permission) {
 }
 
 const dashboardHooks = {
-  filteredInventory() {
-    return [];
-  },
   profileOf(vm) {
     return vm || {};
   },
@@ -49,6 +46,7 @@ const dashboardHooks = {
 function renderActivePanelWidgets() {
   const panel = String(state.activePanel || 'overview');
   if (panel === 'overview') {
+    dashboardHooks.renderEndpointsOverview();
     dashboardHooks.renderVirtualizationOverview();
     dashboardHooks.renderFleetHealth();
     dashboardHooks.renderSchedulerInsights();
@@ -107,37 +105,6 @@ export function configureDashboard(nextHooks) {
   Object.assign(dashboardHooks, nextHooks || {});
 }
 
-export function statCardFromHealth(payload, overview) {
-  const counts = (payload && payload.endpoint_status_counts) || {};
-  const provider = String((overview && overview.provider) || (payload && payload.provider) || '').trim();
-  const nodeCount = Number((overview && overview.node_count) || 0);
-  const storageCount = Number((overview && overview.storage_count) || 0);
-  const bridgeCount = Number((overview && overview.bridge_count) || 0);
-  let managerMeta = 'v' + String((payload && payload.version) || 'unknown');
-  if (provider) {
-    managerMeta += ' · ' + provider;
-  }
-  if (nodeCount > 0 || storageCount > 0) {
-    managerMeta += ' · ' + String(nodeCount) + ' nodes · ' + String(storageCount) + ' storage · ' + String(bridgeCount) + ' bridges';
-  }
-  text('stat-manager', 'Online');
-  text('stat-manager-meta', managerMeta);
-  text('stat-vms', String((payload && payload.vm_count) || state.inventory.length || 0));
-  text('stat-vms-meta', 'Active Beagle VMs: ' + String(dashboardHooks.filteredInventory().length));
-  text('stat-endpoints', String((payload && payload.endpoint_count) || 0));
-  text('stat-endpoints-meta', 'healthy ' + String(counts.healthy || 0) + ' · stale ' + String(counts.stale || 0) + ' · offline ' + String(counts.offline || 0));
-  text('stat-policies', String((payload && payload.policy_count) || 0));
-  text('stat-policies-meta', 'queued actions ' + String((payload && payload.pending_action_count) || 0));
-  text('stat-nodes', String(nodeCount));
-  const nodes = Array.isArray(overview && overview.nodes) ? overview.nodes : [];
-  const onlineNodes = nodes.filter((node) => node.status === 'online').length;
-  text('stat-nodes-meta', nodeCount > 0 ? 'online ' + String(onlineNodes) + ' / ' + String(nodeCount) : 'Keine Daten');
-  text('stat-storage', String(storageCount));
-  const storageItems = Array.isArray(overview && overview.storage) ? overview.storage : [];
-  const activeStorage = storageItems.filter((storage) => storage.active).length;
-  text('stat-storage-meta', storageCount > 0 ? 'active ' + String(activeStorage) + ' / ' + String(storageCount) : 'Keine Daten');
-}
-
 export function loadDashboard(options) {
   const opts = options || {};
   const silent = Boolean(opts.silent || opts.background);
@@ -150,7 +117,7 @@ export function loadDashboard(options) {
   }
   if (!state.token) {
     dashboardHooks.setAuthMode(false);
-    dashboardHooks.setBanner('Nicht angemeldet.', 'warn');
+    dashboardHooks.setBanner('', 'info');
     return Promise.resolve();
   }
   if (!silent) {
@@ -231,7 +198,7 @@ export function loadDashboard(options) {
       dashboardHooks.recordAuthSuccess();
       dashboardHooks.setAuthMode(true);
       dashboardHooks.updateSettingsVisibility();
-      statCardFromHealth(health, state.virtualizationOverview);
+      renderOverview();
       if (!silent) {
         renderActivePanelWidgets();
       } else if (state.activePanel === 'inventory' && availabilityChanged) {
@@ -248,7 +215,7 @@ export function loadDashboard(options) {
       } else if (failedRequests > 0) {
         dashboardHooks.setBanner('Verbunden. ' + String(failedRequests) + ' API-Aufrufe momentan nicht verfuegbar.', 'warn');
       } else {
-        dashboardHooks.setBanner('Verbunden. Inventar, Policies und Virtualisierung sind aktuell.', 'ok');
+        dashboardHooks.setBanner('', 'ok');
       }
 
       if (state.selectedVmid && !inventoryUnavailable) {
@@ -265,8 +232,7 @@ export function loadDashboard(options) {
     });
   }).catch((error) => {
     dashboardHooks.recordAuthFailure();
-    text('stat-manager', 'Error');
-    text('stat-manager-meta', error.message);
+    renderManagerStatus(false, error.message);
     if (state.token && !silent) {
       dashboardHooks.setBanner('Teilweise Ladefehler: ' + error.message + ' (Session bleibt aktiv).', 'warn');
     }

@@ -39,7 +39,8 @@ import {
 } from './ui/activity.js';
 import {
   configureInventory,
-  filteredInventory,
+  humanStatusLabel,
+  vmStatusTone,
   openInventoryWithNodeFilter,
   profileOf,
   renderEndpointsOverview,
@@ -128,7 +129,8 @@ import {
   loadDarkModePreference,
   updateDarkModeButton
 } from './ui/theme.js';
-import { initScifiHud } from './ui/scifi_hud.js';
+import { initCommandPalette } from './ui/command_palette.js';
+import { renderOverview } from './ui/overview.js';
 import {
   configureLive,
   connectLiveUpdates,
@@ -184,6 +186,8 @@ function buildUsbDownloadMenuHtml() {
 function renderActivePanel(panelName) {
   const panel = String(panelName || state.activePanel || 'overview');
   if (panel === 'overview') {
+    renderOverview();
+    renderEndpointsOverview();
     renderVirtualizationOverview();
     renderFleetHealth();
     renderSchedulerInsights();
@@ -550,7 +554,13 @@ function loadDetail(vmid) {
   const numericVmid = Number(vmid);
   if (!numericVmid) return Promise.resolve();
 
+  const opening = state.selectedVmid !== numericVmid;
   state.selectedVmid = numericVmid;
+  if (opening) {
+    stopMetrics();
+    syncHash(true);
+    window.scrollTo(0, 0);
+  }
   showDetailPage(true);
 
   const titleEl = document.getElementById('detail-title');
@@ -572,8 +582,8 @@ function loadDetail(vmid) {
   const status = String((profile && profile.status) || '').toLowerCase();
 
   if (statusChipEl) {
-    statusChipEl.textContent = status ? status.toUpperCase() : 'UNBEKANNT';
-    statusChipEl.className = 'chip ' + (status === 'running' ? 'ok' : status === 'installing' ? 'info' : status ? 'warn' : 'muted');
+    statusChipEl.textContent = humanStatusLabel(status);
+    statusChipEl.className = 'chip ' + vmStatusTone(status);
   }
 
   if (vmMetaEl) {
@@ -589,7 +599,7 @@ function loadDetail(vmid) {
   const tileStream = document.getElementById('vdp-tile-stream');
   const statStatus = document.getElementById('vdp-stat-status');
 
-  if (tileStatus) tileStatus.textContent = status ? status.charAt(0).toUpperCase() + status.slice(1) : '—';
+  if (tileStatus) tileStatus.textContent = humanStatusLabel(status);
   if (tileNode)   tileNode.textContent   = (profile && profile.node)         ? String(profile.node)         : '—';
   if (tileRole)   tileRole.textContent   = (profile && profile.beagle_role)  ? String(profile.beagle_role).toUpperCase() : '—';
   if (tileStream) tileStream.textContent = (profile && profile.stream_host)  ? String(profile.stream_host) + (profile.beagle_stream_client_port ? ':' + profile.beagle_stream_client_port : '') : '—';
@@ -694,7 +704,7 @@ function bootstrapHashState() {
   } else if (storedDetail) {
     state.activeDetailPanel = storedDetail;
   }
-  if (hashState.vmid && /^\d+$/.test(hashState.vmid)) {
+  if (state.activePanel === 'inventory' && hashState.vmid && /^\d+$/.test(hashState.vmid)) {
     state.selectedVmid = Number(hashState.vmid);
   }
 }
@@ -704,6 +714,9 @@ function applyLiveSnapshot(snapshot) {
     return;
   }
 
+  if (snapshot.health && typeof snapshot.health === 'object') {
+    state.healthPayload = snapshot.health;
+  }
   if (Array.isArray(snapshot.vms)) {
     state.inventory = snapshot.vms;
     state.inventoryUnavailable = false;
@@ -770,7 +783,7 @@ export function bootstrapApp() {
     throw new Error('BeagleBrowserCommon must be loaded before website/main.js');
   }
 
-  initScifiHud();
+  initCommandPalette();
   initTokenStores(browserCommon);
   initMigrateModal();
   configureApiAuth({
@@ -871,6 +884,7 @@ export function bootstrapApp() {
     loadAuditPanel: loadAuditReport,
     loadAuditExportTargets,
     loadAuditFailureQueue,
+    stopDetailMetrics: stopMetrics,
     renderActivePanel
   });
   configureAuthUi({
@@ -901,7 +915,6 @@ export function bootstrapApp() {
   configureDashboard({
     recordAuthSuccess() {},
     recordAuthFailure() {},
-    filteredInventory,
     profileOf,
     setAuthMode,
     updateSettingsVisibility,
@@ -950,7 +963,7 @@ export function bootstrapApp() {
   renderIam();
   renderAudit();
   bootstrapHashState();
-  setActivePanel(state.activePanel);
+  setActivePanel(state.activePanel, { preserveInventorySelection: Boolean(state.selectedVmid), fromHash: true });
   setActiveDetailPanel(state.activeDetailPanel);
   setAuthMode(Boolean(state.token));
   updateSessionChrome();
@@ -973,9 +986,9 @@ export function bootstrapApp() {
   window.setInterval(checkSessionTimeout, 60000);
   window.addEventListener('hashchange', () => {
     const hashState = parseAppHash();
-    if (hashState.panel && hashState.panel !== state.activePanel) {
-      setActivePanel(hashState.panel);
-    }
+    const target = hashState.panel || 'overview';
+    if (target !== state.activePanel) setActivePanel(target, { fromHash: true });
+    if (target !== 'inventory') return;
     if (hashState.detail && hashState.detail !== state.activeDetailPanel) {
       setActiveDetailPanel(hashState.detail);
     }

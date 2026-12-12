@@ -10,7 +10,7 @@ import {
   updateConnectButton
 } from './auth.js';
 import { toggleDarkMode } from './theme.js';
-import { toggleAutoRefresh, renderActivityLog } from './activity.js';
+import { toggleAutoRefresh, clearActivityLog } from './activity.js';
 import {
   accountShell,
   closeAccountMenu,
@@ -173,6 +173,7 @@ export function bindEvents() {
       body.classList.toggle('vm-body-grid', view === 'grid');
       viewToggle.querySelectorAll('.inv-view-btn').forEach((b) => {
         b.classList.toggle('inv-view-btn-active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
       });
     });
   }
@@ -185,8 +186,7 @@ export function bindEvents() {
   }
   if (qs('clear-activity-log')) {
     qs('clear-activity-log').addEventListener('click', () => {
-      renderActivityLog();
-      eventHooks.setBanner('Aktivitaetslog geleert.', 'info');
+      clearActivityLog();
     });
   }
 
@@ -205,34 +205,35 @@ export function bindEvents() {
     }
     const username = String(usernameField ? usernameField.value : '').trim();
     const password = String(passwordField ? passwordField.value : '');
-    if (username || password) {
-      if (!username || !password) {
-        eventHooks.setBanner('Benutzername und Passwort erforderlich.', 'warn');
-        return Promise.resolve();
-      }
-      return loginWithCredentials(username, password)
-        .then(() => {
-          return loadDashboard().catch((error) => {
-            eventHooks.setBanner('Anmeldung erfolgreich, aber das Dashboard konnte nicht geladen werden: ' + error.message, 'warn');
-          });
-        })
-        .catch((error) => {
-          eventHooks.setBanner('Login fehlgeschlagen: ' + error.message, 'warn');
-        });
+    if (!username || !password) {
+      eventHooks.setBanner('Benutzername und Passwort erforderlich.', 'warn');
+      (username ? passwordField : usernameField)?.focus();
+      return Promise.resolve();
     }
-    saveToken();
-    return loadDashboard().catch((error) => {
-      eventHooks.setBanner('Token gespeichert, aber das Dashboard konnte nicht geladen werden: ' + error.message, 'warn');
-    });
+    return loginWithCredentials(username, password)
+      .then(() => loadDashboard().catch(error => {
+        eventHooks.setBanner('Anmeldung erfolgreich, aber das Dashboard konnte nicht geladen werden: ' + error.message, 'warn');
+      }))
+      .catch(error => eventHooks.setBanner('Anmeldung fehlgeschlagen: ' + error.message, 'warn'));
   }
 
+  function submitToken() {
+    if (!tokenField?.value.trim()) {
+      eventHooks.setBanner('Bitte einen API-Token eingeben.', 'warn');
+      tokenField?.focus();
+      return;
+    }
+    markSessionActivity();
+    saveToken();
+    loadDashboard();
+  }
+  qs('connect-with-token')?.addEventListener('click', submitToken);
   if (tokenField) {
     tokenField.value = state.token;
-    tokenField.addEventListener('keydown', (event) => {
+    tokenField.addEventListener('keydown', event => {
       if (event.key === 'Enter') {
         event.preventDefault();
-        saveToken();
-        loadDashboard();
+        submitToken();
       }
     });
   }
@@ -244,24 +245,6 @@ export function bindEvents() {
     });
   }
 
-  if (qs('connect-button')) {
-    qs('connect-button').addEventListener('click', (event) => {
-      event.preventDefault();
-      void submitAuthLogin();
-    });
-  }
-
-  if (qs('open-connect-modal')) {
-    qs('open-connect-modal').addEventListener('click', () => {
-      if (state.token) {
-        logoutSession().finally(() => {
-          clearSessionState('Abgemeldet.', 'info');
-        });
-      } else {
-        openAuthModal();
-      }
-    });
-  }
   if (qs('open-connect-menu')) {
     qs('open-connect-menu').addEventListener('click', () => {
       closeAccountMenu();
@@ -316,7 +299,7 @@ export function bindEvents() {
     qs('avatar-toggle').addEventListener('click', () => {
       const shell = accountShell();
       if (shell) {
-        shell.classList.toggle('menu-open');
+        qs('avatar-toggle').setAttribute('aria-expanded', String(shell.classList.toggle('menu-open')));
       }
     });
   }
@@ -325,6 +308,7 @@ export function bindEvents() {
     const shell = accountShell();
     if (shell && !shell.contains(event.target)) {
       shell.classList.remove('menu-open');
+      qs('avatar-toggle')?.setAttribute('aria-expanded', 'false');
     }
     const panelShortcut = event.target.closest('[data-open-panel]');
     if (panelShortcut) {
@@ -365,6 +349,9 @@ export function bindEvents() {
       backdrop.classList.add('active');
     }
     document.body.classList.add('mobile-menu-open');
+    document.querySelector('.app-shell').inert = true;
+    qs('mobile-menu-toggle')?.setAttribute('aria-expanded', 'true');
+    qs('sidebar-close')?.focus();
   }
 
   function closeMobileSidebar() {
@@ -376,9 +363,16 @@ export function bindEvents() {
     if (backdrop) {
       backdrop.classList.remove('active');
     }
+    if (!document.body.classList.contains('mobile-menu-open')) return;
     document.body.classList.remove('mobile-menu-open');
+    document.querySelector('.app-shell').inert = false;
+    qs('mobile-menu-toggle')?.focus();
+    qs('mobile-menu-toggle')?.setAttribute('aria-expanded', 'false');
   }
 
+  window.matchMedia('(min-width: 921px)').addEventListener('change', event => {
+    if (event.matches) closeMobileSidebar();
+  });
   if (qs('mobile-menu-toggle')) {
     qs('mobile-menu-toggle').addEventListener('click', openMobileSidebar);
   }
@@ -390,6 +384,15 @@ export function bindEvents() {
   }
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && document.body.classList.contains('mobile-menu-open')) {
+      closeMobileSidebar();
+      return;
+    }
+    if (event.key === 'Escape' && accountShell()?.classList.contains('menu-open')) {
+      closeAccountMenu();
+      qs('avatar-toggle')?.focus();
+      return;
+    }
     if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
@@ -398,7 +401,7 @@ export function bindEvents() {
     if (tag === 'input' || tag === 'textarea' || (target && target.isContentEditable)) {
       return;
     }
-    if (qs('search-input')) {
+    if (qs('search-input')?.getClientRects().length) {
       event.preventDefault();
       qs('search-input').focus();
     }
@@ -554,7 +557,6 @@ export function bindEvents() {
   if (qs('clear-filters')) {
     qs('clear-filters').addEventListener('click', () => {
       resetInventoryFilters();
-      eventHooks.setBanner('Filter zurueckgesetzt.', 'info');
     });
   }
   if (qs('inventory-select-all')) {

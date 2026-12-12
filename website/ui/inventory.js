@@ -141,12 +141,13 @@ export function updateStateLabel(updateState) {
   return normalized || 'unbekannt';
 }
 
-function humanStatusLabel(status) {
+export function humanStatusLabel(status) {
   const normalized = String(status || '').trim().toLowerCase();
   const map = {
-    running: 'Laeuft',
+    running: 'Läuft',
     stopped: 'Gestoppt',
-    installing: 'Installiert',
+    'shut off': 'Gestoppt',
+    installing: 'In Installation',
     paused: 'Pausiert',
     suspended: 'Pausiert',
     error: 'Fehler',
@@ -154,6 +155,11 @@ function humanStatusLabel(status) {
     unknown: 'Unklar'
   };
   return map[normalized] || (normalized ? normalized : 'Unklar');
+}
+
+export function vmStatusTone(status) {
+  const tones = { running: 'ok', installing: 'info', paused: 'warn', suspended: 'warn', failed: 'danger', error: 'danger' };
+  return tones[String(status || '').trim().toLowerCase()] || 'muted';
 }
 
 function humanRoleLabel(role) {
@@ -167,23 +173,6 @@ function humanRoleLabel(role) {
     unassigned: 'Ohne Rolle'
   };
   return map[normalized] || (normalized ? normalized : 'Andere Rolle');
-}
-
-function statusHelp(status) {
-  const normalized = String(status || '').trim().toLowerCase();
-  if (normalized === 'running') {
-    return 'Bereit: diese Maschine ist eingeschaltet.';
-  }
-  if (normalized === 'installing') {
-    return 'Bitte warten: Installation oder Ersteinrichtung laeuft.';
-  }
-  if (normalized === 'paused' || normalized === 'suspended') {
-    return 'Pausiert: die Maschine ist angehalten.';
-  }
-  if (normalized === 'stopped' || normalized === 'shut off') {
-    return 'Ausgeschaltet: Starten schaltet sie wieder ein.';
-  }
-  return 'Status unklar: Details pruefen.';
 }
 
 export function parseCommaList(value) {
@@ -422,7 +411,7 @@ export function renderInventory() {
     const normalizedStatus = String(profile.status || '').trim().toLowerCase();
     const isRunning = normalizedStatus === 'running';
     const isInstalling = normalizedStatus === 'installing';
-    const statusTone = isRunning ? 'ok' : (isInstalling ? 'info' : 'warn');
+    const statusTone = vmStatusTone(normalizedStatus);
     const canStart = !isRunning && !isInstalling;
     const canStop = isRunning || isInstalling;
     const isSelected = state.selectedVmid === vmid;
@@ -441,7 +430,7 @@ export function renderInventory() {
     return '' +
       '<div class="' + cardClass + '" data-vmid="' + escapeHtml(vmid) + '">' +
       '  <label class="vm-card-check">' +
-      '    <input class="row-select" type="checkbox" data-select-vmid="' + escapeHtml(vmid) + '"' + (isChecked ? ' checked' : '') + '>' +
+      '    <input class="row-select" type="checkbox" aria-label="VM ' + escapeHtml(vmid) + ' auswählen" data-select-vmid="' + escapeHtml(vmid) + '"' + (isChecked ? ' checked' : '') + '>' +
       '  </label>' +
       '  <span class="vm-card-dot" aria-hidden="true"></span>' +
       '  <span class="vm-card-icon" aria-hidden="true">' + iconVm + '</span>' +
@@ -450,7 +439,6 @@ export function renderInventory() {
       '      <strong class="vm-card-name" title="' + escapeHtml(profile.name || ('VM ' + vmid)) + '">' + escapeHtml(profile.name || ('VM ' + vmid)) + '</strong>' +
       '      <span class="vm-card-id">#' + escapeHtml(vmid) + '</span>' +
       '    </div>' +
-        '    <p class="vm-card-help">' + escapeHtml(statusHelp(profile.status)) + '</p>' +
       '    <div class="vm-card-secondary">' +
       nodeInfo +
         (hostname ? '<span class="vm-card-host">' + escapeHtml(hostname) + '</span>' : '') +
@@ -462,7 +450,7 @@ export function renderInventory() {
         chip(humanRoleLabel(role), role === 'desktop' ? 'info' : 'muted') +
       '  </div>' +
       '  <div class="vm-card-actions">' +
-        '    <button type="button" class="vm-card-btn vm-card-primary-action" data-vm-detail="' + escapeHtml(vmid) + '" title="Details oeffnen" aria-label="Details oeffnen">' + iconInfo + '</button>' +
+        '    <button type="button" class="vm-card-btn vm-card-primary-action" data-vm-detail="' + escapeHtml(vmid) + '" title="Details öffnen" aria-label="Details öffnen">' + iconInfo + '</button>' +
         '    <button type="button" class="vm-card-btn inv-action-start" data-vm-power="start" data-vmid="' + escapeHtml(vmid) + '" title="Starten" aria-label="Starten"' + (canStart ? '' : ' disabled') + '>' + iconPlay + '</button>' +
         '    <details class="vm-card-menu">' +
         '      <summary title="Weitere Aktionen" aria-label="Weitere Aktionen">' + iconMore + '</summary>' +
@@ -497,17 +485,18 @@ export function renderEndpointsOverview() {
   }
   const rows = Array.isArray(state.endpointReports) ? state.endpointReports : [];
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty-cell">Keine Endpoint-Daten verfuegbar.</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty-cell">Keine Endpunktdaten verfügbar.</td></tr>';
     return;
   }
   body.innerHTML = rows.map((item) => {
     const status = String(item.status || item.health_status || 'unknown');
+    const labels = { healthy: 'Betriebsbereit', stale: 'Veraltet', unknown: 'Unbekannt', degraded: 'Eingeschränkt' };
     const tone = status === 'healthy' ? 'ok' : status === 'stale' ? 'warn' : 'muted';
     const vmid = item.vmid || (item.assigned_target && item.assigned_target.vmid) || '-';
     return '' +
       '<tr>' +
       '  <td><strong>' + escapeHtml(item.hostname || item.endpoint_id || 'endpoint') + '</strong></td>' +
-      '  <td>' + chip(status, tone) + '</td>' +
+      '  <td>' + chip(labels[status] || status, tone) + '</td>' +
       '  <td>' + escapeHtml(vmid) + '</td>' +
       '  <td>' + escapeHtml(item.stream_host || '-') + '</td>' +
       '  <td>' + escapeHtml(formatDate(item.reported_at || item.updated_at || '')) + '</td>' +

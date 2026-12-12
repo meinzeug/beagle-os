@@ -85,8 +85,8 @@ export function connectLiveUpdates() {
 
   source.addEventListener('hello', () => {
     state.liveFeedConnected = true;
+    if (reconnectDelayMs > 1500) liveHooks.setBanner('', 'ok');
     reconnectDelayMs = 1500;
-    liveHooks.setBanner('Live-Updates aktiv (SSE).', 'ok');
     liveHooks.addToActivityLog('live-connect', null, 'ok', 'SSE verbunden');
   });
 

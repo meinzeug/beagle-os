@@ -1,7 +1,7 @@
 {
   "action.login": "Log in",
   "action.logout": "Log out",
-  "action.connect": "Connect",
+  "action.connect": "Sign in",
   "action.retry": "Try again",
   "action.show": "Show",
   "action.close": "Close",

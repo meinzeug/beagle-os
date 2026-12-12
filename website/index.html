@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Beagle OS Console</title>
-    <meta name="description" content="Beagle OS Web Console fuer Endpoints, Infrastructure, Provisioning und Access Management.">
-    <meta name="theme-color" content="#080707">
+    <meta name="description" content="Beagle OS Verwaltungskonsole für virtuelle Desktops, Thin Clients und Infrastruktur.">
+    <meta name="theme-color" content="#191c23">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -39,8 +39,17 @@
         <symbol id="i-pool" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="15" width="18" height="4" rx="1"/><rect x="3" y="9" width="18" height="4" rx="1"/><rect x="3" y="3" width="18" height="4" rx="1"/><path d="M7 5h2M7 11h2M7 17h2"/></symbol>
         <symbol id="i-sessions" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="15" height="11" rx="2"/><path d="M17 8l5 3-5 3V8z"/><path d="M2 19h15M5 22h9"/></symbol>
         <symbol id="i-operations" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12l2 2 4-4"/></symbol>
-        <symbol id="i-vm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 10l4 3 4-3"/></symbol>
+        <symbol id="i-vm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m6 10 2 2-2 2m5 0h3"/></symbol>
         <symbol id="i-platform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68 1.65 1.65 0 0 0 10 3.17V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+        <symbol id="i-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+        <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+        <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-7 4 14 3-7h5"/></symbol>
+
+
+        <symbol id="i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h4"/></symbol>
+
       </defs>
     </svg>
 
@@ -54,6 +63,7 @@
             <p>Dieser Host wurde frisch installiert. Lege jetzt den ersten Administrator an, bevor die Konsole freigeschaltet wird.</p>
           </div>
         </div>
+        <div class="login-feedback" id="onboarding-feedback" role="status" hidden></div>
         <form id="onboarding-form">
           <div class="auth-form-grid">
             <label class="field field-wide">
@@ -78,49 +88,57 @@
 
     <!-- Login modal -->
     <div class="modal auth-modal" id="auth-modal" aria-hidden="true">
-      <div class="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-        <div class="auth-dialog-head">
-          <div>
-            <span class="eyebrow">Beagle Console</span>
-            <h2 id="auth-title">Anmelden</h2>
-            <p>Die Konsole erfordert eine Anmeldung. Token-Auth ist optional fuer Automation.</p>
+      <div class="auth-dialog login-layout" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+        <div class="login-cover">
+          <span class="brand-lockup"><img src="/assets/beagle-mark.webp" alt="" width="38" height="38"><strong>Beagle <span>OS</span></strong></span>
+          <div class="login-cover-caption">
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-terminal"/></svg>
+            <h2>Management-Konsole</h2>
+            <span class="console-hostname"></span>
           </div>
-          <button class="icon-button" id="close-auth-modal" type="button" aria-label="Schliessen">×</button>
         </div>
-        <form id="auth-form">
-          <div class="auth-form-grid">
-            <label class="field">
-              <span>Benutzername</span>
-              <input id="auth-username" type="text" autocomplete="username" placeholder="admin">
-            </label>
-            <label class="field">
-              <span>Passwort</span>
-              <input id="auth-password" type="password" autocomplete="current-password" placeholder="Passwort">
-            </label>
-            <label class="field field-wide">
-              <span>Legacy API-Token (optional)</span>
-              <input id="api-token" type="password" autocomplete="off" placeholder="Nur fuer Automation">
-            </label>
-            <label class="field">
-              <span>Console URL</span>
-              <input id="web-ui-url" type="text" readonly>
-            </label>
-            <label class="field">
-              <span>API Basis</span>
-              <input id="api-base" type="text" readonly>
-            </label>
+        <div class="login-panel">
+          <button class="icon-button" id="close-auth-modal" type="button" aria-label="Schließen">×</button>
+          <div class="login-heading">
+            <span class="login-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-lock"/></svg></span>
+            <h2 id="auth-title">Anmelden</h2>
+            <p>Mit deinem Beagle-Konto verbinden.</p>
           </div>
-          <div class="auth-methods" id="auth-methods" aria-live="polite">
-            <div class="auth-methods-title">Verfuegbare Login-Methoden</div>
-            <div class="auth-methods-list" id="auth-provider-methods"></div>
-          </div>
-          <div class="button-row auth-button-row">
-            <button class="button ghost" id="clear-token" type="button">Token loeschen</button>
-            <button class="button primary" id="connect-button" type="button">Verbinden</button>
-          </div>
-        </form>
+          <form id="auth-form">
+            <div class="login-fields">
+              <label class="field"><span>Benutzername</span><input id="auth-username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+              <label class="field"><span>Passwort</span><input id="auth-password" type="password" autocomplete="current-password"></label>
+            </div>
+            <div class="login-feedback" id="auth-feedback" role="status" hidden></div>
+            <button class="button primary login-submit" id="connect-button" type="submit"><span id="connect-label">Anmelden</span> <svg class="ui-icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+            <div class="auth-methods" id="auth-methods" aria-live="polite" hidden>
+              <div class="auth-methods-list" id="auth-provider-methods"></div>
+            </div>
+            <details class="login-options">
+              <summary>Token und Verbindungsdetails <svg class="ui-icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <label class="field"><span>API-Token</span><input id="api-token" type="password" autocomplete="off" spellcheck="false"></label>
+              <div class="button-row">
+                <button class="button ghost small" id="connect-with-token" type="button">Mit Token verbinden</button>
+                <button class="button ghost small" id="clear-token" type="button">Zugang löschen</button>
+              </div>
+              <label class="field"><span>Konsolen-URL</span><input id="web-ui-url" type="text" readonly></label>
+              <label class="field"><span>API-Basis</span><input id="api-base" type="text" readonly></label>
+            </details>
+          </form>
+        </div>
       </div>
     </div>
+
+    <dialog id="command-dialog" class="command-dialog" aria-label="Schnellsuche">
+      <div class="command-dialog-inner">
+        <header><svg class="ui-icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="command-search" type="search" role="combobox" aria-expanded="true" aria-controls="command-results" aria-autocomplete="list" aria-label="Seite, VM oder Aktion suchen" placeholder="Seite, VM oder Aktion suchen …" autocomplete="off">
+          <button class="key-button" id="close-command-palette" type="button" aria-label="Suche schließen">Esc</button>
+        </header>
+        <ul id="command-results" role="listbox" aria-label="Suchergebnisse"></ul>
+        <p id="command-empty" hidden>Keine passenden Ergebnisse.</p>
+      </div>
+    </dialog>
 
     <!-- Generic confirm modal (replaces window.confirm) -->
     <div class="modal" id="confirm-modal" aria-hidden="true" hidden>
@@ -204,7 +222,7 @@
               <button class="button primary" id="artifact-modal-restart" type="button">Sauber neu starten</button>
               <button class="button ghost" id="artifact-modal-watchdog" type="button">Watchdog pruefen</button>
             </div>
-
+          </section>
           <aside class="artifact-build-modal-side">
             <div class="info-item"><span class="info-label">Service</span><span class="info-value" id="artifact-modal-service">—</span></div>
             <div class="info-item"><span class="info-label">Timer</span><span class="info-value" id="artifact-modal-timer">—</span></div>
@@ -456,231 +474,211 @@
 
     <!-- Sidebar (outside app-shell for proper mobile z-index stacking) -->
     <aside class="sidebar" id="main-sidebar">
-      <button class="sidebar-close" id="sidebar-close" type="button" aria-label="Menu schliessen">&times;</button>
-      <div class="sidebar-brand">
-        <img class="sidebar-logo" src="/beagleos.png" alt="Beagle OS" width="38" height="38">
-        <div class="sidebar-brand-text">
-          <span class="sidebar-brand-name">Beagle OS</span>
-          <span class="sidebar-brand-sub">Console</span>
-        </div>
-      </div>
-
-      <!-- Scope switcher -->
-      <div class="scope-switcher" id="scope-switcher" aria-label="Aktueller Scope">
-        <svg class="scope-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><rect x="2" y="10" width="20" height="5" rx="1"/><rect x="2" y="17" width="20" height="4" rx="1"/></svg>
-        <span class="scope-label" id="scope-label">Datacenter</span>
-        <span class="scope-badge" id="scope-badge">1 Node</span>
-      </div>
-
+      <button class="sidebar-close" id="sidebar-close" type="button" aria-label="Navigation schließen">&times;</button>
+      <div class="sidebar-brand"><span class="brand-lockup"><img src="/assets/beagle-mark.webp" alt="" width="38" height="38"><strong>Beagle <span>OS</span></strong></span></div>
       <nav class="sidebar-nav" id="sidebar-nav" aria-label="Hauptnavigation">
-
-        <!-- ── Datacenter ── -->
-        <div class="sidebar-section-label">Datacenter</div>
+        <div class="sidebar-section-label">Arbeitsbereich</div>
         <button type="button" class="nav-item nav-item-active" data-panel="overview">
           <svg class="nav-icon" aria-hidden="true"><use href="#i-dashboard"/></svg>
-          <span>Dashboard</span>
-        </button>
-        <button type="button" class="nav-item" data-panel="cluster">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-infra"/></svg>
-          <span>Cluster</span>
-        </button>
-
-        <!-- ── Compute ── -->
-        <div class="sidebar-section-label">Compute</div>
-        <button type="button" class="nav-item" data-panel="virtualization">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-compute"/></svg>
-          <span>Nodes</span>
+          <span>Übersicht</span>
         </button>
         <button type="button" class="nav-item" data-panel="inventory">
           <svg class="nav-icon" aria-hidden="true"><use href="#i-vm"/></svg>
-          <span>VMs &amp; Endpoints</span>
-        </button>
-        <button type="button" class="nav-item" data-panel="provisioning">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-provision"/></svg>
-          <span>VM erstellen</span>
-        </button>
-
-        <!-- ── Pools &amp; Sessions ── -->
-        <div class="sidebar-section-label">Pools &amp; Sessions</div>
-        <button type="button" class="nav-item" data-panel="policies">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-pool"/></svg>
-          <span>Pools &amp; Policies</span>
-        </button>
-        <button type="button" class="nav-item" data-panel="sessions">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-sessions"/></svg>
-          <span>Sessions</span>
-          <span class="nav-badge-coming">7.0</span>
+          <span>Virtuelle Maschinen</span>
         </button>
         <button type="button" class="nav-item" data-panel="fleet_registry">
           <svg class="nav-icon" aria-hidden="true"><use href="#i-endpoint"/></svg>
           <span>Thin Clients</span>
         </button>
-
-        <!-- ── Identity ── -->
-        <div class="sidebar-section-label">Identity</div>
+        <button type="button" class="nav-item" data-panel="sessions">
+          <svg class="nav-icon" aria-hidden="true"><use href="#i-sessions"/></svg>
+          <span>Sitzungen</span>
+        </button>
+        <div class="sidebar-section-label">Infrastruktur</div>
+        <button type="button" class="nav-item" data-panel="virtualization">
+          <svg class="nav-icon" aria-hidden="true"><use href="#i-compute"/></svg>
+          <span>Nodes</span>
+        </button>
+        <button type="button" class="nav-item" data-panel="cluster">
+          <svg class="nav-icon" aria-hidden="true"><use href="#i-infra"/></svg>
+          <span>Cluster</span>
+        </button>
+        <button type="button" class="nav-item" data-panel="policies">
+          <svg class="nav-icon" aria-hidden="true"><use href="#i-pool"/></svg>
+          <span>Pools & Richtlinien</span>
+        </button>
+        <button type="button" class="nav-item" data-panel="provisioning">
+          <svg class="nav-icon" aria-hidden="true"><use href="#i-provision"/></svg>
+          <span>VM erstellen</span>
+        </button>
+        <div class="sidebar-section-label">Verwaltung</div>
         <button type="button" class="nav-item" data-panel="iam">
           <svg class="nav-icon" aria-hidden="true"><use href="#i-access"/></svg>
-          <span>Users &amp; Roles</span>
+          <span>Benutzer & Rollen</span>
         </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="audit">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-operations"/></svg>
-          <span>Audit</span>
-        </button>
-
-        <!-- ── Network ── -->
-        <div class="sidebar-section-label">Network</div>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_network">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-network"/></svg>
-          <span>Interfaces &amp; DNS</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_firewall">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-firewall"/></svg>
-          <span>Firewall</span>
-        </button>
-
-        <!-- ── Operations ── -->
-        <div class="sidebar-section-label">Operations</div>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_services">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-services"/></svg>
-          <span>Dienste</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_updates">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-update"/></svg>
-          <span>Updates</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="scheduler">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-operations"/></svg>
-          <span>Scheduler</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="costs">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-operations"/></svg>
-          <span>Kosten</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="energy">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-sun"/></svg>
-          <span>Energie</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_backup">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-backup"/></svg>
-          <span>Backup &amp; Recovery</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_webhooks">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-network"/></svg>
-          <span>Webhooks</span>
-        </button>
-
-        <!-- ── Platform ── -->
-        <div class="sidebar-section-label sidebar-section-admin" id="settings-section-label">Platform</div>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_general">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-settings"/></svg>
-          <span>Allgemein</span>
-        </button>
-        <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_security">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-lock"/></svg>
-          <span>Sicherheit &amp; TLS</span>
-        </button>
-
-        <!-- ── Ressourcen ── -->
-        <div class="sidebar-section-label">Ressourcen</div>
-        <a href="/beagle-downloads/" class="nav-item nav-item-external" target="_blank" rel="noopener noreferrer">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-download"/></svg>
-          <span>Hosted Downloads</span>
-        </a>
-        <a href="https://beagle-os.com/download/" class="nav-item nav-item-external" target="_blank" rel="noopener noreferrer">
-          <svg class="nav-icon" aria-hidden="true"><use href="#i-download"/></svg>
-          <span>Public Releases</span>
-        </a>
+        <details class="nav-group admin-group" hidden>
+          <summary>Betrieb<svg class="ui-icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_services">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-services"/></svg>
+            <span>Dienste</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_updates">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-update"/></svg>
+            <span>Updates</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_backup">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-backup"/></svg>
+            <span>Sicherungen</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="scheduler">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-operations"/></svg>
+            <span>Scheduler</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="costs">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-operations"/></svg>
+            <span>Kosten</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="energy">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-sun"/></svg>
+            <span>Energie</span>
+          </button>
+        </details>
+        <details class="nav-group admin-group" hidden>
+          <summary>Einstellungen<svg class="ui-icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_general">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-settings"/></svg>
+            <span>Allgemein</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_network">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-network"/></svg>
+            <span>Netzwerk & DNS</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_firewall">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-firewall"/></svg>
+            <span>Firewall</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_security">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-lock"/></svg>
+            <span>Sicherheit &amp; TLS</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="settings_webhooks">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-network"/></svg>
+            <span>Webhooks</span>
+          </button>
+          <button type="button" class="nav-item sidebar-admin-item" data-panel="audit">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-operations"/></svg>
+            <span>Audit</span>
+          </button>
+        </details>
+        <details class="nav-group">
+          <summary>Downloads<svg class="ui-icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+          <a href="/beagle-downloads/" class="nav-item nav-item-external" target="_blank" rel="noopener noreferrer">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-download"/></svg>
+            <span>Server-Downloads</span>
+          </a>
+          <a href="https://beagle-os.com/download/" class="nav-item nav-item-external" target="_blank" rel="noopener noreferrer">
+            <svg class="nav-icon" aria-hidden="true"><use href="#i-download"/></svg>
+            <span>Öffentliche Releases</span>
+          </a>
+        </details>
       </nav>
-
-        <div class="sidebar-footer">
-          <div class="sidebar-foot-label">Manager Status</div>
-          <div class="sidebar-foot-value" id="stat-manager">Offline</div>
-          <div class="sidebar-foot-meta" id="stat-manager-meta">Warte auf Verbindung</div>
-          <button class="button primary sidebar-connect" id="open-connect-modal" type="button">Anmelden</button>
-        </div>
+      <div class="sidebar-footer">
+        <span class="server-avatar"><svg class="ui-icon" aria-hidden="true"><use href="#i-services"/></svg></span>
+        <div><strong class="console-hostname"></strong><small id="stat-manager-meta">Manager</small></div>
+        <span class="connection-dot" id="stat-manager">Offline</span>
+      </div>
     </aside>
 
     <div class="app-shell">
       <main class="app-main">
         <header class="app-header">
-          <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-label="Menu oeffnen">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          <button class="mobile-menu-toggle" id="mobile-menu-toggle" type="button" aria-label="Navigation öffnen" aria-controls="main-sidebar" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
           </button>
-          <div class="header-title">
-            <span class="eyebrow" id="panel-eyebrow">Beagle Console</span>
-            <h1 id="panel-title">Dashboard</h1>
-            <p id="panel-description"></p>
-          </div>
-
+          <div class="breadcrumb"><svg class="ui-icon" aria-hidden="true"><use href="#i-terminal"/></svg><button class="breadcrumb-home" data-open-panel="overview" type="button">Konsole</button><svg class="ui-icon" aria-hidden="true"><use href="#i-next"/></svg><strong id="panel-crumb">Übersicht</strong></div>
           <div class="header-actions">
-            <div class="session-chip" id="session-chip">Nicht verbunden</div>
-            <button class="icon-button" id="toggle-dark-mode" type="button" aria-label="Hell/Dunkel">
-              <svg aria-hidden="true"><use href="#i-moon"/></svg>
+            <button type="button" class="command-trigger" id="open-command-palette" aria-keyshortcuts="Control+k Meta+k" aria-label="Konsole durchsuchen" aria-haspopup="dialog">
+              <svg class="ui-icon" aria-hidden="true"><use href="#i-search"/></svg><span>Schnellsuche</span><kbd>Strg K</kbd>
             </button>
-            <button class="button ghost small" id="toggle-auto-refresh" type="button">Auto-Refresh an</button>
-            <button class="icon-button" id="refresh-all" type="button" aria-label="Aktualisieren">
-              <svg aria-hidden="true"><use href="#i-refresh"/></svg>
-            </button>
-            <button class="button primary small" id="open-provision-create" type="button">+ VM</button>
+            <button class="icon-button" id="refresh-all" type="button" title="Aktualisieren" aria-label="Aktualisieren"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+            <button class="icon-button" id="toggle-dark-mode" type="button" title="Farbschema wechseln" aria-label="Farbschema wechseln"><svg class="ui-icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
             <div class="account-shell">
-              <button class="avatar-button" id="avatar-toggle" type="button" aria-haspopup="true" aria-expanded="false">
-                <span class="avatar-dot"></span>
-                <span class="avatar-label" id="avatar-label">Host</span>
+              <button class="avatar-button" id="avatar-toggle" type="button" aria-label="Kontomenü" aria-expanded="false" aria-controls="account-menu">
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-access"/></svg>
               </button>
               <div class="account-menu" id="account-menu">
-                <div class="account-menu-head">
-                  <strong>Beagle Manager</strong>
-                  <span>API Sitzung</span>
-                </div>
+                <div class="account-menu-head"><strong>Konto</strong><span id="session-chip">Abgemeldet</span></div>
+                <button class="menu-button" id="toggle-auto-refresh" type="button">Automatisch aktualisieren</button>
                 <button class="menu-button" id="open-connect-menu" type="button">Anmeldung verwalten</button>
-                <button class="menu-button danger" id="clear-token-menu" type="button">Sitzung beenden</button>
+                <button class="menu-button danger" id="clear-token-menu" type="button">Abmelden</button>
               </div>
             </div>
           </div>
         </header>
-
         <div class="app-content">
+          <div class="page-heading">
+            <div><h1 id="panel-title">Systemübersicht</h1><p id="panel-description"></p></div>
+            <button class="button primary" id="open-provision-create" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-provision"/></svg> VM erstellen</button>
+          </div>
           <div class="status-strip">
-            <div class="banner info" id="auth-status" role="status" aria-live="polite">Noch nicht angemeldet.</div>
+            <div class="banner info" id="auth-status" role="status" aria-live="polite" hidden></div>
             <div class="banner warn hidden" id="fleet-health-alert" role="alert" aria-live="assertive"></div>
           </div>
 
           <!-- ============ DASHBOARD ============ -->
           <section class="panel-section panel-section-active" id="overview-section" data-panel-section="overview">
-            <div class="stats-row" id="stats-section">
-              <article class="stat-card">
-                <span class="stat-label">VMs</span>
-                <span class="stat-value" id="stat-vms">0</span>
-                <span class="stat-meta" id="stat-vms-meta">Keine Daten</span>
+            <div class="overview-primary">
+              <article class="host-card">
+                <div class="host-copy">
+                  <div class="host-badge" id="host-health">Status wird geladen</div>
+                  <h2 class="console-hostname"></h2>
+                  <p id="host-version">Beagle OS</p>
+                  <button class="host-link" type="button" data-open-panel="virtualization">Infrastruktur öffnen <svg class="ui-icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+                </div>
               </article>
-              <article class="stat-card">
-                <span class="stat-label">Endpoints</span>
-                <span class="stat-value" id="stat-endpoints">0</span>
-                <span class="stat-meta" id="stat-endpoints-meta">Keine Daten</span>
-              </article>
-              <article class="stat-card stat-card-accent">
-                <span class="stat-label">Policies</span>
-                <span class="stat-value" id="stat-policies">0</span>
-                <span class="stat-meta" id="stat-policies-meta">Keine Daten</span>
-              </article>
-              <article class="stat-card">
-                <span class="stat-label">Nodes</span>
-                <span class="stat-value" id="stat-nodes">0</span>
-                <span class="stat-meta" id="stat-nodes-meta">Keine Daten</span>
-              </article>
-              <article class="stat-card">
-                <span class="stat-label">Storage</span>
-                <span class="stat-value" id="stat-storage">0</span>
-                <span class="stat-meta" id="stat-storage-meta">Keine Daten</span>
+              <article class="resource-card">
+                <header class="overview-card-head"><h2>Ressourcen</h2><span class="resource-node" id="resource-node">–</span><svg class="ui-icon" aria-hidden="true"><use href="#i-pulse"/></svg></header>
+                <div class="resource-row"><div><label for="host-cpu">CPU</label><span id="host-cpu-value">–</span></div><progress id="host-cpu" max="100" value="0"></progress></div>
+                <div class="resource-row"><div><label for="host-memory">Arbeitsspeicher</label><span id="host-memory-value">–</span></div><progress id="host-memory" max="100" value="0"></progress></div>
+                <div class="resource-row"><div><label id="storage-label" for="host-storage">Speicherplatz</label><span id="host-storage-value">–</span></div><progress id="host-storage" max="100" value="0"></progress></div>
               </article>
             </div>
-
-            <div class="virtualization-grid">
+            <div class="stats-row" id="stats-section">
+              <button class="stat-card stat-vms" data-open-panel="inventory" type="button">
+                <span class="stat-top"><span class="metric-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-vm"/></svg></span><span class="stat-label">Virtuelle Maschinen</span></span>
+                <strong class="stat-value" id="stat-vms">–</strong>
+                <span class="stat-meta" id="stat-vms-meta">Wird geladen</span>
+              </button>
+              <button class="stat-card stat-endpoints" data-open-panel="fleet_registry" type="button">
+                <span class="stat-top"><span class="metric-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-endpoint"/></svg></span><span class="stat-label">Endpunkte</span></span>
+                <strong class="stat-value" id="stat-endpoints">–</strong>
+                <span class="stat-meta" id="stat-endpoints-meta">Wird geladen</span>
+              </button>
+              <button class="stat-card stat-nodes" data-open-panel="virtualization" type="button">
+                <span class="stat-top"><span class="metric-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-services"/></svg></span><span class="stat-label">Nodes</span></span>
+                <strong class="stat-value" id="stat-nodes">–</strong>
+                <span class="stat-meta" id="stat-nodes-meta">Wird geladen</span>
+              </button>
+              <button class="stat-card stat-policies" data-open-panel="policies" type="button">
+                <span class="stat-top"><span class="metric-icon"><svg class="ui-icon" aria-hidden="true"><use href="#i-policy"/></svg></span><span class="stat-label">Richtlinien</span></span>
+                <strong class="stat-value" id="stat-policies">–</strong>
+                <span class="stat-meta" id="stat-policies-meta">Wird geladen</span>
+              </button>
+            </div>
+            <article class="overview-list">
+              <header class="overview-card-head"><h2>Virtuelle Maschinen</h2><button class="text-link" type="button" data-open-panel="inventory">Alle ansehen <svg class="ui-icon" aria-hidden="true"><use href="#i-right"/></svg></button></header>
+              <div class="overview-list-scroll">
+                <table class="machine-table">
+                  <thead><tr><th scope="col">Maschine</th><th scope="col">VM-ID</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+                  <tbody id="overview-vms"><tr><td colspan="5" class="empty-cell">Inventar wird geladen …</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+            <div class="overview-secondary">
               <article class="card activity-log-card">
                 <div class="card-head">
                   <div>
-                    <span class="eyebrow">Operator Log</span>
-                    <h2>Aktivitaet</h2>
+                    <h2>Aktivität</h2>
                   </div>
                   <button class="button ghost small" id="clear-activity-log" type="button">Leeren</button>
                 </div>
@@ -699,18 +697,17 @@
               <article class="card">
                 <div class="card-head">
                   <div>
-                    <span class="eyebrow">Fleet Telemetry</span>
-                    <h2>Endpoint Status</h2>
+                    <h2>Endpunktstatus</h2>
                   </div>
                   <div class="button-row">
-                    <button class="button ghost small" id="refresh-endpoints" type="button">Refresh</button>
+                    <button class="button ghost small" id="refresh-endpoints" type="button">Aktualisieren</button>
                     <button class="button ghost small" id="export-endpoints-json" type="button">Export</button>
                   </div>
                 </div>
                 <div class="table-wrap compact">
                   <table class="vm-table compact-table">
                     <thead>
-                      <tr><th>Endpoint</th><th>Status</th><th>VM</th><th>Host</th><th>Reported</th></tr>
+                      <tr><th>Endpunkt</th><th>Status</th><th>VM</th><th>Host</th><th>Gemeldet</th></tr>
                     </thead>
                     <tbody id="endpoints-body">
                       <tr><td colspan="5" class="empty-cell">Keine Endpoint-Daten.</td></tr>
@@ -719,25 +716,24 @@
                 </div>
               </article>
 
+            </div>
+            <details class="overview-insights"><summary>Betriebsberichte <svg class="ui-icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <div class="overview-secondary">
               <article class="card">
                 <div class="card-head">
                   <div>
-                    <span class="eyebrow">Zero Trust</span>
-                    <h2>Thin-Client Registry</h2>
-                    <p class="muted-text">Enrolled Geraete mit Hardware, Standort und aktuellem Registry-Status.</p>
+                    <h2>Thin Clients</h2>
                   </div>
                 </div>
                 <div id="fleet-health-summary-panel">
-                  <div class="empty-card">Noch keine Geraete geladen.</div>
+                  <div class="empty-card">Noch keine Geräte geladen.</div>
                 </div>
               </article>
 
               <article class="card">
                 <div class="card-head">
                   <div>
-                    <span class="eyebrow">Smart Scheduler</span>
-                    <h2>Placement Insights</h2>
-                    <p class="muted-text">Node-Hotspots und empfohlene Live-Migrationen fuer den aktuellen Clusterzustand.</p>
+                    <h2>VM-Verteilung</h2>
                   </div>
                 </div>
                 <div id="scheduler-summary-panel">
@@ -748,9 +744,7 @@
               <article class="card">
                 <div class="card-head">
                   <div>
-                    <span class="eyebrow">Chargeback</span>
                     <h2>Kosten pro Abteilung</h2>
-                    <p class="muted-text">Monatliche Chargeback-Sicht mit Budget-Hinweisen und CSV-Export.</p>
                   </div>
                 </div>
                 <div id="cost-dashboard-summary-panel">
@@ -761,9 +755,7 @@
               <article class="card">
                 <div class="card-head">
                   <div>
-                    <span class="eyebrow">Energy &amp; CSRD</span>
                     <h2>Energie und CO2</h2>
-                    <p class="muted-text">Node-Leistungsaufnahme, Monatsverlauf und CSRD-Export fuer Scope-2-Reporting.</p>
                   </div>
                 </div>
                 <div id="energy-dashboard-summary-panel">
@@ -772,6 +764,7 @@
               </article>
             </div>
 
+            </details>
             <div class="virtualization-grid dashboard-infra-grid" hidden>
               <article class="card">
                 <div class="card-head">
@@ -894,11 +887,11 @@
                 <div>
                   <span class="eyebrow">Zero Trust</span>
                   <h2>Thin-Client Registry</h2>
-                  <p class="muted-text">Geraete, Policies, Remediation, System- und OS-Updates ohne Dashboard-Endlosspalte.</p>
+                  <p class="muted-text">Verbundene Geräte, ihr Zustand und ausstehende Updates.</p>
                 </div>
               </div>
               <div id="fleet-health-panel">
-                <div class="empty-card">Noch keine Geraete geladen.</div>
+                <div class="empty-card">Noch keine Geräte geladen.</div>
               </div>
             </article>
 
@@ -1257,7 +1250,7 @@
                   <details class="field field-wide cluster-expert-details">
                     <summary>Manuellen Join-Token-Fallback anzeigen</summary>
                     <div class="settings-form cluster-expert-grid">
-                      <label class="field field-wide"><span>Setup-Code (Automatischer Join)</span><input id="cluster-setup-code-input" type="text" placeholder="Setup-Code vom Zielserver"></input></label>
+                      <label class="field field-wide"><span>Setup-Code (Automatischer Join)</span><input id="cluster-setup-code-input" type="text" placeholder="Setup-Code vom Zielserver"></label>
                       <label class="field field-wide"><span>Join-Token (Manueller Fallback)</span><textarea id="cluster-existing-token" rows="3" placeholder="Token vom Leader einfuegen"></textarea></label>
                       <label class="field"><span>Leader API URL (optional)</span><input id="cluster-existing-leader" type="url" placeholder="aus Token, falls leer"></label>
                       <label class="field"><span>Lokaler Node Name</span><input id="cluster-existing-node" type="text" placeholder="srv2"></label>
@@ -1396,17 +1389,15 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>
                   </div>
                   <div>
-                    <span class="inv-eyebrow">Inventar</span>
-                    <h2 id="inventory-title">VMs und Endpoints verwalten</h2>
-                    <p class="inv-subtitle">Hier siehst du, welche Maschinen laufen, welche warten und welche du gemeinsam steuern kannst.</p>
+                    <h2 id="inventory-title">Maschineninventar</h2>
                   </div>
                 </div>
                 <div class="inv-hero-actions">
                   <div class="inv-view-toggle" id="inv-view-toggle" role="group" aria-label="Ansicht wechseln">
-                    <button class="inv-view-btn inv-view-btn-active" id="inv-view-list" data-view="list" title="Liste" type="button" aria-label="Liste">
+                    <button class="inv-view-btn inv-view-btn-active" id="inv-view-list" aria-pressed="true" data-view="list" title="Liste" type="button" aria-label="Liste">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="3" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>
                     </button>
-                    <button class="inv-view-btn" id="inv-view-grid" data-view="grid" title="Kacheln" type="button" aria-label="Kacheln">
+                    <button class="inv-view-btn" id="inv-view-grid" aria-pressed="false" data-view="grid" title="Kacheln" type="button" aria-label="Kacheln">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     </button>
                   </div>
@@ -1418,41 +1409,34 @@
               </header>
 
               <div class="inventory-metrics" id="inventory-metrics">
-                <div class="metric-pill metric-pill-all"><span>Sichtbar</span><strong id="inv-stat-visible">0</strong><small>passende Maschinen</small></div>
-                <div class="metric-pill metric-pill-running"><span>Laeuft</span><strong id="inv-stat-running">0</strong><small>einsatzbereit</small></div>
-                <div class="metric-pill metric-pill-installing"><span>Beschaeftigt</span><strong id="inv-stat-installing">0</strong><small>Installation/Start</small></div>
-                <div class="metric-pill metric-pill-stopped"><span>Gestoppt</span><strong id="inv-stat-stopped">0</strong><small>ausgeschaltet</small></div>
-                <div class="metric-pill metric-pill-selected"><span>Markiert</span><strong id="inv-stat-selected">0</strong><small id="bulk-selection">0 ausgewaehlt</small></div>
+                <div class="metric-pill metric-pill-all"><span>Sichtbar</span><strong id="inv-stat-visible">0</strong></div>
+                <div class="metric-pill metric-pill-running"><span>Laufend</span><strong id="inv-stat-running">0</strong></div>
+                <div class="metric-pill metric-pill-installing"><span>In Installation</span><strong id="inv-stat-installing">0</strong></div>
+                <div class="metric-pill metric-pill-stopped"><span>Gestoppt</span><strong id="inv-stat-stopped">0</strong></div>
+                <div class="metric-pill metric-pill-selected"><span>Markiert</span><strong id="inv-stat-selected">0</strong><small class="visually-hidden" id="bulk-selection" aria-live="polite">0 ausgewählt</small></div>
               </div>
 
+              <div class="inv-filterbar" role="search" aria-label="Maschinen filtern">
+                <input id="search-input" class="input-search inv-search" type="search" aria-label="Maschinen durchsuchen" placeholder="Name, Node oder VM-ID suchen">
+                <select id="role-filter" class="input-select" aria-label="Rolle filtern">
+                  <option value="all">Alle Rollen</option>
+                  <option value="endpoint">Endpoints</option>
+                  <option value="desktop">Desktops</option>
+                  <option value="other">Andere Rollen</option>
+                </select>
+                <label class="check-label inv-check-pill">
+                  <input id="eligible-only" type="checkbox">
+                  <span>Nur installierbare Ziele</span>
+                </label>
+                <button class="inv-icon-action" id="clear-filters" type="button" title="Filter zurücksetzen" aria-label="Filter zurücksetzen">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg>
+                </button>
+              </div>
               <div class="inv-control-deck">
-                <details class="inv-drawer inv-drawer-filter" open>
-                  <summary>
-                    <span class="inv-drawer-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg></span>
-                    <span><strong>Suchen und filtern</strong><small>Finde eine Maschine nach Name, Node, Rolle oder VM-ID.</small></span>
-                  </summary>
-                  <div class="inv-drawer-body inv-filterbar">
-                    <input id="search-input" class="input-search inv-search" type="search" placeholder="Name, Node, VM-ID oder Host suchen ...">
-                    <select id="role-filter" class="input-select" aria-label="Rolle filtern">
-                      <option value="all">Alle Rollen</option>
-                      <option value="endpoint">Endpoints</option>
-                      <option value="desktop">Desktops</option>
-                      <option value="other">Andere Rollen</option>
-                    </select>
-                    <label class="check-label inv-check-pill">
-                      <input id="eligible-only" type="checkbox">
-                      <span>Nur installierbare Ziele</span>
-                    </label>
-                    <button class="inv-icon-action" id="clear-filters" type="button" title="Filter zuruecksetzen" aria-label="Filter zuruecksetzen">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg>
-                    </button>
-                  </div>
-                </details>
-
                 <details class="inv-drawer">
                   <summary>
                     <span class="inv-drawer-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9V3z"/></svg></span>
-                    <span><strong>Power fuer markierte VMs</strong><small>Starten, stoppen oder neu starten.</small></span>
+                    <span><strong>Gruppenaktionen</strong></span>
                   </summary>
                   <div class="inv-drawer-body inv-action-grid" id="bulk-bar">
                     <button class="inv-menu-action inv-action-start" id="bulk-vm-start" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Starten</span></button>
@@ -1464,7 +1448,7 @@
                 <details class="inv-drawer">
                   <summary>
                     <span class="inv-drawer-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V22a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 1 1 4.2 18l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1A2 2 0 1 1 7.1 4l.1.1a1.7 1.7 0 0 0 1.9.3h.1A1.7 1.7 0 0 0 10 2.8V3a2 2 0 1 1 4 0v-.2a1.7 1.7 0 0 0 1 1.6h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 1 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1A1.7 1.7 0 0 0 21 10h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span>
-                    <span><strong>Wartung fuer markierte VMs</strong><small>Healthcheck, Updates und Laufzeit neu anstossen.</small></span>
+                    <span><strong>Wartung für Auswahl</strong></span>
                   </summary>
                   <div class="inv-drawer-body inv-action-grid inv-action-grid-wide">
                     <button class="inv-menu-action" id="bulk-healthcheck" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg><span>Healthcheck</span></button>
@@ -1479,20 +1463,13 @@
                 <details class="inv-drawer">
                   <summary>
                     <span class="inv-drawer-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span>
-                    <span><strong>Export</strong><small>Aktuelle Ansicht als Datei speichern.</small></span>
+                    <span><strong>Inventar exportieren</strong></span>
                   </summary>
                   <div class="inv-drawer-body inv-action-grid">
                     <button class="inv-menu-action" id="export-inventory-csv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg><span>CSV</span></button>
                     <button class="inv-menu-action" id="export-inventory-json" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18l6-6-6-6"/><path d="M8 6l-6 6 6 6"/></svg><span>JSON</span></button>
                   </div>
                 </details>
-              </div>
-
-              <div class="inv-list-head">
-                <div>
-                  <strong>Maschinen</strong>
-                  <span>Ein Klick auf eine Karte oeffnet die Details.</span>
-                </div>
               </div>
 
               <div class="vm-body vm-body-list" id="inventory-body">
@@ -1520,7 +1497,7 @@
             <!-- Hero -->
             <div class="vdp-hero">
               <div class="vdp-hero-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8 10l4 3 4-3"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m6 10 2 2-2 2m5 0h3"/></svg>
               </div>
               <div class="vdp-hero-meta">
                 <div class="vdp-hero-name-row">
@@ -2173,9 +2150,9 @@
                 <section class="sessions-detail-pane">
                   <h3>Session-Detail</h3>
                   <div id="session-detail-body" class="section-spaced-tight">
-                    <div class="empty-card">Keine Session ausgewaehlt.</div>
+                    <div class="empty-card">Keine Sitzung ausgewählt.</div>
                   </div>
-                </div>
+                </section>
               </div>
             </article>
           </section>
@@ -2425,16 +2402,15 @@
             <article class="card">
               <div class="card-head">
                 <div>
-                  <span class="eyebrow">Server-Einstellungen</span>
-                  <h2>Allgemeine Einstellungen</h2>
+                  <h2>Servereinstellungen</h2>
                 </div>
-                <button class="button ghost small" id="settings-general-refresh" type="button">Refresh</button>
+                <button class="button ghost small" id="settings-general-refresh" type="button">Aktualisieren</button>
               </div>
               <div class="settings-form" id="settings-general-form">
                 <label class="field"><span>Servername</span><input id="sg-server-name" type="text" placeholder="Mein Beagle Server"></label>
                 <label class="field"><span>Hostname</span><input id="sg-hostname" type="text" placeholder="beagle-server"></label>
                 <label class="field"><span>Zeitzone</span><input id="sg-timezone" type="text" placeholder="Europe/Berlin"></label>
-                <label class="field field-wide"><span>Oeffentliche URL</span><input id="sg-public-url" type="url" placeholder="https://mein-server.example.com"></label>
+                <label class="field field-wide"><span>Öffentliche URL</span><input id="sg-public-url" type="url" placeholder="https://mein-server.example.com"></label>
                 <div class="button-row">
                   <button class="button primary" id="settings-general-save" type="button">Speichern</button>
                 </div>
@@ -2651,7 +2627,7 @@
                   <p>Hier siehst du System-Updates, GitHub-Status und Artefakt-Build in einer einzigen Ansicht. Knopf druecken, fertig.</p>
                   <div class="settings-update-hero-meta">
                     <div class="settings-update-hero-chip">
-                      <span>Installiert</span>
+                      <span>In Installation</span>
                       <strong id="update-center-installed-version">—</strong>
                     </div>
                     <div class="settings-update-hero-chip">

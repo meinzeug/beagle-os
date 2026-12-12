@@ -46,109 +46,88 @@ export const BULK_ACTION_BUTTON_IDS = [
 
 export const panelMeta = {
   overview: {
-    eyebrow: 'Beagle Console',
-    title: 'Dashboard',
-    description: 'Live Status, Aktivitaet und Infrastruktur-Telemetrie auf einen Blick.'
+    title: 'Systemübersicht',
+    description: ''
   },
   inventory: {
-    eyebrow: 'Compute',
-    title: 'VMs & Endpoints',
-    description: 'Aktive Beagle-VMs verwalten: Filter, Bulk Actions und Detailansicht.'
+    title: 'Virtuelle Maschinen',
+    description: 'Zustand, Konfiguration und Konsolen deiner VMs.'
   },
   virtualization: {
-    eyebrow: 'Compute',
     title: 'Nodes',
-    description: 'Provider-neutrale Sicht auf Compute, Persistenz und Netz-Bridges.'
+    description: 'Rechenleistung, Datenträger und Netzwerk der Hosts.'
   },
   cluster: {
-    eyebrow: 'Datacenter',
     title: 'Cluster',
-    description: 'Cluster-Status mit Knoten-Health, Kapazitaet und VM-Verteilung.'
+    description: 'Status, Kapazität und VM-Verteilung der Cluster-Knoten.'
   },
   provisioning: {
-    eyebrow: 'Compute',
     title: 'VM erstellen',
-    description: 'Provider-neutrale Provisioning-Contracts mit Verlauf der letzten Requests.'
+    description: 'Desktops einrichten und Installationen verfolgen.'
   },
   policies: {
-    eyebrow: 'Pools & Sessions',
-    title: 'Pools & Policies',
-    description: 'Desktop-Pools, Zuweisungen, Profile und Prioritaeten fuer die Beagle-Flotte verwalten.'
+    title: 'Pools & Richtlinien',
+    description: 'Desktop-Pools, Zuweisungen und Betriebsrichtlinien.'
   },
   fleet_registry: {
-    eyebrow: 'Thin Clients',
-    title: 'Thin-Client Registry',
-    description: 'Enrolled Geraete, MDM-Policies, Drift, Remediation und Wipe-Status zentral steuern.'
+    title: 'Thin Clients',
+    description: 'Registrierte Geräte, Richtlinien und Updates.'
   },
   scheduler: {
-    eyebrow: 'Operations',
     title: 'Scheduler',
-    description: 'Placement, Prewarm, Heatmaps und Rebalance-Empfehlungen fuer den aktuellen Cluster.'
+    description: 'Platzierung, Vorwärmung und Lastverteilung im Cluster.'
   },
   costs: {
-    eyebrow: 'FinOps',
     title: 'Kosten',
-    description: 'Chargeback, Kostenmodell, Budgets und kostenintensive VMs als eigene Arbeitsflaeche.'
+    description: 'VM-Kosten, Budgets und Abrechnung nach Abteilung.'
   },
   energy: {
-    eyebrow: 'Energy',
     title: 'Energie & CO2',
-    description: 'Node-Leistungsaufnahme, CO2-Verlauf, Green Hours und CSRD-Export.'
+    description: 'Leistungsaufnahme, CO₂-Verlauf und Nachhaltigkeitsberichte.'
   },
   iam: {
-    eyebrow: 'Identity',
-    title: 'Users & Roles',
-    description: 'Konsolen-Anmeldung, RBAC und Sessions zentral steuern.'
+    title: 'Benutzer & Rollen',
+    description: 'Konten, Zugriffsrechte und Anmeldesitzungen.'
   },
   audit: {
-    eyebrow: 'Operations',
     title: 'Audit',
-    description: 'Audit-Events filtern, live pruefen und Compliance-Reports als JSON oder CSV abrufen.'
+    description: 'Ereignisse durchsuchen und Prüfberichte exportieren.'
   },
   settings_general: {
-    eyebrow: 'Platform',
     title: 'Allgemein',
-    description: 'Servername, Hostname, Zeitzone und oeffentliche URL konfigurieren.'
+    description: 'Servername, Zeitzone und öffentliche Adresse.'
   },
   settings_security: {
-    eyebrow: 'Platform',
     title: 'Sicherheit & TLS',
     description: 'TLS-Zertifikate, Passwort-Richtlinien und Session-Konfiguration.'
   },
   settings_firewall: {
-    eyebrow: 'Network',
     title: 'Firewall',
     description: 'UFW-Firewall-Regeln verwalten und Ports freigeben.'
   },
   settings_network: {
-    eyebrow: 'Network',
     title: 'Interfaces & DNS',
     description: 'Netzwerkschnittstellen, DNS-Server und Gateway-Konfiguration.'
   },
   settings_services: {
-    eyebrow: 'Operations',
     title: 'Dienste',
-    description: 'Beagle-Systemdienste ueberwachen und neu starten.'
+    description: 'Status und Steuerung der Beagle-Systemdienste.'
   },
   settings_updates: {
-    eyebrow: 'Operations',
     title: 'System-Updates',
-    description: 'Verfuegbare Paket-Updates pruefen und installieren.'
+    description: 'Verfügbare Aktualisierungen für den Server.'
   },
   settings_backup: {
-    eyebrow: 'Operations',
     title: 'Backup & Recovery',
     description: 'Automatische Sicherung der Beagle-Konfiguration verwalten.'
   },
   settings_webhooks: {
-    eyebrow: 'Operations',
     title: 'Webhooks',
     description: 'Externe Integrationen via Events und HMAC-signierten HTTP-POSTs anbinden.'
   },
   sessions: {
-    eyebrow: 'Beagle OS 7.0',
-    title: 'Sessions',
-    description: 'Aktive Streaming-Sessions mit Live-Telemetrie und Endpoint-Zuordnung.'
+    title: 'Sitzungen',
+    description: 'Aktive Desktop-Verbindungen und zugehörige Endpunkte.'
   }
 };
 

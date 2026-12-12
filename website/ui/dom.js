@@ -47,7 +47,7 @@ export function formatDate(value) {
   if (Number.isNaN(date.getTime())) {
     return String(value);
   }
-  return date.toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+  return date.toLocaleString(document.documentElement.lang || 'de', { dateStyle: 'short', timeStyle: 'short' });
 }
 
 export function formatGiB(value) {

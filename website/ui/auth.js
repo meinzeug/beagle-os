@@ -73,7 +73,9 @@ export function configureAuthUi(nextHooks) {
 }
 
 export function setSessionTokens(accessToken, refreshToken) {
-  state.token = String(accessToken || '').trim();
+  const next = String(accessToken || '').trim();
+  if (state.token && state.token !== next) uiHooks.disconnectLiveUpdates();
+  state.token = next;
   state.refreshToken = String(refreshToken || '').trim();
   if (state.token) {
     writeStoredToken(state.token);
@@ -224,17 +226,10 @@ export function refreshAccessToken() {
       if (!response.ok) {
         throw new Error(payload.error || ('HTTP ' + response.status));
       }
-      state.token = String(payload.access_token || '').trim();
-      if (!state.token) {
-        throw new Error('no access token in refresh response');
-      }
-      if (payload.refresh_token) {
-        state.refreshToken = String(payload.refresh_token).trim();
-        writeStoredRefreshToken(state.refreshToken);
-      }
-      writeStoredToken(state.token);
+      const token = String(payload.access_token || '').trim();
+      if (!token) throw new Error('no access token in refresh response');
       state.user = payload.user || state.user;
-      uiHooks.connectLiveUpdates();
+      setSessionTokens(token, payload.refresh_token || state.refreshToken);
       uiHooks.updateSessionChrome();
       return state.token;
     });
@@ -293,10 +288,10 @@ export function updateConnectButton() {
   if (isAuthLocked()) {
     const remaining = Math.max(0, Math.ceil((state.authLockUntil - Date.now()) / 1000));
     btn.disabled = true;
-    btn.textContent = t('auth.locked_button', { seconds: remaining });
+    qs('connect-label').textContent = t('auth.locked_button', { seconds: remaining });
   } else {
     btn.disabled = false;
-    btn.textContent = t('action.connect');
+    qs('connect-label').textContent = t('action.connect');
   }
 }
 
@@ -332,16 +327,8 @@ export function recordAuthFailure() {
 
 export function saveToken() {
   const input = qs('api-token');
-  state.token = input ? String(input.value || '').trim() : '';
-  state.refreshToken = '';
   state.user = null;
-  if (state.token) {
-    writeStoredToken(state.token);
-    clearStoredRefreshToken();
-  } else {
-    clearStoredToken();
-    clearStoredRefreshToken();
-  }
+  setSessionTokens(input?.value, '');
 }
 
 export function loginWithCredentials(username, password) {
@@ -376,17 +363,12 @@ export function loginWithCredentials(username, password) {
         }
         throw new Error(payload.error || ('HTTP ' + response.status));
       }
-      state.token = String(payload.access_token || '').trim();
-      state.refreshToken = String(payload.refresh_token || '').trim();
+      const token = String(payload.access_token || '').trim();
+      const refresh = String(payload.refresh_token || '').trim();
+      if (!token) throw new Error(t('auth.no_access_token'));
+      if (!refresh) throw new Error(t('auth.no_refresh_token'));
       state.user = payload.user || null;
-      if (!state.token) {
-        throw new Error(t('auth.no_access_token'));
-      }
-      if (!state.refreshToken) {
-        throw new Error(t('auth.no_refresh_token'));
-      }
-      writeStoredToken(state.token);
-      writeStoredRefreshToken(state.refreshToken);
+      setSessionTokens(token, refresh);
       try {
         localStorage.setItem('beagle.auth.username', safeUsername);
       } catch (error) {
@@ -407,54 +389,44 @@ export function loginWithCredentials(username, password) {
   return loginInFlight;
 }
 
+function providerUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value, window.location.href);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function renderIdentityProviderMethods() {
-  const listNode = qs('auth-provider-methods');
-  if (!listNode) {
-    return;
-  }
-  const providers = Array.isArray(state.identityProviders) ? state.identityProviders : [];
-  if (!providers.length) {
-    listNode.innerHTML = '<div class="auth-method-item is-muted">' + t('auth.local_only') + '</div>';
-    return;
-  }
-
-  const cards = providers.map((provider) => {
+  const list = qs('auth-provider-methods');
+  if (!list) return;
+  list.replaceChildren();
+  for (const provider of state.identityProviders) {
     const type = String(provider.type || provider.id || '').trim().toLowerCase();
-    const label = String(provider.label || type || 'Provider').trim();
-    const description = String(provider.description || '').trim();
-    const enabled = provider.enabled !== false;
-    const loginUrl = String(provider.login_url || '').trim();
-    const metadataUrl = String(provider.metadata_url || '').trim();
-    const actionLabel = type === 'local' ? t('auth.provider.local') : (enabled && loginUrl ? t('auth.provider.redirect') : t('auth.provider.unavailable'));
-    const extraAction = type === 'saml' && metadataUrl
-      ? '<a class="button ghost auth-method-action" href="' + metadataUrl.replace(/"/g, '&quot;') + '" download="beagle-sp-metadata.xml">SP-Metadata</a>'
-      : '';
-    return [
-      '<div class="auth-method-item">',
-      '<div class="auth-method-copy">',
-      '<strong>' + label + '</strong>',
-      '<span>' + (description || t('auth.provider.configured')) + '</span>',
-      '</div>',
-      '<div class="auth-method-actions">',
-      '<button type="button" class="button ghost auth-method-action" data-provider-id="' + String(provider.id || type || '') + '"',
-      enabled ? '' : ' disabled',
-      loginUrl ? ' data-provider-login-url="' + loginUrl.replace(/"/g, '&quot;') + '"' : '',
-      '>' + actionLabel + '</button>',
-      extraAction,
-      '</div>',
-      '</div>'
-    ].join('');
-  }).join('');
-  listNode.innerHTML = cards;
-
-  listNode.querySelectorAll('.auth-method-action[data-provider-login-url]').forEach((node) => {
-    node.addEventListener('click', () => {
-      const url = String(node.getAttribute('data-provider-login-url') || '').trim();
-      if (url) {
-        window.location.href = url;
-      }
-    });
-  });
+    if (type === 'local') continue;
+    const login = provider.enabled !== false && providerUrl(provider.login_url);
+    const metadata = type === 'saml' && providerUrl(provider.metadata_url);
+    if (!login && !metadata) continue;
+    if (login) {
+      const link = document.createElement('a');
+      link.className = 'button ghost';
+      link.href = login;
+      link.textContent = 'Mit ' + (provider.label || type.toUpperCase()) + ' anmelden';
+      if (provider.description) link.title = provider.description;
+      list.append(link);
+    }
+    if (metadata) {
+      const link = document.createElement('a');
+      link.className = 'text-link';
+      link.href = metadata;
+      link.download = 'beagle-sp-metadata.xml';
+      link.textContent = 'SAML-Metadaten herunterladen';
+      list.append(link);
+    }
+  }
+  qs('auth-methods').hidden = !list.childElementCount;
 }
 
 export function loadIdentityProviders() {

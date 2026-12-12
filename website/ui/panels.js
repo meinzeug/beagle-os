@@ -13,6 +13,7 @@ const panelHooks = {
   loadAuditPanel() {},
   loadAuditExportTargets() {},
   loadAuditFailureQueue() {},
+  stopDetailMetrics() {},
   renderActivePanel() {}
 };
 
@@ -23,10 +24,9 @@ export function configurePanels(nextHooks) {
 export function applyTitle() {
   const title = String(config.title || 'Beagle OS Web UI');
   document.title = title;
-  const heading = document.querySelector('.app-header h1');
-  if (heading) {
-    heading.textContent = title;
-  }
+  document.querySelectorAll('.console-hostname').forEach(node => {
+    node.textContent = window.location.host;
+  });
 }
 
 export function consumeTokenFromLocation() {
@@ -70,7 +70,7 @@ export function parseAppHash() {
   };
 }
 
-export function syncHash() {
+export function syncHash(push = false) {
   const params = new URLSearchParams();
   if (state.activePanel && state.activePanel !== 'overview') {
     params.set('panel', state.activePanel);
@@ -78,14 +78,16 @@ export function syncHash() {
   if (state.activePanel === 'inventory' && state.selectedVmid) {
     params.set('vmid', String(state.selectedVmid));
   }
-  if (state.activePanel === 'inventory' && state.activeDetailPanel && state.activeDetailPanel !== 'summary') {
+  if (state.activePanel === 'inventory' && state.selectedVmid && state.activeDetailPanel && state.activeDetailPanel !== 'summary') {
     params.set('detail', state.activeDetailPanel);
   }
   const next = params.toString();
   const current = String(window.location.hash || '').replace(/^#/, '');
   if (current !== next) {
     if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + (next ? '#' + next : ''));
+      const url = window.location.pathname + window.location.search + (next ? '#' + next : '');
+      if (push) window.history.pushState(null, '', url);
+      else window.history.replaceState(null, '', url);
     } else {
       window.location.hash = next;
     }
@@ -94,27 +96,7 @@ export function syncHash() {
 
 export function updateSessionChrome() {
   const chip = qs('session-chip');
-  const sidebarBtn = qs('open-connect-modal');
-  if (chip) {
-    if (!state.token) {
-      chip.textContent = 'Nicht verbunden';
-    } else if (state.user && state.user.username) {
-      chip.textContent = 'Angemeldet: ' + String(state.user.username);
-    } else {
-      chip.textContent = 'Verbunden';
-    }
-  }
-  if (sidebarBtn) {
-    if (state.token) {
-      sidebarBtn.textContent = 'Abmelden';
-      sidebarBtn.classList.remove('primary');
-      sidebarBtn.classList.add('ghost');
-    } else {
-      sidebarBtn.textContent = 'Anmelden';
-      sidebarBtn.classList.remove('ghost');
-      sidebarBtn.classList.add('primary');
-    }
-  }
+  if (chip) chip.textContent = state.user?.username || (state.token ? 'Verbunden' : 'Abgemeldet');
 }
 
 export function setAuthMode(connected) {
@@ -131,11 +113,19 @@ export function setAuthMode(connected) {
 
 export function setBanner(message, tone) {
   const node = qs('auth-status');
-  if (!node) {
-    return;
+  if (node) {
+    node.className = 'banner ' + String(tone || 'info');
+    node.textContent = message;
+    node.hidden = !message;
   }
-  node.className = 'banner ' + String(tone || 'info');
-  node.textContent = message;
+  for (const id of ['auth-feedback', 'onboarding-feedback']) {
+    const feedback = qs(id);
+    if (!feedback) continue;
+    const visible = Boolean(message) && ['warn', 'danger'].includes(tone) && !feedback.closest('.modal').hidden;
+    feedback.textContent = visible ? message : '';
+    feedback.hidden = !visible;
+    feedback.dataset.tone = String(tone || 'info');
+  }
 }
 
 function setModalState(modal, open) {
@@ -243,7 +233,10 @@ export function setActivePanel(panelName, options) {
   const next = panelMeta[panelName] ? panelName : 'overview';
   if (next !== state.activePanel) {
     closeTransientModalsForNavigation();
+    window.scrollTo(0, 0);
   }
+  const leavingDetail = state.selectedVmid && (next !== 'inventory' || !opts.preserveInventorySelection);
+  const changed = next !== state.activePanel || leavingDetail;
   state.activePanel = next;
   try {
     localStorage.setItem('beagle.ui.activePanel', next);
@@ -251,24 +244,30 @@ export function setActivePanel(panelName, options) {
     void error;
   }
   document.querySelectorAll('[data-panel]').forEach((node) => {
-    node.classList.toggle('nav-item-active', node.getAttribute('data-panel') === next);
+    const current = node.getAttribute('data-panel') === next;
+    node.classList.toggle('nav-item-active', current);
+    if (current) {
+      node.setAttribute('aria-current', 'page');
+      const group = node.closest('.nav-group');
+      if (group) group.open = true;
+    } else {
+      node.removeAttribute('aria-current');
+    }
   });
   document.querySelectorAll('[data-panel-section]').forEach((node) => {
     const sectionPanel = node.getAttribute('data-panel-section');
     node.classList.toggle('panel-section-active', sectionPanel === next);
   });
-  // When switching to inventory, ensure the list is visible and detail page is hidden
-  if (next === 'inventory') {
-    const detailPage = document.getElementById('vm-detail-page');
-    const listSection = document.getElementById('inventory-section');
-    if (!opts.preserveInventorySelection) {
-      state.selectedVmid = null;
-      if (listSection) { listSection.hidden = false; listSection.classList.add('panel-section-active'); }
-      if (detailPage)  { detailPage.hidden = true;   detailPage.classList.remove('panel-section-active'); }
-    }
+  if (leavingDetail) {
+    state.selectedVmid = null;
+    panelHooks.stopDetailMetrics();
+    const detail = qs('vm-detail-page');
+    detail.hidden = true;
+    detail.classList.remove('panel-section-active');
+    qs('inventory-section').hidden = false;
   }
   const meta = panelMeta[next] || panelMeta.overview;
-  text('panel-eyebrow', meta.eyebrow);
+  text('panel-crumb', next === 'overview' ? 'Übersicht' : meta.title);
   text('panel-title', meta.title);
   text('panel-description', meta.description);
   if (next.indexOf('settings_') === 0) {
@@ -288,7 +287,7 @@ export function setActivePanel(panelName, options) {
   Promise.resolve(panelHooks.renderActivePanel(next)).catch((error) => {
     void error;
   });
-  syncHash();
+  if (!opts.fromHash) syncHash(changed);
 }
 
 export function setActiveDetailPanel(panelName) {
@@ -485,5 +484,6 @@ export function closeAccountMenu() {
   const shell = accountShell();
   if (shell) {
     shell.classList.remove('menu-open');
+    qs('avatar-toggle')?.setAttribute('aria-expanded', 'false');
   }
 }

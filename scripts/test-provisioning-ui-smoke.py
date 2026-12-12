@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 @dataclass
@@ -26,6 +26,7 @@ class MockState:
                 "node": "beagle-0",
                 "status": "running",
                 "profile": {
+                    "beagle_role": "desktop",
                     "vmid": 120,
                     "name": "baseline-vm",
                     "node": "beagle-0",
@@ -63,6 +64,10 @@ def _route_api(route, state: MockState) -> bool:
 
     path = _api_path(request.url)
     state.seen_api_calls.append(f"{method} {path}")
+
+    if path == "/events/stream" and method == "GET":
+        route.fulfill(status=200, content_type="text/event-stream", body="event: hello\ndata: {}\n\n")
+        return True
 
     if path == "/auth/me" and method == "GET":
         route.fulfill(status=200, content_type="application/json", body=_ok({"user": {"username": "admin", "role": "admin", "permissions": ["*"]}}))
@@ -286,11 +291,9 @@ def run(args: argparse.Namespace) -> int:
         page.add_init_script(_browser_common_shim())
 
         page.goto(args.base_url, wait_until="domcontentloaded", timeout=args.timeout_ms)
-        page.wait_for_selector("#api-token", timeout=args.timeout_ms)
-        page.fill("#auth-username", "")
-        page.fill("#auth-password", "")
+        page.click(".login-options summary", timeout=args.timeout_ms)
         page.fill("#api-token", state.token)
-        page.click("#connect-button")
+        page.click("#connect-with-token")
 
         deadline = time.monotonic() + (args.timeout_ms / 1000.0)
         while time.monotonic() < deadline:
@@ -304,6 +307,24 @@ def run(args: argparse.Namespace) -> int:
                 "dashboard did not leave auth-only mode after login; "
                 f"banner={banner_text!r}; body_classes={body_classes!r}; api_calls={state.seen_api_calls!r}"
             )
+
+        expect(page.locator("#stat-vms")).to_have_text("1")
+        expect(page.locator("#host-cpu-value")).to_have_text("10 %")
+        expect(page.locator("#host-memory-value")).to_have_text("Keine Daten")
+        expect(page.locator("#host-memory")).to_be_hidden()
+        page.locator("#overview-vms .machine-name").click()
+        expect(page.locator("#detail-title")).to_have_text("baseline-vm")
+        expect(page.locator("#inventory-section")).to_be_hidden()
+        page.go_back()
+        expect(page.locator("#overview-section")).to_be_visible()
+        expect(page.locator("#vm-detail-page")).to_be_hidden()
+        page.keyboard.press("Control+k")
+        page.locator("#command-search").fill("VM 120")
+        expect(page.locator("#command-results [role=option]")).to_have_count(1)
+        page.keyboard.press("Enter")
+        expect(page.locator("#vm-detail-page")).to_be_visible()
+        page.locator("#vdp-back").click()
+        expect(page.locator("#inventory-body .vm-card")).to_have_count(1)
 
         page.evaluate(
             """() => {

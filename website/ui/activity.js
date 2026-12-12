@@ -18,6 +18,8 @@ const activityHooks = {
 };
 
 const activityLog = [];
+const actionLabels = { 'live-connect': 'Live-Verbindung hergestellt', 'live-reconnect': 'Verbindung wird erneuert' };
+const resultLabels = { ok: 'OK', warn: 'Hinweis', error: 'Fehler' };
 
 export function configureActivity(nextHooks) {
   Object.assign(activityHooks, nextHooks || {});
@@ -37,6 +39,11 @@ export function addToActivityLog(action, vmid, result, message) {
   renderActivityLog();
 }
 
+export function clearActivityLog() {
+  activityLog.length = 0;
+  renderActivityLog();
+}
+
 export function renderActivityLog() {
   const body = qs('activity-log-body');
   if (!body) {
@@ -50,9 +57,9 @@ export function renderActivityLog() {
     const tone = entry.result === 'ok' ? 'ok' : entry.result === 'warn' ? 'warn' : 'muted';
     return '<tr>' +
       '<td class="vm-sub">' + escapeHtml(formatDate(new Date(entry.ts))) + '</td>' +
-      '<td>' + escapeHtml(entry.action) + '</td>' +
+      '<td>' + escapeHtml(actionLabels[entry.action] || entry.action) + '</td>' +
       '<td>' + (entry.vmid ? escapeHtml(String(entry.vmid)) : '–') + '</td>' +
-      '<td>' + chip(entry.result, tone) + '</td>' +
+      '<td>' + chip(resultLabels[entry.result] || entry.result, tone) + '</td>' +
       '</tr>';
   }).join('');
 }
@@ -127,9 +134,9 @@ export function updateAutoRefreshButton() {
   }
   if (state.autoRefresh) {
     btn.textContent = t('auto_refresh.on');
-    btn.className = 'button ghost';
+    btn.setAttribute('aria-pressed', 'true');
   } else {
     btn.textContent = t('auto_refresh.off');
-    btn.className = 'button paused';
+    btn.setAttribute('aria-pressed', 'false');
   }
 }

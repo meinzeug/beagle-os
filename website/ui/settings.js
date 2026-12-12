@@ -680,12 +680,8 @@ export function isAdminRole() {
 
 export function updateSettingsVisibility() {
   const show = isAdminRole();
-  const label = qs('settings-section-label');
-  if (label) {
-    label.style.display = show ? 'block' : 'none';
-  }
-  document.querySelectorAll('.sidebar-admin-item').forEach((btn) => {
-    btn.style.display = show ? 'flex' : 'none';
+  document.querySelectorAll('.sidebar-admin-item, .admin-group').forEach(item => {
+    item.hidden = !show;
   });
   if (!show) {
     lastSettingsVisibilityPanel = '';
