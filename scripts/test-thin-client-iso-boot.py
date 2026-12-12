@@ -19,6 +19,7 @@ READY = b"BEAGLE_MEDIA_43_READY"
 CHECK = (
     b"test -x /usr/local/bin/beagle-stream-client && "
     b"test -x /usr/local/bin/beagle-netbridge-agent && "
+    b"grep -qw systemd.ssh_auto=no /proc/cmdline && "
     b"test ! -e /usr/bin/hostname.distrib && "
     b"test ! -e /usr/sbin/start-stop-daemon.distrib && "
     b"test \"$(hostname)\" = \"$(uname -n)\" && "
@@ -29,7 +30,7 @@ CHECK = (
     b"echo BEAGLE_MEDIA_$((41+2))_READY || echo BEAGLE_MEDIA_$((41+2))_FAILED\n"
 )
 BOOT_ERRORS = (b"Unknown command `if'", b"error: no suitable video mode found", b"Kernel panic",
-               b"Unable to find a medium", b"BEAGLE_MEDIA_43_FAILED")
+               b"Unable to find a medium", b"systemd-ssh-generator failed with exit status", b"BEAGLE_MEDIA_43_FAILED")
 
 
 def windows_boot_disk(iso: Path, work: Path) -> Path:

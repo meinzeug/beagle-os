@@ -80,7 +80,7 @@ def test_default_usb_and_installed_boot_entries_show_real_boot_progress() -> Non
     windows_installer = WINDOWS_USB_INSTALLER.read_text(encoding="utf-8")
     build_script = BUILD_SCRIPT.read_text(encoding="utf-8")
 
-    visible_args = "loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=1 consoleblank=0"
+    visible_args = "loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=1 consoleblank=0"
     assert visible_args in writer
     assert visible_args in local_installer
     assert visible_args in windows_installer
@@ -362,3 +362,17 @@ STATUS=masked normalize_boot_services
 grep -Fxq 'unmask getty@tty1.service' "$log"
 """
     subprocess.run(["bash", "-c", test, "test", RUNTIME_SYSTEMD_BOOTSTRAP.parent, tmp_path], check=True)
+
+
+def test_live_boot_defers_dhcp_and_avoids_implicit_vsock_ssh_on_devices_without_a_cid() -> None:
+    for source in (
+        BUILD_SCRIPT, WRITE_STAGE,
+        ROOT / "thin-client-assistant/usb/pve-thin-client-local-installer.sh",
+        ROOT / "thin-client-assistant/usb/pve-thin-client-usb-installer.ps1",
+        ROOT / "thin-client-assistant/live-build/auto/config",
+    ):
+        text = source.read_text(encoding="utf-8")
+        assert "ip=dhcp" not in text, source
+        args = [line for line in text.splitlines() if "systemd.gpt_auto=0" in line]
+        assert args and all("systemd.ssh_auto=no" in line for line in args), source
+    assert "ssh.service" in BUILD_SCRIPT.read_text(encoding="utf-8")

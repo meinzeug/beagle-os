@@ -1838,7 +1838,9 @@ PY
 
 boot_ip_arg() {
   if [[ "$NETWORK_MODE" == "dhcp" ]]; then
-    printf 'ip=dhcp'
+    # The local disk is available without networking. Let the runtime choose
+    # the network and apply the saved Ethernet or Wi-Fi configuration.
+    printf 'ip=none'
     return 0
   fi
 
@@ -1859,7 +1861,7 @@ write_grub_cfg() {
   local irq_args_legacy="nomodeset irqpoll noapic nolapic"
   local ryzen_usb_args="usbcore.autosuspend=-1 idle=nomwait processor.max_cstate=1"
   local live_args="live-media-timeout=30 ignore_uuid ${ryzen_usb_args}"
-  local visible_boot_args="loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=1 consoleblank=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0"
+  local visible_boot_args="loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=1 consoleblank=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0"
 
   cat > "$TARGET_MOUNT/boot/grub/grub.cfg" <<EOF
 if [ "\$grub_platform" = "pc" ]; then
@@ -1887,31 +1889,31 @@ menuentry 'Beagle OS Gaming' {
 
 menuentry 'Beagle OS Desktop (safe mode)' {
   search --no-floppy --fs-uuid --set=root $root_uuid
-  linux /live/current/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/current $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
+  linux /live/current/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/current $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
   initrd /live/current/initrd.img
 }
 
 menuentry 'Beagle OS Desktop (legacy IRQ mode)' {
   search --no-floppy --fs-uuid --set=root $root_uuid
-  linux /live/current/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/current $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_legacy
+  linux /live/current/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/current $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_legacy
   initrd /live/current/initrd.img
 }
 
 menuentry 'Beagle OS Desktop (copy to RAM compatibility mode)' {
   search --no-floppy --fs-uuid --set=root $root_uuid
-  linux /live/current/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/current $live_args toram loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
+  linux /live/current/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/current $live_args toram loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
   initrd /live/current/initrd.img
 }
 
 menuentry 'Beagle OS (Slot A fallback)' {
   search --no-floppy --fs-uuid --set=root $root_uuid
-  linux /live/a/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/a $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
+  linux /live/a/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/a $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
   initrd /live/a/initrd.img
 }
 
 menuentry 'Beagle OS (Slot B fallback)' {
   search --no-floppy --fs-uuid --set=root $root_uuid
-  linux /live/b/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/b $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
+  linux /live/b/vmlinuz boot=live components username=thinclient hostname=$HOSTNAME_VALUE live-media=/dev/disk/by-uuid/$root_uuid live-media-path=/live/b $live_args loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime pve_thin_client.client_mode=desktop $irq_args_safe
   initrd /live/b/initrd.img
 }
 EOF
