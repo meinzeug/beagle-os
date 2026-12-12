@@ -122,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
                 # A stale plan, interrupted upload or dropped client must never
                 # publish an empty/reused generation merely because stdin closed.
                 if proc.poll() is None:
-                    proc.kill()
+                    proc.terminate()
                 if not proc.stdin.closed:
                     try:
                         proc.stdin.close()

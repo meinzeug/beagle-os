@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -177,7 +178,17 @@ def publish(folder, kind, plan_only=False):
     active_records = {**keep, **incoming}
     available = {(sha, size): (current / n).resolve(strict=True) for n, (sha, size) in previous.items()}
     missing = {sha: (n, size) for n, (sha, size) in incoming.items() if (sha, size) not in available}
-    required = sum(size for _, size in missing.values()) + 1024**3
+    # Different executable modes need separate inodes even for identical
+    # bytes. Count all such copies conservatively before reading any payload.
+    additional_modes = 0
+    if kind == "updates":
+        for name, (sha, size) in incoming.items():
+            src = ((current / name).resolve(strict=True) if previous.get(name) == [sha, size]
+                   else available.get((sha, size)))
+            source_executable = bool(src.stat().st_mode & 0o111) if src else missing[sha][0].endswith(".sh")
+            if source_executable != name.endswith(".sh"):
+                additional_modes += size
+    required = sum(size for _, size in missing.values()) + additional_modes + (len(active_records) + 32) * 8192 + 1024**3
     free = shutil.disk_usage(folder).free
     require(free >= required, f"need {required} bytes including a 1 GiB operating reserve, {free} available; increase disk capacity and retry")
     if plan_only:
@@ -213,7 +224,12 @@ def publish(folder, kind, plan_only=False):
         shutil.rmtree(current.parent)
 
 
+def abort_publication(signum, frame):
+    raise SystemExit(1)
+
+
 def main():
+    signal.signal(signal.SIGTERM, abort_publication)
     os.umask(0o022)
     command = os.environ.get("SSH_ORIGINAL_COMMAND", "")
     scope = sys.argv[1]
