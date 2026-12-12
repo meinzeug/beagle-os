@@ -54,17 +54,17 @@ Beagle OS is a standalone on-prem desktop virtualization and streaming platform:
 - Web console, control plane, runtime services, endpoint OS, and BeagleStream paths exist in the repo.
 - BeagleStream release artifacts are integrated through `latest/download` defaults with checksum support.
 - TC/VM100 stream lifecycle fixes from 2026-05-29 are reproducible in the repo and hot-validated on the TC/VM100 path.
+- The [second-host VM restore](runbooks/backup-restore.md) and [host rollback](runbooks/rollback.md) have recorded boot and disk-integrity evidence.
+- The unchanged [8.3.21 server ISO candidate](runbooks/server-iso-abnahme-2026-12-12.md) installed onto a blank disk and reached dashboard login after reboot.
 
 ## What Is Not Done Yet
 
 These remain open until the corresponding LastHope/checklist evidence is produced:
 
-- R1 clean install on a blank host from current release artifacts.
+- R1 approval of the publicly distributed stable ISO on a blank host.
 - New VM provisioning from WebUI through firstboot/reboot/desktop without manual hotfix.
 - Cold-boot BeagleStream E2E from fresh payload/TC without hotpatch.
-- WireGuard stream latency measurements.
-- Backup/restore of a real VM disk on a fresh or second host.
-- Update and rollback proof from release artifacts.
+- Direct-versus-WireGuard overhead at the target thresholds. The loaded-path desktop measurements are in the [two-host acceptance report](runbooks/mehrhost-abnahme-2026-12-12.md).
 - Two-host join/drain/failover/session-handover gates.
 - Security review and remaining OIDC/SCIM/debug-secret hardening.
 - GPU/NVENC/VFIO/vGPU hardware gates.

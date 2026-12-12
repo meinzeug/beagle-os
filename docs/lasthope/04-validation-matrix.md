@@ -25,7 +25,7 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 | Firstboot/Callback/Reboot | Provisioning-State + Guest-Journal | offen |
 | Desktop-Login | noVNC oder Stream | offen |
 | Thinclient-Live-USB | echter Boot + IP + Enrollment | offen |
-| BeagleStream | sichtbarer Desktop ueber Broker/WireGuard | PASS live mehrfach: 2026-05-07 Baseline, 2026-05-28/29 VM100 + TC `192.168.178.30`; cold-boot/fresh-payload ohne Hotpatch bleibt als D2-Gate offen |
+| BeagleStream | sichtbarer Desktop ueber Broker/WireGuard | PASS live mehrfach: 2026-05-07 Baseline, 2026-05-28/29 VM100 + TC `192.168.178.30`; am 2026-12-12 alle 96 Farbwechsel auf dem physischen Thinclient empfangen ([Messung](../runbooks/thinclient-abnahme-2026-12-12.md)). Kaltstart mit frischem Payload bleibt als D2-Gate offen |
 | Backup/Restore Single-Host | Restore-Protokoll | VM 298 im Standardpfad wiederhergestellt, Einzeldatei per API geladen, identische Disk-Prüfsummen. [Abnahme](../runbooks/backup-restore.md) |
 
 ## E2 - Zwei-Host Pilot

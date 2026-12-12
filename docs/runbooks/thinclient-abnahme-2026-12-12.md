@@ -57,6 +57,29 @@ für die letzten 24 Stunden. Im selben Browserlauf lieferten sowohl der
 ungefilterte Bericht als auch der anschließend angeforderte Filter HTTP 200.
 Chrome meldete bei diesem Lauf keinen JavaScript-Fehler.
 
+In einer weiteren Chrome-Sitzung beantwortete der Test ausschließlich
+Berichtsanfragen dieses Browsers vorübergehend mit HTTP 504. Das Dashboard
+zeigte den Fehler und die Schaltfläche zum Wiederholen. Beim Klick lieferte
+`srv1` HTTP 200 und acht gefilterte Ereignisse. Chrome erfasste keinen
+unbehandelten JavaScript-Fehler.
+
+## Bild und Dienste am physischen Thinclient über mehrere Stunden
+
+Zwischen 13:28:57 und 16:49:00 UTC zeigte VM100 zu acht Zeitpunkten je
+zwölf definierte Farbwechsel in einem kleinen X11-Fenster. Der physische
+Thinclient las einen einzelnen Bildpunkt aus seinem dekodierten Desktop.
+Bei allen acht Stichproben kamen sämtliche zwölf Wechsel in der erwarteten
+Reihenfolge an. Es wurden weder Desktopbilder noch Bildschirminhalte
+außerhalb des Messpunkts aufgezeichnet.
+
+Von 12:19:38 bis 16:49:28 UTC beobachteten 128 Dienstabfragen jeweils
+einen nativen Client, WireGuard, NetBridge und USB am Thinclient. Seine
+WireGuard-Schnittstelle zählte in diesem Zeitraum 17.305.568.324 zusätzliche
+Empfangsbytes. VM100 meldete bei 127 erfolgreichen Abfragen aktive Dienste
+für Streaming, NetBridge, USB und CUPS. Eine Gastabfrage um 12:26 UTC blieb
+ohne Antwort. Zwischen 16:02:16 und 16:21:30 UTC pausierte die Erfassung.
+Die bestehende physische Sitzung lief mit dem zuvor gestarteten Client.
+
 ## Erforderlicher WireGuard-Peer
 
 Zwei isolierte Linux-Netzwerk-Namespaces verwendeten reale WireGuard-Interfaces.
@@ -87,6 +110,12 @@ schloss der Fenstermanager das SDL-Streamingfenster. Der Client beendete
 sich erfolgreich und der Peer verschwand aus dem WireGuard-Kernelzustand.
 Der verwendete Broker war eine lokale Testinstanz. [Abnahmelauf mit beiden
 nativen Programmen](https://github.com/meinzeug/beagle-os/actions/runs/48998126812)
+
+Das separat erstellte und veröffentlichte AppImage `beagle-v0.1.0-a07cffe`
+hat SHA-256 `a91294f11512782b515a8b0a2127b46b42c80dfe84fcde3479b3d0fbfe0142c6`.
+Der Abnahmelauf mit dem heruntergeladenen Release bestand ebenfalls. Er
+bestätigte den ersten dekodierten Desktop und das Entfernen des Peers
+beim regulären Sitzungsende. [Release](https://github.com/meinzeug/beagle-stream-client/releases/tag/beagle-v0.1.0-a07cffe) · [Test des veröffentlichten AppImage](https://github.com/meinzeug/beagle-os/actions/runs/48999522310)
 
 ## NetBridge im Desktop von VM100
 

@@ -149,3 +149,12 @@ Drei nachfolgende Status- und Inventarabfragen beließen die VM in
 `autoinstall` und im Libvirt-Zustand `shut off`. Installations-ISO und
 Seed-CD waren weiterhin eingehängt. Dieselbe UUID ließ sich anschließend
 wieder mit beiden Medien starten.
+
+Beim nächsten Start mit derselben UUID erhielt VM 299 eine DHCP-Adresse.
+Subiquity schloss die Partitionierung ab. Die Konsole zeigte Curtin beim
+Entpacken des Ubuntu-Abbilds auf die Zielplatte. Vor dem angeforderten
+ACPI-Shutdown zählte libvirt 1.251.310.592 geschriebene Byte am Gastlaufwerk.
+Die API meldete zu diesem Zeitpunkt weiterhin `installing/autoinstall`.
+Erstboot, Rückmeldung des Ubuntu-Installers und Desktop dieses neuen Gastes
+bleiben offen. Die oben dokumentierte Anmeldung am Beagle-Host lief in
+einer separaten Prüfung.

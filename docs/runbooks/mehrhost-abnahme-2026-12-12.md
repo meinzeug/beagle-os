@@ -20,7 +20,7 @@ NESTED_KVM_SMOKE=PASS driver=kvm_amd kernel=6.12.118+deb13-amd64
 
 ## Installation, Cluster und Wiederherstellung
 
-Die zwei separaten CPX22 in Helsinki hatten jeweils 2 vCPUs und 4 GiB RAM. Host A startete das veröffentlichte Beagle-Installimage 8.3.19 aus Hetzner Rescue mit `installimage` von der eigenen Platte. Der SHA-256 des Installarchivs war `54438ee70fad341d18301fb53b62b9ecbb6512225df890835e11875a11304d18`. Der Erststart schrieb die Abschlussmarke. Der R1-Collector meldete vor den Clusterkorrekturen `ssh_exit_code=0`, `remote_version=8.3.19` und `check_beagle_host_ok=true`. Der Login mit dem beim Erststart erzeugten Administratorkonto lieferte im Browser HTTP 200. Der separate Installationspfad über die Server-ISO bleibt offen. Host B erhielt die Hostinstallation aus dem Tag v8.3.19 auf Debian 13.
+Die zwei separaten CPX22 in Helsinki hatten jeweils 2 vCPUs und 4 GiB RAM. Host A startete das veröffentlichte Beagle-Installimage 8.3.19 aus Hetzner Rescue mit `installimage` von der eigenen Platte. Der SHA-256 des Installarchivs war `54438ee70fad341d18301fb53b62b9ecbb6512225df890835e11875a11304d18`. Der Erststart schrieb die Abschlussmarke. Der R1-Collector meldete vor den Clusterkorrekturen `ssh_exit_code=0`, `remote_version=8.3.19` und `check_beagle_host_ok=true`. Der Login mit dem beim Erststart erzeugten Administratorkonto lieferte im Browser HTTP 200. Der separate Installationspfad über den unveränderten Server-ISO-Kandidaten bestand anschließend auf einer leeren UEFI-Platte. [ISO-Abnahme](server-iso-abnahme-2026-12-12.md) Host B erhielt die Hostinstallation aus dem Tag v8.3.19 auf Debian 13.
 
 | Prüfung | Beobachtung |
 |---|---|
