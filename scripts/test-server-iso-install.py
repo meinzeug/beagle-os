@@ -111,7 +111,9 @@ def dashboard(port, proc, deadline, password, browser_screenshot=None):
         except (OSError, ValueError, RuntimeError, http.client.HTTPException):
             time.sleep(3)
     else:
-        raise TimeoutError("First-boot onboarding did not become available")
+        if proc.poll() is not None:
+            raise RuntimeError(f"Installed VM exited before onboarding (QEMU exit {proc.returncode})")
+        raise TimeoutError("First-boot onboarding did not become available within five minutes")
     if b"auth-modal" not in request("GET", "/"):
         raise RuntimeError("Dashboard login form missing")
     if not body.get("onboarding", {}).get("pending"):
@@ -157,7 +159,7 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         qemu = ["qemu-system-x86_64", "-m", "2304", "-smp", "2", "-display", "none",
-                "-monitor", "none", "-no-reboot", "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf}/OVMF_CODE_4M.fd",
+                "-monitor", "none", "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf}/OVMF_CODE_4M.fd",
                 "-drive", f"if=pflash,format=raw,unit=1,file={work}/vars.fd",
                 "-drive", f"if=virtio,format=qcow2,file={disk}", "-netdev",
                 f"user,id=lan,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:443",
@@ -168,11 +170,20 @@ def main():
             qemu.extend(["-accel", "tcg"])
         media = ["-drive", f"file={str(iso).replace(',', ',,')},media=cdrom,if=ide,index=2,readonly=on",
                  "-drive", f"file={work}/seed.iso,media=cdrom,if=ide,index=3,readonly=on", "-boot", "once=d"]
-        with guest(qemu + media + ["-serial", "stdio"]) as proc:
+        with guest(qemu + media + ["-no-reboot", "-serial", "stdio"]) as proc:
             install(proc, time.monotonic() + args.timeout, password)
         print("Booting installed disk without installer or seed", flush=True)
-        with guest(qemu + ["-serial", "null"]) as proc:
-            dashboard(port, proc, time.monotonic() + 300, password, args.browser_screenshot)
+        serial = work / "installed-serial.log"
+        with guest(qemu + ["-serial", f"file:{serial}"]) as proc:
+            try:
+                dashboard(port, proc, time.monotonic() + 300, password, args.browser_screenshot)
+            except Exception:
+                for line in serial.read_text(errors="replace").splitlines()[-200:] if serial.exists() else []:
+                    if any(marker in line for marker in ("BdsDxe:", "Linux version ", "Kernel panic", "ALERT!", "emergency mode", "login:", "Failed to start", "No bootable")):
+                        print(line.replace(password, "[redacted]")[:250], flush=True)
+                if proc.poll() is not None:
+                    print("QEMU diagnostic:", proc.stdout.read(1024).decode(errors="replace").replace(password, "[redacted]"), flush=True)
+                raise
 
 
 if __name__ == "__main__":
