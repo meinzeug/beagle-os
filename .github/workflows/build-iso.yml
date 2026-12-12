@@ -260,7 +260,17 @@ jobs:
           df -h "$RUNNER_TEMP"
           sudo apt-get install -y --no-install-recommends qemu-utils
           if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-          python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso
+          npm ci --prefix website
+          python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso --browser-screenshot "$RUNNER_TEMP/installed-dashboard.png"
+
+      - name: Save the dashboard after first login
+        if: inputs.verify_server_install
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-host-dashboard-${{ github.run_id }}
+          path: ${{ runner.temp }}/installed-dashboard.png
+          if-no-files-found: error
+          retention-days: 7
 
   sbom:
     name: Generate SBOM (CycloneDX)

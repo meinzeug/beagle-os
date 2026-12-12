@@ -81,7 +81,7 @@ def install(proc, deadline, password):
     raise TimeoutError("The installer did not reboot in time")
 
 
-def dashboard(port, proc, deadline, password):
+def dashboard(port, proc, deadline, password, browser_screenshot=None):
     def request(method, path, payload=None, token=None):
         headers = {"Content-Type": "application/json"}
         if token:
@@ -117,7 +117,12 @@ def dashboard(port, proc, deadline, password):
     if not body.get("onboarding", {}).get("pending"):
         raise RuntimeError("Unexpected onboarding state on first boot")
     creds = {"username": "operator", "password": password}
-    request("POST", prefix + "/auth/onboarding/complete", {**creds, "password_confirm": password})
+    if browser_screenshot:
+        subprocess.run(["node", str(Path(__file__).with_name("test-server-first-login.mjs"))],
+                       input=json.dumps({"port": port, "certificate": cert, **creds,
+                                         "screenshot": str(browser_screenshot)}), text=True, check=True, timeout=160)
+    else:
+        request("POST", prefix + "/auth/onboarding/complete", {**creds, "password_confirm": password})
     token = json.loads(request("POST", prefix + "/auth/login", creds))["access_token"]
     for path in ("/auth/me", "/health", "/vms", "/virtualization/overview"):
         data = json.loads(request("GET", prefix + path, token=token))
@@ -130,6 +135,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iso", type=Path)
     parser.add_argument("--timeout", type=int, default=5400, help="maximum installation time in seconds")
+    parser.add_argument("--browser-screenshot", type=Path, help="perform first onboarding and login in Chrome, then save the inventory screenshot")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file():
@@ -166,7 +172,7 @@ def main():
             install(proc, time.monotonic() + args.timeout, password)
         print("Booting installed disk without installer or seed", flush=True)
         with guest(qemu + ["-serial", "null"]) as proc:
-            dashboard(port, proc, time.monotonic() + 300, password)
+            dashboard(port, proc, time.monotonic() + 300, password, args.browser_screenshot)
 
 
 if __name__ == "__main__":
