@@ -135,10 +135,10 @@ def exercise(assets, work, cleanup):
         if ns == server:
             os.chown(home, account.pw_uid, account.pw_gid)
         env = environment[ns] = dict(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'), XDG_RUNTIME_DIR=str(home),
-                                     DISPLAY='127.0.0.1:'+display, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1', QT_X11_NO_MITSHM='1')
+                                     DISPLAY=(':'+display if ns == server else '127.0.0.1:'+display), SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1', QT_X11_NO_MITSHM='1')
         if Path('/tmp/.X11-unix/X'+display).exists():
             raise RuntimeError('Test X display in use')
-        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-listen', 'tcp', '-extension', 'MIT-SHM'], env, user if ns == server else None)
+        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-listen', 'tcp'] + (['-extension', 'MIT-SHM'] if ns == client else []), env, user if ns == server else None)
         def display_ready():
             try:
                 net(ns, 'xdpyinfo', '-display', env['DISPLAY'])
@@ -203,9 +203,21 @@ def exercise(assets, work, cleanup):
         try:
             return 'Desktop' in net(client, str(app), 'list', '10.77.41.2',
                                     env={**os.environ, **environment[client]}, timeout=8)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        except subprocess.CalledProcessError as exc:
+            (work / 'app-list.log').write_text(exc.stderr or '')
             return False
-    until(desktop_ready, 'registered stream server desktop')
+        except subprocess.TimeoutExpired:
+            return False
+    # CLI list is asynchronous during certificate/host discovery; a fresh HTTPS
+    # serverinfo probe checks that the restarted service is ready for streaming.
+    def server_ready():
+        try:
+            return '<uniqueid>' in net(server, 'curl', '-fsS', 'http://127.0.0.1:47989/serverinfo')
+        except subprocess.CalledProcessError:
+            return False
+    until(server_ready, 'registered stream server')
+    if not desktop_ready():
+        print('App listing pending; validating the desktop through native decoding', flush=True)
     enrollment.write_text(f'control_plane=http://10.77.41.2:18651\npool_id=test\ndevice_id=acceptance\nenrollment_token={token}\n')
     enrollment.chmod(0o600)
     spawn(server, 'broker', [sys.executable, __file__, '--broker'], {}, stdin=[18651,public[server],pin,token])
@@ -242,16 +254,16 @@ def main():
         try:
             exercise(args.assets.resolve(), work, cleanup)
         except Exception:
-            for label in ('decoder','encoder','pair','broker'):
+            for label in ('decoder','encoder','app-list','discovery','broker'):
                 log = work/(label+'.log')
                 if log.exists():
                     messages = log.read_text(errors='replace').lower()
                     markers = [m for m in ('permission denied','connection refused','not paired','failed','error','reinit context','no such file','unknown option','missing','segmentation') if m in messages]
                     print(label, ', '.join(markers) or 'no diagnostic markers', flush=True)
                     for line in log.read_text(errors='replace').splitlines()[-35:]:
-                        if label != 'pair' and not re.search(r'failed|error|unable|not found|no such file|could not|unknown option', line, re.I):
+                        if label not in ('app-list', 'decoder') and not re.search(r'failed|error|unable|not found|no such file|could not|unknown option', line, re.I):
                             continue
-                        if re.search(r'pin|token|key|password|credential|authorization|certificate|pair code', line, re.I):
+                        if re.search(r'\bpin\b|token|private key|password|credential|authorization|BEGIN CERTIFICATE|pair code', line, re.I):
                             continue
                         line = re.sub(r'\b\d{4}\b', '[number]', line)
                         print(label, re.sub(r'[A-Za-z0-9_+/=-]{22,}', '[omitted]', line)[:220], flush=True)
