@@ -840,7 +840,10 @@ ensure_current_packaged_artifacts
 host_live_dir="$DIST_DIR/pve-thin-client-installer/live"
 host_installer="$DIST_DIR/beagle-os-installer-amd64.iso"
 if [[ -s "$host_live_dir/SHA256SUMS" ]]; then
-  if [[ ! -s "$host_installer" ]] || ! cmp -s "$host_live_dir/SHA256SUMS" "$host_installer.live.sha256"; then
+  # A bootloader or ISO layout change can leave all three live hashes unchanged.
+  builder_hash="$(sha256sum "$ROOT_DIR/scripts/build-thin-client-installer.sh" | cut -d' ' -f1)"
+  if [[ ! -s "$host_installer" ]] || ! cmp -s "$host_live_dir/SHA256SUMS" "$host_installer.live.sha256" ||
+     [[ ! -f "$host_installer.builder.sha256" || "$(<"$host_installer.builder.sha256")" != "$builder_hash" ]]; then
     "$ROOT_DIR/scripts/build-thin-client-installer.sh" --iso-from-live "$host_live_dir" "$host_installer"
   fi
   INSTALLER_ISO_URL="$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "beagle-os-installer-amd64.iso")"

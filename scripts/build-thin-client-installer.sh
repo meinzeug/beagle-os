@@ -24,6 +24,43 @@ ROOTFS_STAGE_DIR="$BUILD_DIR/rootfs-stage"
 THINCLIENT_USER="thinclient"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
+build_windows_usb_boot_files() {
+  local dest="$1" config="$2"
+  local -a modules=(part_msdos fat search search_fs_file normal configfile linux gzio test reboot halt serial echo sleep)
+  install -d -m 0755 "$dest"
+  # Windows cannot run grub-install. Provide a relocatable GRUB for the
+  # removable EFI path and a contiguous BIOS core starting at sector one.
+  # Do not reuse the optical image's embedded ISO UUID or its El Torito loader.
+  cat >"$config" <<'EOF'
+if [ ! -f /.beagle-windows-usb.json ]; then
+  search --no-floppy --file --set=root /.beagle-windows-usb.json
+fi
+set prefix=($root)/boot/grub
+EOF
+  grub-mkimage -O x86_64-efi -p /boot/grub -c "$config" -o "$dest/bootx64.efi" \
+    efi_gop all_video "${modules[@]}"
+  grub-mkimage -O i386-pc -p /boot/grub -c "$config" -o "$dest/core.img" \
+    biosdisk "${modules[@]}"
+  install -m 0644 /usr/lib/grub/i386-pc/boot.img "$dest/boot.img"
+  # Refuse to publish a BIOS pair with a different blocklist layout.
+  python3 - "$dest" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+root = Path(sys.argv[1])
+boot = (root / "boot.img").read_bytes()
+core = (root / "core.img").read_bytes()
+if len(boot) != 512 or boot[510:] != b"\x55\xaa" or struct.unpack_from("<Q", boot, 92)[0] != 1:
+    raise SystemExit("Unsupported GRUB BIOS boot sector")
+if not 512 < len(core) <= 1024 * 1024 - 512:
+    raise SystemExit("GRUB core must fit in the reserved MBR gap")
+if struct.unpack_from("<QHH", core, 500) != (2, (len(core) - 1) // 512, 0x820):
+    raise SystemExit("GRUB BIOS core does not load contiguous sectors")
+PY
+  (cd "$dest" && sha256sum boot.img core.img bootx64.efi > SHA256SUMS)
+}
+
 build_manual_iso() (
   set -e
   local live_dir="${1:-$DIST_DIR/live}" iso_output="${2:-$DIST_DIR/beagle-os-installer-${THINCLIENT_ARCH}.iso}"
@@ -94,11 +131,15 @@ menuentry 'Beagle OS Installer (copy to RAM compatibility mode)' {
 }
 EOF
 
-  grub-mkrescue -o "$staging/image.iso" "$iso_root" -- -volid "BEAGLE_OS" >/dev/null
+  build_windows_usb_boot_files "$iso_root/winusb" "$staging/usb.cfg"
+  # Joliet keeps long live filenames readable when Windows mounts the ISO.
+  grub-mkrescue -o "$staging/image.iso" "$iso_root" -- -volid "BEAGLE_OS" -joliet on >/dev/null
   chmod 0644 "$staging/image.iso" "$iso_root/live/SHA256SUMS"
   sync -f "$staging/image.iso"
   mv -fT "$staging/image.iso" "$iso_output"
   mv -fT "$iso_root/live/SHA256SUMS" "$iso_output.live.sha256"
+  sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1 >"$staging/builder.sha256"
+  mv -fT "$staging/builder.sha256" "$iso_output.builder.sha256"
   if [[ "$#" -eq 0 ]]; then
     for name in "beagle-os-installer.iso" "pve-thin-client-installer-$THINCLIENT_ARCH.iso" "pve-thin-client-installer.iso"; do
       ln "$iso_output" "$staging/alias"
