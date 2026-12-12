@@ -47,6 +47,47 @@ def test_failure_callback_reports_only_a_bounded_reason_and_preserves_pin(tmp_pa
     assert "private seed" not in observed.read_text()
 
 
+@pytest.mark.parametrize("empty_indexes", [True, False])
+def test_firstboot_refreshes_only_suites_with_incomplete_installer_indexes(tmp_path, empty_indexes):
+    template = (TEMPLATES / "firstboot-provision.sh.tpl").read_text()
+    start = template.index("remove_incomplete_apt_indexes() {")
+    function = template[start:template.index("callback_tls_args() {", start)]
+    assert template.index("\n  remove_incomplete_apt_indexes\n") < template.index("apt_retry apt-get update --error-on=any")
+    script = function.replace("/var/lib/apt/lists", str(tmp_path)) + "\nremove_incomplete_apt_indexes"
+
+    prefix = "archive.ubuntu.com_ubuntu_dists_noble"
+    empty = [tmp_path / (prefix + suffix) for suffix in (
+        "_InRelease", "_main_binary-amd64_Packages", "_main_i18n_Translation-en",
+        "_universe_dep11_Components-amd64.yml.gz",
+    )]
+    for path in empty if empty_indexes else []:
+        path.touch()
+        os.utime(path, (1714057881, 1714057881))
+    for name in ("lock", "unrelated"):
+        (tmp_path / name).touch()
+    lock_inode = (tmp_path / "lock").stat().st_ino
+    valid = tmp_path / (prefix + "-security_InRelease")
+    valid.write_bytes(b"signed index")
+    partial = tmp_path / "partial"
+    partial.mkdir()
+    (partial / empty[0].name).touch()
+    truncated = tmp_path / (prefix + "_universe_binary-amd64_Packages")
+    truncated.write_bytes(b"partial index")
+    (partial / truncated.name).symlink_to(truncated)
+    link = tmp_path / (prefix + "-security_link")
+    link.symlink_to(tmp_path / "unrelated")
+
+    for _ in range(2):
+        subprocess.run(["bash", "-ec", script], check=True, timeout=5)
+        assert not any(path.exists() for path in empty)
+        assert valid.read_bytes() == b"signed index"
+        assert (tmp_path / "lock").stat().st_ino == lock_inode
+        assert not (partial / empty[0].name).exists()
+        assert not truncated.exists()
+        assert not (partial / truncated.name).is_symlink()
+        assert link.is_symlink() and link.exists()
+
+
 def test_firstboot_propagates_apt_download_error_after_a_clean_dpkg_audit():
     template = (TEMPLATES / "firstboot-provision.sh.tpl").read_text()
     function = template[template.index("apt_retry() {"):template.index("repair_interrupted_dpkg() {")]

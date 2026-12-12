@@ -193,6 +193,39 @@ for path in Path("/etc/apt").rglob("*"):
 PY
 }
 
+remove_incomplete_apt_indexes() {
+  # The offline Ubuntu image can include both empty and truncated indexes
+  # bearing the archive's original mtime. APT then reuses them via 304 or
+  # store: even after fetching the correct InRelease. Refresh the affected
+  # suite together, including its partial downloads, under APT's lists lock.
+  python3 - <<'PY'
+import fcntl
+import stat
+from pathlib import Path
+
+lists = Path("/var/lib/apt/lists")
+if lists.is_dir():
+    with (lists / "lock").open("a") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
+        incomplete = set()
+        for path in lists.glob("*_dists_*_*"):
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            archive, _, rest = path.name.rpartition("_dists_")
+            suite = archive + "_dists_" + rest.partition("_")[0] + "_"
+            if not info.st_size or not any((lists / (suite + name)).is_file() for name in ("InRelease", "Release")):
+                incomplete.add(suite)
+        if incomplete:
+            for directory in (lists, lists / "partial"):
+                if not directory.is_dir() or directory.is_symlink():
+                    continue
+                for path in directory.iterdir():
+                    if path.name.startswith(tuple(incomplete)) and (path.is_symlink() or path.is_file()):
+                        path.unlink()
+PY
+}
+
 callback_tls_args() {
   if [[ -n "$CALLBACK_PINNED_PUBKEY" ]]; then
     # tls-bypass-allowlist: Callback to Beagle host with pubkey pinning; host may use self-signed cert
@@ -1878,10 +1911,11 @@ if [[ ! -f "$DONE_FILE" ]]; then
   ensure_network_connectivity || true
   ensure_dns_resolution || true
   disable_cdrom_apt_sources
+  remove_incomplete_apt_indexes
   repair_interrupted_dpkg
 
   echo 'lightdm shared/default-x-display-manager select lightdm' | debconf-set-selections
-  apt_retry apt-get update -o Acquire::Retries=5
+  apt_retry apt-get update --error-on=any -o Acquire::Retries=5
   apt_retry apt-get install -y --fix-missing --no-install-recommends \
     qemu-guest-agent \
     linux-generic linux-tools-generic \

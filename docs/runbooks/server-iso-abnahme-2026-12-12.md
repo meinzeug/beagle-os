@@ -195,3 +195,42 @@ einmalig HTTP 503. Das Dashboard fragte denselben Auftrag erneut ab.
 Die VM-Erstellung lieferte nach 95,3 Sekunden HTTP 201. Libvirt vergab für
 die wiederverwendete VM-ID eine neue UUID. Der Installer bezog eine
 DHCP-Adresse und begann die Partitionierung mit der geänderten APT-Vorlage.
+
+Für den weiteren Lauf erhielt die Labordisk zwei temporäre QCOW2-Dateien
+für neue Schreibzugriffe. Die erste lag im Arbeitsspeicher, die zweite
+ab 21:53 UTC auf der Platte. Die Begrenzung der Schreibbandbreite galt
+dem Testhost. Die Installation lief während des Wechsels weiter.
+
+Um 21:33 UTC öffnete Chrome die Konsole von VM 299 über das Dashboard.
+Der Zugriff auf noVNC lieferte HTTP 200. Der WebSocket verband sich und
+der Browser zeigte die Ubuntu-Installation auf 1280 × 800 Pixeln.
+Um 21:35 UTC meldete die API `installing/firstboot`. Libvirt führte nur
+noch die Zielplatte. Der Gast bezog eine DHCP-Adresse und erlaubte die
+SSH-Anmeldung mit dem bei der Erstellung gewählten verwalteten Konto.
+Dieses Konto gehörte keiner Administratorgruppe an.
+
+### Paketlisten beim ersten Start
+
+Der erste Start erreichte die Paketinstallation, scheiterte aber bei
+`apt-get update`. Der Fehler erschien im Dashboard als `failed/firstboot`.
+Das Gastjournal und die schreibgeschützt eingehängte Systemplatte zeigten
+sechs leere Indexdateien für Ubuntu 24.04, darunter `noble_InRelease`.
+Die Datei hatte den Zeitstempel der vollständigen Fassung im Archiv.
+Der direkte Abruf lieferte 255.850 Byte mit gültiger Ubuntu-Signatur.
+
+Nur leere Dateien zu entfernen reichte nicht aus. APT verwendete auch
+eine gekürzte Kopie des Universe-Indexes mit 54.525.952 statt 73.379.142
+Byte. Die Prüfsumme stimmte laut Journal bei `store:` nicht überein.
+Die neue Erststartvorlage räumt daher bei leeren Indizes oder fehlender
+Release-Datei die zusammengehörigen Dateien dieser Paketquelle und
+Suite unter der APT-Sperre auf. Der anschließende Aufruf mit
+`--error-on=any` verlangt eine erfolgreiche Aktualisierung. Paket- und
+Signaturprüfung bleiben aktiv.
+
+Für die Wiederholung wurde ausschließlich das Erststartskript im
+abgeschalteten Gast aktualisiert. Vor dem erneuten Start waren das
+Dateisystem ausgehängt, die zugehörige LVM-Gruppe deaktiviert und das
+temporäre NBD-Gerät getrennt. Die QCOW2-Prüfung bestand. Nach dem Start
+um 21:51 UTC lag die vollständige signierte Release-Datei vor. Um
+21:59 UTC entpackte `dpkg` die geladenen Pakete. Dieser Reparaturtest
+verwendete dieselbe VM und dieselbe Platte wie der fehlgeschlagene Versuch.
