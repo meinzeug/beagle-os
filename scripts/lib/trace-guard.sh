@@ -27,3 +27,10 @@ beagle_trace_guard_disable_xtrace_if_sensitive() {
   printf '[beagle-trace-guard] disabled shell xtrace for sensitive script %s\n' "${0##*/}" >&2
 }
 
+
+# Host-stack installers run inside chroot. Report the failing location without
+# expanding commands or arguments, which can include seed credentials.
+beagle_report_installer_errors() {
+  set -E
+  trap 'printf "Installer failure in %s at line %d (exit %d)\n" "${BASH_SOURCE[0]##*/}" "$LINENO" "$?" >&2' ERR
+}

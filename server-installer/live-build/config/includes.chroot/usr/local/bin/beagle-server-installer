@@ -67,13 +67,15 @@ log() {
 on_error() {
   local rc="$1"
   local line="$2"
-  local cmd="$3"
-  log "error: rc=$rc line=$line cmd=$cmd"
+  log "error: rc=$rc line=$line"
+  if [[ ! -t 0 ]]; then
+    exit "$rc"
+  fi
   printf '\nInstallation failed.\n\nSee %s for details.\n\nPress ENTER to open a shell.' "$LOG_FILE"
   read -r _
   exec /bin/bash -l
 }
-trap 'on_error $? "$LINENO" "$BASH_COMMAND"' ERR
+trap 'on_error $? "$LINENO"' ERR
 
 step() {
   local msg="$*"

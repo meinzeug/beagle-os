@@ -90,3 +90,11 @@ for INSTALL_NETWORK_MODE in dhcp static; do install_host_provider_packages; done
         packages = (tmp_path / f"{mode}.packages").read_text().split()
         assert "ifupdown2" in packages
         assert ("isc-dhcp-client" in packages) == (mode == "dhcp")
+
+
+def test_unattended_installer_returns_original_error_without_command_text(tmp_path):
+    script = 'log() { printf "%s\\n" "$*" >> reason; }\n' + shell_function("on_error")
+    completed = subprocess.run(["bash", "-c", script + '\non_error 42 17 "sample-value"'],
+                               cwd=tmp_path, stdin=subprocess.DEVNULL)
+    assert completed.returncode == 42
+    assert (tmp_path / "reason").read_text().strip() == "error: rc=42 line=17"

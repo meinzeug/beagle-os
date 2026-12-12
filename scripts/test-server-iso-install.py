@@ -32,7 +32,9 @@ def installer_diagnostics(proc, password):
     proc.stdin.write(b"printf '\\nBEAGLE_DIAG_%d_BEGIN\\n' 23; "
                      b"grep -Ei 'step:|^E: |error|failed|no space|unable|not found|temporary failure' "
                      b"/var/log/beagle-server-installer.log | tail -12; "
-                     b"df -h / /mnt/target 2>/dev/null; printf 'BEAGLE_DIAG_%d_END\\n' 23\n")
+                     b"journalctl -u beagle-iso-acceptance --no-pager -o cat -n 100 | "
+                     b"grep -Ei 'installer failure in|^E: |error:|failed|not found|no such file|permission denied|no space|cannot|unable|requires' | tail -18; "
+                     b"df -h / /mnt/beagle-server-target 2>/dev/null; printf 'BEAGLE_DIAG_%d_END\\n' 23\n")
     proc.stdin.flush()
     capture = b""
     end = time.monotonic() + 10
