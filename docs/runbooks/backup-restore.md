@@ -47,3 +47,11 @@ Auf dem installierten Testhost erzeugte der Gegenversuch für dieselbe
 nicht vorhandene VM kein Archiv. Für VM 298 exportierte der Dienst die
 rootgeschützte Domain-Definition über Libvirt. Nach der Wiederherstellung
 entsprachen ihre UUID und die Prüfsumme der Gastdisk dem Original.
+
+## Sicherungsziel wechseln
+
+Lokale und auf NFS angelegte Archive lassen sich nach einer Umstellung der
+Richtlinie weiterhin über ihre ursprüngliche Job-ID lesen. Für ein S3-Archiv
+müssen Bucket, Präfix und Endpunkt der ursprünglichen Sicherung eingestellt
+und die passenden Zugangsdaten verfügbar sein. Neue S3-Jobs speichern die
+Zieladresse ohne Zugangsdaten. Die Prüfung lehnt eine abweichende Adresse ab.

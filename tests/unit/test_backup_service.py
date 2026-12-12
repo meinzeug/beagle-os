@@ -115,6 +115,40 @@ class BackupServiceTests(unittest.TestCase):
             self.assertEqual({job["scope_id"]: job["status"] for job in service.list_jobs()},
                              {"101": "success", "102": "success"})
 
+    def test_existing_local_backup_remains_readable_after_policy_switch_to_s3(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            service = BackupService(state_file=root / "state.json", utcnow=lambda: "2026-12-12T12:00:00Z")
+            archive = root / "archives/original.tar.gz"
+            archive.parent.mkdir()
+            _make_tar(archive, {"guest": b"original"})
+            with patch.object(service, "_run_backup_archive", return_value=str(archive)):
+                job = service.run_backup_now(scope_type="vm", scope_id="101")["job"]
+            service.update_vm_policy(101, {"target_type": "s3", "s3_bucket": "new-destination"})
+            with patch.object(service, "_get_target", side_effect=AssertionError("unexpected S3 access")):
+                self.assertEqual(service.read_snapshot_file(job["job_id"], "guest"), b"original")
+            self.assertTrue(archive.is_file())
+
+    def test_remote_restore_preserves_location_and_cleans_failed_download(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            service = BackupService(state_file=root / "state.json", utcnow=lambda: "now")
+            policy = {"target_type": "s3", "s3_bucket": "original"}
+            job = {"archive": "archive.tar.gz", "archive_s3_location": service._s3_location(policy)}
+            with self.assertRaisesRegex(ValueError, "original target"):
+                service._resolve_archive_local(job, {**policy, "s3_bucket": "changed"})
+            with self.assertRaisesRegex(ValueError, "object name"):
+                service._resolve_archive_local({"archive": "dir/backup.tar.gz"}, policy)
+            scratch = root / "download"
+            scratch.mkdir()
+            with patch("backup_service.tempfile.mkdtemp", return_value=str(scratch)), patch.object(service, "_get_target") as backend:
+                backend.return_value.read_chunk.side_effect = OSError("offline")
+                with self.assertRaisesRegex(OSError, "offline"):
+                    service._resolve_archive_local(job, policy)
+            self.assertFalse(scratch.exists())
+
     def test_build_backup_manifest_includes_vm_disk_and_xml(self):
         with tempfile.TemporaryDirectory() as tmp:
             service = BackupService(

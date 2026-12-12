@@ -484,6 +484,7 @@ class BackupService:
                     chunk_id = Path(local_archive).name
                     self._get_target(current).write_chunk(chunk_id, Path(local_archive).read_bytes())
                 archive_ref = chunk_id
+                job["archive_s3_location"] = self._s3_location(current)
             elif target_type == "nfs":
                 write_path = self._normalize_target_path(current.get("nfs_mount_point") or current.get("target_path"))
                 archive_ref = self._run_backup_archive(scope_type=kind, scope_id=identifier, target_path=write_path)
@@ -545,6 +546,14 @@ class BackupService:
     # Archive resolution helper
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _s3_location(policy: dict[str, Any]) -> dict[str, str]:
+        return {
+            "bucket": str(policy.get("s3_bucket") or ""),
+            "prefix": str(policy.get("s3_prefix") or "beagle-backup/"),
+            "endpoint": str(policy.get("s3_endpoint_url") or ""),
+        }
+
     def _resolve_archive_local(self, job: dict[str, Any], policy: dict[str, Any]) -> tuple[str, bool]:
         """Return (local_path, is_temp) for the archive referenced in job.
 
@@ -555,17 +564,30 @@ class BackupService:
         if not archive:
             raise ValueError("Job has no archive reference")
 
-        target_type = self._normalize_target_type(policy.get("target_type"))
-        if target_type == "s3":
-            tmpdir = tempfile.mkdtemp(prefix="beagle-restore-")
-            local_path = str(Path(tmpdir) / archive)
-            data = self._get_target(policy).read_chunk(archive)
-            Path(local_path).write_bytes(data)
-            return local_path, True
+        path = Path(archive)
+        if path.is_absolute():
+            # Local, mounted NFS and replicated jobs retain their original location,
+            # even if the scope has since switched to an object store.
+            if not path.is_file():
+                raise FileNotFoundError(f"Archive not found: {archive!r}")
+            return archive, False
 
-        if not Path(archive).exists():
-            raise FileNotFoundError(f"Archive not found: {archive!r}")
-        return archive, False
+        if path.name != archive or archive in {".", ".."}:
+            raise ValueError("Invalid archive object name")
+        if self._normalize_target_type(policy.get("target_type")) != "s3":
+            raise ValueError("Select the original S3 backup target to read this archive")
+        original = job.get("archive_s3_location")
+        if original is not None and original != self._s3_location(policy):
+            raise ValueError("The configured S3 location differs from this backup's original target")
+
+        tmpdir = Path(tempfile.mkdtemp(prefix="beagle-restore-"))
+        try:
+            local_path = tmpdir / path.name
+            local_path.write_bytes(self._get_target(policy).read_chunk(archive))
+            return str(local_path), True
+        except BaseException:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+            raise
 
     # ------------------------------------------------------------------
     # Live-Restore (Schritt 4)
