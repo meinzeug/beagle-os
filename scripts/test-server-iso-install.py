@@ -139,6 +139,16 @@ def check_installed_host(port, password, work):
            "-o", f"UserKnownHostsFile={work}/host-check-known-hosts", "-o", "ConnectTimeout=12",
            "-p", str(port), "operator@127.0.0.1", "sudo -S -p '' timeout 150 /opt/beagle/scripts/check-beagle-host.sh"]
     env = {**os.environ, "SSHPASS": password}
+    network_check = "sudo -S -p '' sh -ec '" + (
+        'virsh --connect qemu:///system net-list --name | grep -Fx beagle && '
+        'virsh --connect qemu:///system pool-list --name | grep -Fx local && '
+        'test ! -e /etc/beagle/libvirt-firstboot.pending'
+    ) + "'"
+    net = subprocess.run([*ssh[:-1], network_check], input=password + "\n", capture_output=True,
+                         text=True, env=env, timeout=45)
+    print(f"First-boot guest network and local pool: {net.returncode}", flush=True)
+    if net.returncode:
+        raise RuntimeError("The guest network or the local storage pool was unavailable after onboarding")
     for attempt in range(1, 4):
         result = subprocess.run(ssh, input=password + "\n", capture_output=True, text=True, env=env, timeout=180)
         rows = result.stdout.splitlines()

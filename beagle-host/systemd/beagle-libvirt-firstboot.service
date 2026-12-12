@@ -1,0 +1,15 @@
+[Unit]
+Description=Initialize the Beagle guest network and storage after an offline installation
+ConditionPathExists=__CONFIG_DIR__/libvirt-firstboot.pending
+Requires=libvirtd.service
+After=libvirtd.service
+Before=beagle-control-plane.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment="PVE_DCV_CONFIG_DIR=__CONFIG_DIR__"
+ExecStart=__INSTALL_DIR__/scripts/install-beagle-host-services.sh --initialize-libvirt
+
+[Install]
+RequiredBy=beagle-control-plane.service
