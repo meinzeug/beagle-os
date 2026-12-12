@@ -1,9 +1,11 @@
 """Regression coverage for USB/IP reconciliation and guest configuration."""
 import os
-from pathlib import Path
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = ROOT / 'thin-client-assistant/runtime/beagle_usb_runtime_usbipd.sh'
@@ -44,7 +46,7 @@ run_usb_tunnel_daemon
 '''
         # Reuse a non-empty local fixture as the enrolled file in this shell test.
         result = subprocess.run(['bash', '-ec', script, 'test', str(RUNTIME.parent)],
-                                capture_output=True, text=True, env=dict(os.environ,
+                                capture_output=True, text=True, check=False, env=dict(os.environ,
                                 RUNTIME_SCRIPT_DIR=str(RUNTIME.parent), ENROLLED=str(ACTIONS)))
         self.assertEqual(result.returncode, 75, result.stderr)
 
@@ -95,7 +97,7 @@ bound_add() { echo unexpected-saved; }
 usb_list_json() { :; }
 bind_usb_device 1-2.1
 '''
-        result = subprocess.run(['bash', '-c', script, 'test', str(RUNTIME), str(ACTIONS)], capture_output=True, text=True)
+        result = subprocess.run(['bash', '-c', script, 'test', str(RUNTIME), str(ACTIONS)], capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('unexpected-saved', result.stdout)
         self.assertIn('unable to bind', result.stderr)
@@ -125,7 +127,7 @@ restart_usbipd() { echo unexpected-restart; }
 usb_list_json() { :; }
 unbind_usb_device 1-2.1
 '''
-        result = subprocess.run(['bash', '-c', script, 'test', str(RUNTIME), str(ACTIONS)], capture_output=True, text=True)
+        result = subprocess.run(['bash', '-c', script, 'test', str(RUNTIME), str(ACTIONS)], capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('unexpected', result.stdout)
         self.assertIn('unable to unbind', result.stderr)
@@ -134,19 +136,29 @@ unbind_usb_device 1-2.1
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'env').write_text('BEAGLE_USB_ATTACH_HOST=10.88.1.1\nBEAGLE_USB_ATTACH_PORT=3240\n')
-            for name, content in {'modprobe': 'exit 0', 'usbip': 'echo "$*" >> "$CALLS"; exit 1', 'sleep': 'exit 9'}.items():
+            for name, content in {'modprobe': 'exit 0', 'usbip': 'echo "$*" >> "$CALLS"; exit 1'}.items():
                 path = root / name
                 path.write_text('#!/bin/sh\n' + content + '\n')
                 path.chmod(0o755)
             env = dict(os.environ, PATH=f'{root}:' + os.environ['PATH'], CALLS=str(root / 'calls'), BEAGLE_USB_ATTACH_ENV_FILE=str(root / 'env'))
-            proc = subprocess.Popen(['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = subprocess.Popen(
+                ['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            expected = '--tcp-port 3240 list -r 10.88.1.1'
+            calls = root / 'calls'
             try:
-                import time
-                time.sleep(.1)
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    if calls.is_file() and expected in calls.read_text():
+                        break
+                    time.sleep(.02)
+                self.assertIn(expected, calls.read_text() if calls.is_file() else '')
             finally:
-                proc.terminate()
+                # The shell can be waiting on a pipeline or a sleeping child.
+                # Stop the whole isolated test session before deleting its files.
+                os.killpg(proc.pid, signal.SIGTERM)
                 proc.wait(timeout=3)
-            self.assertIn('--tcp-port 3240 list -r 10.88.1.1', (root / 'calls').read_text())
 
     def test_guest_attaches_kernel_and_userspace_bus_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,7 +180,6 @@ unbind_usb_device 1-2.1
             env = dict(os.environ, PATH=f'{root}:' + os.environ['PATH'], CALLS=str(root / 'calls'), BEAGLE_USB_ATTACH_ENV_FILE=str(root / 'env'))
             proc = subprocess.Popen(['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             try:
-                import time
                 for _ in range(100):
                     if (root / 'calls').exists() and len((root / 'calls').read_text().splitlines()) >= 2:
                         break
@@ -178,7 +189,6 @@ unbind_usb_device 1-2.1
                 self.assertTrue(any('-b 1-2.1.3' in line for line in calls))
                 self.assertTrue(any('-b 1-55-3' in line for line in calls))
             finally:
-                import signal
                 os.killpg(proc.pid, signal.SIGTERM)
                 proc.wait(timeout=3)
 
@@ -203,7 +213,6 @@ unbind_usb_device 1-2.1
             proc = subprocess.Popen(['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, start_new_session=True)
             try:
-                import time
                 for _ in range(100):
                     if (root / 'calls').exists():
                         break
@@ -212,7 +221,6 @@ unbind_usb_device 1-2.1
                 self.assertEqual(len(calls), 1)
                 self.assertTrue(calls[0].endswith('-b 1-2'))
             finally:
-                import signal
                 os.killpg(proc.pid, signal.SIGTERM)
                 proc.wait(timeout=3)
 
@@ -237,14 +245,12 @@ unbind_usb_device 1-2.1
             proc = subprocess.Popen(['bash', str(ATTACH)], env=env, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, start_new_session=True)
             try:
-                import time
                 for _ in range(100):
                     if (root / 'calls').exists():
                         break
                     time.sleep(.02)
                 self.assertTrue((root / 'calls').read_text().strip().endswith('-b 3-2'))
             finally:
-                import signal
                 os.killpg(proc.pid, signal.SIGTERM)
                 proc.wait(timeout=3)
 
