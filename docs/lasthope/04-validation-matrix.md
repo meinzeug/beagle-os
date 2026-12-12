@@ -20,11 +20,11 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 | Check | Nachweis | Status |
 |---|---|---|
 | Clean-Install aus Release-ISO | Unveränderter Kandidat 8.3.21 auf leerer Platte, automatischer Neustart und erste Anmeldung in Chrome | Kandidat bestanden. Die öffentliche Stable-ISO 8.3.19 braucht Ersatz. [Protokoll und Screenshot](../runbooks/server-iso-abnahme-2026-12-12.md) |
-| Host-Health gruen | `scripts/check-beagle-host.sh` (im Evidence-Collector enthalten) | offen |
+| Host-Health gruen | `scripts/check-beagle-host.sh` | [Neuinstallation](../runbooks/server-iso-abnahme-2026-12-12.md) mit 40 erfolgreichen Prüfungen und zwei Warnungen für den unveröffentlichten Ersatzdownload. Auf srv1 bestanden alle 43 Prüfungen einschließlich öffentlichem Spiegel. |
 | VM-Erstellung ueber WebUI | Frische Test-VM | Chrome erstellte VM 298 nach dem Löschen erneut und prüfte den Medienjob vor HTTP 201. [Abnahme](../runbooks/server-iso-abnahme-2026-12-12.md) |
-| Firstboot/Callback/Reboot | Provisioning-State + Guest-Journal | offen |
+| Firstboot/Callback/Reboot | Provisioning-State + Guest-Journal | Installationsfehler, Wiederholung, Fortschritt und noVNC-Konsole im Browser geprüft. Abschluss und automatischer Neustart des Desktops noch offen. |
 | Desktop-Login | noVNC oder Stream | offen |
-| Thinclient-Live-USB | echter Boot + IP + Enrollment | [Virtuelle USB-Medien auf Hetzner](../runbooks/thinclient-abnahme-2026-12-12.md) mit BIOS und UEFI, DHCP, Registrierung, gebundener Synchronisierung und X11 bestanden. Windows-DiskPart und erneutes Lesen beider virtueller Medien bestanden. Physischer Stick offen. |
+| Thinclient-Live-USB | echter Boot + IP + Enrollment | [Virtuelle USB-Medien auf Hetzner](../runbooks/thinclient-abnahme-2026-12-12.md) mit BIOS und UEFI, DHCP, Registrierung, gebundener Synchronisierung und X11 bestanden. Unter Windows mit DiskPart erstellte Live- und Installationssticks starteten mit BIOS und UEFI. Physischer Stick offen. |
 | BeagleStream | sichtbarer Desktop ueber Broker/WireGuard | PASS live mehrfach: 2026-05-07 Baseline, 2026-05-28/29 VM100 + TC `192.168.178.30`; am 2026-12-12 alle 96 Farbwechsel auf dem physischen Thinclient empfangen ([Messung](../runbooks/thinclient-abnahme-2026-12-12.md)). Kaltstart mit frischem Payload bleibt als D2-Gate offen |
 | Backup/Restore Single-Host | Restore-Protokoll | VM 298 im Standardpfad wiederhergestellt, Einzeldatei per API geladen, identische Disk-Prüfsummen. [Abnahme](../runbooks/backup-restore.md) |
 

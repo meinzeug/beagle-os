@@ -234,3 +234,66 @@ temporäre NBD-Gerät getrennt. Die QCOW2-Prüfung bestand. Nach dem Start
 um 21:51 UTC lag die vollständige signierte Release-Datei vor. Um
 21:59 UTC entpackte `dpkg` die geladenen Pakete. Dieser Reparaturtest
 verwendete dieselbe VM und dieselbe Platte wie der fehlgeschlagene Versuch.
+
+### Gesundheitsprüfung und Beobachtung eines Wiederholungsversuchs
+
+Der eigene Medienbau der Neuinstallation endete um 22:17 UTC mit dem
+Status `ok`. Der ursprüngliche Hostcheck meldete zwei Fehler für den
+öffentlichen Ersatzdownload von 8.3.21. Die öffentliche Version existierte
+zu diesem Zeitpunkt noch nicht. Der Host lieferte seine eigenen Dateien
+über HTTPS. Die Fassung aus `e469d93` bestand hier alle 40 Prüfungen und
+meldete zwei Warnungen für den Ersatzdownload. Auf srv1 bestanden auch
+die 43 Prüfungen mit `--require-public-mirror`. Die lokale Prüfung umfasste
+die Prüfsummen von ISO, USB-Paket und allen vier Skripten sowie den
+Vergleich der Live-Manifeste. Die erweiterte Prüfung liest zusätzlich
+Kernel, Initramfs und SquashFS einzeln zurück.
+Ein Host, der den Ersatzdownload benötigt, muss ihn weiterhin erreichen.
+
+Für den verschachtelten Test lagen zwei temporäre QCOW2-Schichten auf
+einem RAM-Dateisystem. Um 22:20 UTC wechselten die Schreibzugriffe
+wieder auf die Testplatte. Die Schichten belegten zu diesem Zeitpunkt
+10.700 und 6.894 MiB. Die Speicherbegrenzung des Testprozesses lag bei
+27 GiB. VM 100 blieb eingeschaltet.
+
+Im Gast waren Kernel, Gastagent und Kameratreiber installiert. Beim
+Einrichten der Anwendungen zeigte das Dashboard weiterhin den zuvor
+gespeicherten Fehler. Für den Test wurden der Callback-Handler und die
+Zustandsauswertung im Testhost aktualisiert. Der laufende Gast hatte noch
+das zuvor erzeugte Skript. Deshalb wurde die neue Meldefunktion während
+des nachgewiesenen APT-Laufs für LibreOffice und Thunderbird einmal über
+den Gastagenten aufgerufen. Die Probe nutzte den öffentlichen Schlüssel
+des Testmanagers. Das war eine gezielte Wiederholung dieses Schritts.
+
+Die erste Probe lieferte HTTP 400, weil der HTTP-Handler den JSON-Text
+nur bei Fehlermeldungen einlas. Nach der Korrektur bestätigte der Manager
+um 22:36 UTC den Schritt `apps` mit HTTP 200. Chrome zeigte
+„Anwendungen installieren“ in Übersicht und VM-Detailansicht und blendete
+den alten Fehler aus. Der Browser lud die geänderten Dashboard-Dateien aus
+dem lokalen Checkout. Die API lief auf dem verschachtelten Testhost.
+
+Der installierte Proxy verwendete `/etc/beagle/tls/beagle-proxy.crt`,
+während der Manager zunächst nur nach `/etc/beagle/manager-ssl.pem`
+suchte. Der Manager berücksichtigt jetzt die Proxy-Konfiguration.
+Eine ausdrücklich konfigurierte `BEAGLE_MANAGER_CERT_FILE` hat Vorrang.
+Der Vergleich von srv1 über HTTPS mit dem durch den Dienstbenutzer
+gelesenen Proxy-Zertifikat ergab denselben öffentlichen Schlüssel.
+
+### Nutzbarer Speicher im Gast
+
+VM 299 erhielt eine virtuelle Platte mit 40 GiB. Nach den Bootpartitionen
+blieben 37.832 MiB in der Volume Group. Davon waren 18.916 MiB für
+das Root-Dateisystem reserviert. Die anderen 18.916 MiB waren ungenutzt.
+Um 22:58 UTC meldete das Dateisystem nur noch 3,6 GiB freien Platz.
+
+Im isolierten Testgast wurden zuerst UUID, virtuelle Platte, einziges
+Physical Volume und logisches Volume geprüft. Danach wurden das logische
+Volume und das eingehängte ext4-Dateisystem auf den verfügbaren Platz
+erweitert. Die Kontrolle um 22:59 UTC ergab 37 GiB und 21 GiB freien
+Platz. Die laufende Ersteinrichtung setzte die Paketinstallation fort.
+
+Seit `5caa80d` setzt die Vorlage für neue Desktops die von
+[Subiquity unterstützte LVM-Option `sizing-policy: all`](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html#storage).
+Die Tests prüfen den gerenderten Installationsauftrag für beide
+Berechtigungsstufen. Die Erweiterung im laufenden Gast und die Prüfung
+der Vorlage sind getrennte Nachweise. Bestehende Desktops behalten ihre
+bisherige Aufteilung.

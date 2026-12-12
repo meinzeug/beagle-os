@@ -137,8 +137,9 @@ Zielplatte. Änderungen am USB-Gerät blieben im temporären QEMU-Abbild.
 | Installation mit BIOS und Ethernet | UEFI-Kaltstart von der Platte, 21:44 UTC |
 | Installation mit UEFI ohne Netzwerkkarte | BIOS-Kaltstart von der Platte mit Ethernet, 22:00 UTC |
 | Live-Stick unter UEFI ohne Zielplatte | Live-Dateisystem auf FAT32, 22:00 UTC |
+| Live-Stick unter BIOS ohne Zielplatte | Live-Dateisystem auf FAT32, 22:09 UTC |
 
-Alle drei Prüfungen bestätigten DHCP, die laufende Thinclient-Sitzung,
+Alle vier Prüfungen bestätigten DHCP, die laufende Thinclient-Sitzung,
 Xorg, Openbox und den ausführbaren Beagle-Client. Die Windows-Testprofile
 enthielten einen absichtlich unerreichbaren Manager. Ein temporärer
 DNS-Dienst beantwortete ausschließlich Anfragen für `manager.invalid`
@@ -359,3 +360,71 @@ Bei der erneuten IPP-Abfrage direkt vom Thinclient kam innerhalb von
 42 Sekunden keine Antwort. Dieselbe Abfrage von VM100 über die
 Warteschlange erhielt null Antwortbytes. Die HTTP-Gerätestatusseite des
 Druckers meldete `inPowerSave`. Ein physischer Druck bleibt offen.
+
+## Wiederholung nach den Korrekturen für DNS und Offline-Installation
+
+Ein [früherer Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49028225508)
+überschritt beim UEFI-Start von USB das Zeitlimit von 540 Sekunden. Die
+serielle Konsole allein zeigte keine Ursache. Der Test sichert deshalb
+seit `83d1801` bei einem erneuten Fehler zusätzlich den QEMU-Bildschirm.
+Ein absichtlich auf sieben Sekunden begrenzter Test lieferte das erwartete
+Bild. Vier weitere lokale KVM-Starts von USB mit jeweils frischem
+UEFI-Variablenspeicher dauerten 64, 65, 66 und 66 Sekunden. Der einzelne
+Zeitablauf ist damit dokumentiert. Seine genaue Ursache ist weiterhin offen.
+
+Der [erneute CI-Lauf 49031345587](https://github.com/meinzeug/beagle-os/actions/runs/49031345587)
+bestand alle sechs Bootprüfungen und den Windows-Job. Der Hetzner-Host
+lud das unmodifizierte Archiv direkt aus diesem Lauf. Die Prüfung deckte
+Archiv, ISO, Kernel, Initramfs, SquashFS und die drei Windows-Bootdateien ab.
+
+| Gegenstand | SHA-256 |
+|---|---|
+| CI-Archiv mit 5.310.139.115 Byte | `7a91c67783a18c8f0d69eaffc24eb43e0aa2589a6c7a7fdf96f12e7b0987b7a7` |
+| Thinclient-ISO | `b88723186c407b2044851120ada73d910fc47fe4e01234063b330532f30b4d9f` |
+| Manifest der Live-Dateien | `d16c702263cb8ff21254b3e14cbce5c4cd012ac92142089273f11cac73928bcb` |
+| Separates Testpaket für die Skripte | `ecc1561910ce1ab7b3a2b9b9d342b6ad606f06c49957e679ffc463ac0da35e6f` |
+| Windows-VHD für Installation | `eda1d8fe51f6244dd07972375f4da0d7a67ac822f6c9c1dc1708e3100683b480` |
+| Windows-VHD für Live-Betrieb | `d598e97e0912ada86d0365045fe075ffe1c7fd7490f12907bb367a203434b48f` |
+
+Für das ISO als USB-Medium ohne Netzwerkkarte las der Installer das
+`.sh`-Profil von einem eigenen FAT-Stick. Die Installation endete um
+22:37 UTC. Der Kaltstart ohne externe Medien bestätigte um 22:46 UTC
+UEFI, ext4 auf `/dev/vda2`, DHCP, die Gerätebindung, SSH, NetBridge,
+X11 und Openbox mit dem oben protokollierten Client-Hash.
+Beim parallelen DVD-Versuch mit `.ps1`-Profil beendete der Linux-Kernel
+des 4-GiB-Testhosts den QEMU-Prozess wegen Speichermangels. Zu diesem
+Zeitpunkt liefen zusätzlich die Entschlüsselung und Prüfung der VHDs.
+Die Wiederholung begann mit einer frischen leeren Zielplatte nach Ende
+der Entschlüsselung. Der DVD-Installer beendete den Schreibvorgang und
+löste um 22:42 UTC den Start ohne externe Medien aus. Um 22:51 UTC
+bestand der BIOS-Gast die gleiche Prüfung bis zum X11-Desktop und zum
+ausführbaren Streaming-Client auf der eigenen Platte.
+
+Beide Linux-Skripte verifizierten die neu eingehängten USB-Dateisysteme.
+Der Live-Stick erreichte um 22:55 UTC unter UEFI den Desktop direkt von
+der FAT-Partition `/dev/sda1`. Der Installationsstick startete mit BIOS
+und löste um 22:58 UTC den Kaltstart ohne Stick mit UEFI aus.
+
+PowerShell 7 auf Linux bestand beide Schreib- und Leseprüfungen mit
+simulierten Laufwerksfunktionen. Der [separate Windows-Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49033102163)
+lieferte zwei mit echtem DiskPart erstellte VHDs. Alle Daten wurden nach
+der Übertragung noch einmal gegen das ISO geprüft. Das verschlüsselte
+Transferarchiv und der private Einmalschlüssel wurden gelöscht.
+
+## Wartezeit bei fehlender Antwort des Managers
+
+Der physische Thinclient protokollierte in einem Startlauf zunächst eine
+erfolgreiche Synchronisierung nach rund 59 Sekunden. Beim Wechsel der
+Netzverbindung liefen die Vorbereitung und der periodische Abgleich
+gleichzeitig. Ein Aufruf von curl wartete 25.002 Millisekunden. Der
+erste bestätigte Abgleich über WireGuard gelang nach rund 118 Sekunden.
+Die jüngsten 120 Einträge zur Laufzeit waren erfolgreiche Abgleiche.
+
+Seit `0b6f8d5` wartet der periodische Abgleich auf das Ende der
+Vorbereitung. Für den ersten POST gelten drei Sekunden für den
+Verbindungsaufbau und sechs Sekunden insgesamt. Ein lokaler Testserver
+nahm die Anfrage an und antwortete absichtlich nicht. Der Aufrufer fuhr
+nach 6,103 Sekunden fort. Die nachfolgenden Abgleiche behalten ihre
+bisherigen Zeitlimits. Ein weiterer Test behielt bei einer ausgebliebenen
+Antwort die vorhandene Gerätesperre bei und löste sie erst nach einer
+erfolgreichen Antwort mit entsprechender Anweisung.
