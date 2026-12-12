@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const banner = { messages: [], set textContent(value) { this.messages.push(value); } };
+// The UI detects its locale during module load. Node 20 has no global navigator.
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'de-DE' } });
 globalThis.document = {getElementById(id) { return id === 'provision-progress-message' ? banner : null; }};
 globalThis.window = {
   location: { origin: 'https://console.test' },

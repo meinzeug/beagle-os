@@ -63,7 +63,10 @@ class SessionCookieFlagsTests(unittest.TestCase):
         self.mixin = _StubMixin.__new__(_StubMixin)
 
     def _cookie_value(self) -> str:
-        name, value = self.mixin._refresh_cookie_header("test_token_abc")
+        # The TTL is read from the registry at call time. Keep that import local
+        # too, so checking cookie flags never initializes a host provider.
+        with patch.dict(sys.modules, {"service_registry": service_registry_stub}):
+            name, value = self.mixin._refresh_cookie_header("test_token_abc")
         self.assertEqual(name, "Set-Cookie")
         return value
 
