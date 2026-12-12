@@ -11,7 +11,7 @@ ensure_usb_tunnel_service() {
   if ! beagle_unit_file_present "beagle-usb-tunnel.service"; then
     return 0
   fi
-  "$systemctl_bin" enable beagle-usb-tunnel.service >/dev/null 2>&1 || true
+  "$systemctl_bin" --no-reload enable beagle-usb-tunnel.service >/dev/null 2>&1 || true
   if [[ "${PVE_THIN_CLIENT_BEAGLE_USB_ENABLED:-0}" == "1" ]]; then
     "$systemctl_bin" restart --no-block beagle-usb-tunnel.service >/dev/null 2>&1 || true
   else
@@ -21,6 +21,7 @@ ensure_usb_tunnel_service() {
 
 ensure_beagle_management_units() {
   local systemctl_bin unit
+  local -a timers=()
   systemctl_bin="$(runtime_systemctl_bin)"
 
   for unit in \
@@ -30,10 +31,13 @@ ensure_beagle_management_units() {
     beagle-update-scan.timer
   do
     if beagle_unit_file_present "$unit"; then
-      "$systemctl_bin" enable "$unit" >/dev/null 2>&1 || true
-      "$systemctl_bin" restart --no-block "$unit" >/dev/null 2>&1 || true
+      timers+=("$unit")
     fi
   done
+  if ((${#timers[@]})); then
+    "$systemctl_bin" --no-reload enable "${timers[@]}" >/dev/null 2>&1 || true
+    "$systemctl_bin" restart --no-block "${timers[@]}" >/dev/null 2>&1 || true
+  fi
 
   for unit in beagle-endpoint-report.service beagle-endpoint-dispatch.service; do
     if beagle_unit_file_present "$unit"; then
@@ -42,7 +46,7 @@ ensure_beagle_management_units() {
   done
 
   if beagle_unit_file_present "beagle-update-boot-scan.service"; then
-    "$systemctl_bin" enable beagle-update-boot-scan.service >/dev/null 2>&1 || true
+    "$systemctl_bin" --no-reload enable beagle-update-boot-scan.service >/dev/null 2>&1 || true
     "$systemctl_bin" start --no-block beagle-update-boot-scan.service >/dev/null 2>&1 || true
   fi
 }

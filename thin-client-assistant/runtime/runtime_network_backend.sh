@@ -69,7 +69,7 @@ restart_networkmanager() {
   nmcli_bin="${BEAGLE_NMCLI_BIN:-nmcli}"
 
   if command -v "$systemctl_bin" >/dev/null 2>&1; then
-    "$systemctl_bin" enable NetworkManager.service >/dev/null 2>&1 || true
+    "$systemctl_bin" --no-reload enable NetworkManager.service >/dev/null 2>&1 || true
     "$systemctl_bin" restart NetworkManager.service >/dev/null 2>&1 || true
   fi
 

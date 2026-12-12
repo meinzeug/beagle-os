@@ -145,7 +145,7 @@ ensure_wireguard_runtime_guard() {
   [[ -r "$guard_script" ]] || return 0
 
   if command -v "$systemctl_bin" >/dev/null 2>&1 && "$systemctl_bin" list-unit-files "$guard_unit" >/dev/null 2>&1; then
-    "$systemctl_bin" enable "$guard_unit" >/dev/null 2>&1 || true
+    "$systemctl_bin" --no-reload enable "$guard_unit" >/dev/null 2>&1 || true
     "$systemctl_bin" restart --no-block "$guard_unit" >/dev/null 2>&1 || true
     beagle_log_event "prepare-runtime.wg-guard" "status=service script=${guard_script} unit=${guard_unit}"
     return 0

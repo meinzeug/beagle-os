@@ -263,13 +263,13 @@ def test_runtime_getty_override_uses_systemd_safe_user_escape() -> None:
     assert 'rm -f "$default_dir/zz-beagle-default.conf"' in script
     assert 'ExecStart=-/usr/local/bin/pve-thin-client-tty-login %I $TERM' in script
     assert '"$systemctl_bin" reset-failed pve-thin-client-runtime.service' in script
-    assert '"$systemctl_bin" enable pve-thin-client-runtime.service' in script
+    assert '"$systemctl_bin" --no-reload enable pve-thin-client-runtime.service' in script
     assert '"$systemctl_bin" start --no-block pve-thin-client-runtime.service' in script
     assert '"$systemctl_bin" unmask getty@tty1.service' in script
-    assert '"$systemctl_bin" enable getty@tty1.service' in script
+    assert '"$systemctl_bin" --no-reload enable getty@tty1.service' in script
     runtime_case = script.split('runtime)', 1)[1].split(';;', 1)[0]
     assert '"$systemctl_bin" stop pve-thin-client-runtime.service' not in runtime_case
-    assert '"$systemctl_bin" disable pve-thin-client-runtime.service' not in runtime_case
+    assert '"$systemctl_bin" --no-reload disable pve-thin-client-runtime.service' not in runtime_case
     assert '"$systemctl_bin" restart --no-block getty@tty1.service' not in runtime_case
     assert '"$systemctl_bin" start --no-block getty@tty1.service' in runtime_case
 
@@ -315,3 +315,42 @@ def test_installer_does_not_start_desktop_and_tunnel_jobs() -> None:
         assert "ConditionKernelCommandLine=pve_thin_client.mode=installer" in (
             bundled / f"{name}.service"
         ).read_text(encoding="utf-8")
+
+
+def test_boot_services_only_reload_changed_getty_configuration(tmp_path: Path) -> None:
+    import subprocess
+
+    test = r"""
+set -eu
+export RUNTIME_SCRIPT_DIR="$1"
+export PVE_THIN_CLIENT_GETTY_TTY1_OVERRIDE_DIR="$2/getty@tty1.service.d"
+export PVE_THIN_CLIENT_GETTY_DEFAULT_OVERRIDE_DIR="$2/getty@.service.d"
+export BEAGLE_SYSTEMCTL_BIN=record_systemctl
+export BEAGLE_BOOT_MODE_BIN=runtime_mode
+log="$2/calls"
+runtime_mode() { echo runtime; }
+beagle_unit_file_present() { return 0; }
+record_systemctl() {
+  printf '%s\n' "$*" >>"$log"
+  if [[ "$1" == is-enabled ]]; then echo "${STATUS:-enabled}"; fi
+}
+source "$RUNTIME_SCRIPT_DIR/runtime_systemd_bootstrap.sh"
+ensure_getty_overrides
+ensure_getty_overrides
+test "$(grep -c '^daemon-reload$' "$log")" -eq 1
+touch "$PVE_THIN_CLIENT_GETTY_DEFAULT_OVERRIDE_DIR/zz-beagle-default.conf"
+ensure_getty_overrides
+test "$(grep -c '^daemon-reload$' "$log")" -eq 2
+test ! -e "$PVE_THIN_CLIENT_GETTY_DEFAULT_OVERRIDE_DIR/zz-beagle-default.conf"
+: >"$log"
+normalize_boot_services
+ensure_beagle_management_units
+PVE_THIN_CLIENT_BEAGLE_USB_ENABLED=1 ensure_usb_tunnel_service
+if grep -Eq '^(daemon-reload|enable |disable |unmask )' "$log"; then exit 1; fi
+grep -Fxq 'start --no-block pve-thin-client-runtime.service' "$log"
+grep -Fxq 'restart --no-block beagle-usb-tunnel.service' "$log"
+grep -Fxq 'restart --no-block beagle-endpoint-report.timer beagle-endpoint-dispatch.timer beagle-runtime-heartbeat.timer beagle-update-scan.timer' "$log"
+STATUS=masked normalize_boot_services
+grep -Fxq 'unmask getty@tty1.service' "$log"
+"""
+    subprocess.run(["bash", "-c", test, "test", RUNTIME_SYSTEMD_BOOTSTRAP.parent, tmp_path], check=True)
