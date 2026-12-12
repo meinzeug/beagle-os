@@ -76,3 +76,18 @@ def test_deploy_hook_restores_certificate_if_nginx_check_fails(tmp_path):
     assert subprocess.run([str(hook)], env=env, capture_output=True).returncode != 0
     assert cert.read_text() == 'old certificate'
     assert key.read_text() == 'old private key'
+
+
+def test_renewal_timer_is_enabled_offline_and_started_on_live_hosts(tmp_path):
+    source = INSTALLER.read_text()
+    detection = source.split('running_in_chroot() {', 1)[1].split('\n}', 1)[0]
+    activation = source.split('install -m 0644 "$ROOT_DIR/beagle-host/systemd/beagle-managed-tls-renew.timer"', 1)[1]
+    activation = activation.split('\n', 1)[1].split('\nlog ', 1)[0]
+    logic = 'set -eu\nrunning_in_chroot() {' + detection + '\n}\n' + activation
+    for offline, expected in (('1', ['--root=/ enable beagle-managed-tls-renew.timer']),
+                              ('0', ['daemon-reload', 'enable --now beagle-managed-tls-renew.timer'])):
+        calls = tmp_path / ('calls-' + offline)
+        env = dict(os.environ, BEAGLE_IN_CHROOT_INSTALL=offline, CALLS=str(calls))
+        commands = 'ischroot() { return 1; }\nsystemctl() { echo "$*" >>"$CALLS"; }\n'
+        subprocess.run(['bash', '-c', commands + logic], env=env, check=True)
+        assert calls.read_text().splitlines() == expected

@@ -776,6 +776,7 @@ link_nginx_config() {
 }
 
 running_in_chroot() {
+  [[ "${BEAGLE_IN_CHROOT_INSTALL:-0}" != "1" ]] || return 0
   if command -v ischroot >/dev/null 2>&1; then
     ischroot
     return $?
@@ -906,7 +907,11 @@ install -d -m 0750 -o "$BEAGLE_CONTROL_USER" -g "$BEAGLE_CONTROL_USER" \
 install -m 0644 "$ROOT_DIR/beagle-host/systemd/beagle-managed-tls-renew.service" /etc/systemd/system/beagle-managed-tls-renew.service
 sed -i -e "s/^User=beagle-manager$/User=$BEAGLE_CONTROL_USER/" -e "s/^Group=beagle-manager$/Group=$BEAGLE_CONTROL_USER/" /etc/systemd/system/beagle-managed-tls-renew.service
 install -m 0644 "$ROOT_DIR/beagle-host/systemd/beagle-managed-tls-renew.timer" /etc/systemd/system/beagle-managed-tls-renew.timer
-systemctl daemon-reload
-systemctl enable --now beagle-managed-tls-renew.timer
+if running_in_chroot; then
+  systemctl --root=/ enable beagle-managed-tls-renew.timer
+else
+  systemctl daemon-reload
+  systemctl enable --now beagle-managed-tls-renew.timer
+fi
 
 log "Configured host-local HTTPS downloads on ${DOWNLOADS_BASE_URL%/}/"
