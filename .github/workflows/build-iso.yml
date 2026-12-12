@@ -258,8 +258,8 @@ jobs:
         run: |
           sudo rm -rf -- "$GITHUB_WORKSPACE/.build/iso"
           df -h "$RUNNER_TEMP"
-          sudo apt-get install -y --no-install-recommends qemu-utils
-          scripts/run-server-iso-acceptance.sh dist/iso/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png"
+          sudo apt-get install -y --no-install-recommends qemu-utils sshpass
+          scripts/run-server-iso-acceptance.sh dist/iso/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png" --check-virtualization
 
       - name: Save the dashboard after first login
         if: inputs.verify_server_install
@@ -349,7 +349,7 @@ jobs:
     needs: [detect-artifact-changes]
     runs-on: ubuntu-latest
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.build_target == 'thin-client' || inputs.build_target == 'both')) ||
       github.event_name == 'push' ||
       github.event_name == 'schedule'
 
