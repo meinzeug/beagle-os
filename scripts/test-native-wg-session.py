@@ -77,7 +77,7 @@ def exercise(assets, work, cleanup):
         upper.mkdir()
         layer.mkdir()
         run('mount', '-t', 'overlay', 'overlay', '-o', f'lowerdir=/{target},upperdir={upper},workdir={layer}', '/' + target)
-        cleanup.callback(run, 'umount', '/' + target)
+        cleanup.callback(run, 'umount', '-l', '/' + target)
     Path('/etc/beagle').mkdir(exist_ok=True)
     enrollment = Path('/etc/beagle/enrollment.conf')
     if enrollment.exists() or Path('/usr/assets').exists():
@@ -157,7 +157,9 @@ def exercise(assets, work, cleanup):
     spawn(server, 'audio', ['pulseaudio', '--daemonize=no', '--exit-idle-time=-1'], environment[server], user)
     spawn(server, 'pattern', ['ffplay','-loglevel','error','-fs','-f','lavfi','testsrc2=size=1280x720:rate=15'],
           environment[server], user)
-    spawn(server, 'encoder', [assets/'server/usr/bin/beagle-stream-server', conf], environment[server], user)
+    def start_encoder(label):
+        return spawn(server, label, [assets/'server/usr/bin/beagle-stream-server', conf], environment[server], user)
+    encoder = start_encoder('encoder-setup')
     pin, password, token = str(secrets.randbelow(9000)+1000), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     def api(path, payload, auth=''):
         net(server, sys.executable, __file__, '--server-api', input=json.dumps([path,payload,auth]))
@@ -169,18 +171,41 @@ def exercise(assets, work, cleanup):
             return False
     until(setup, 'stream server credentials', 35)
     app = assets / 'squashfs-root/AppRun'
-    pair = spawn(client, 'pair', [app, 'pair', '10.77.41.2', '--pin', pin], environment[client])
-    def approve():
-        if pair.poll() is not None:
-            raise RuntimeError(f'Native pairing exited before approval ({pair.returncode})')
+    # First discovery generates the native endpoint identity. Use the same
+    # certificate enrollment and persisted host record as the shipped launcher.
+    discovery = spawn(client, 'discovery', [app, 'list', '10.77.41.2'], environment[client])
+    discovery.wait(timeout=25)
+    settings = Path(environment[client]['XDG_CONFIG_HOME']) / 'Beagle OS/BeagleStream.conf'
+    client_cert = next(line for line in settings.read_text().splitlines() if line.startswith('certificate='))
+    if 'PRIVATE' in client_cert or 'CERTIFICATE' not in client_cert:
+        raise RuntimeError('Client did not create its certificate on discovery')
+    public_identity = work / 'client-public.conf'
+    public_identity.write_text(client_cert + '\nkey=\n')
+    os.killpg(encoder.pid, signal.SIGTERM)
+    encoder.wait(timeout=8)
+    state_path = config / 'sunshine_state.json'
+    if not state_path.exists():
+        state_path = config / 'beagle_stream_server_state.json'
+    scripts = Path(__file__).resolve().parent
+    run(str(scripts / 'register-beagle-stream-client-on-beagle-stream-server.sh'),
+        '--client-config', str(public_identity), '--beagle-stream-server-state', str(state_path),
+        '--device-name', 'acceptance', '--no-restart')
+    uid = json.loads(state_path.read_text())['root']['uniqueid']
+    response = work / 'stream-server.json'
+    response.write_text(json.dumps({'beagle_stream_server': {'uniqueid': uid,
+        'server_cert_pem': (config / 'credentials/cacert.pem').read_text(),
+        'beagle_stream_server_name': 'Acceptance', 'stream_port': '47989'}}))
+    registry = scripts.parent / 'thin-client-assistant/runtime/beagle_stream_client_host_registry.py'
+    run(sys.executable, str(registry), 'sync-config', '--config', str(settings), '--response', str(response),
+        '--host', '10.77.41.2', '--connect-host', '10.77.41.2', '--port', '47989')
+    start_encoder('encoder')
+    def desktop_ready():
         try:
-            api('pin', {'pin':pin,'name':'acceptance'}, 'test:'+password)
-            return True
-        except subprocess.CalledProcessError:
+            return 'Desktop' in net(client, str(app), 'list', '10.77.41.2',
+                                    env={**os.environ, **environment[client]}, timeout=8)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return False
-    until(approve, 'pending native pairing request', 25)
-    if pair.wait(timeout=30):
-        raise RuntimeError('Native pairing failed')
+    until(desktop_ready, 'registered stream server desktop')
     enrollment.write_text(f'control_plane=http://10.77.41.2:18651\npool_id=test\ndevice_id=acceptance\nenrollment_token={token}\n')
     enrollment.chmod(0o600)
     spawn(server, 'broker', [sys.executable, __file__, '--broker'], {}, stdin=[18651,public[server],pin,token])
