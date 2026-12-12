@@ -20,6 +20,8 @@ CHECK = (
     b"test -x /usr/local/bin/beagle-stream-client && "
     b"test -x /usr/local/bin/beagle-netbridge-agent && "
     b"grep -qw systemd.ssh_auto=no /proc/cmdline && "
+    b"systemctl is-active --quiet systemd-networkd.service && "
+    b"test \"$(systemctl is-active systemd-networkd-wait-online.service)\" = inactive && "
     b"test ! -e /usr/bin/hostname.distrib && "
     b"test ! -e /usr/sbin/start-stop-daemon.distrib && "
     b"test \"$(hostname)\" = \"$(uname -n)\" && "
@@ -89,7 +91,7 @@ def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int) -> N
     name = f"{firmware}/{medium}"
     args = ["qemu-system-x86_64", "-m", "384" if windows else "1536", "-smp", "2",
             "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot",
-            "-nic", "none" if windows else "user,model=virtio-net-pci,restrict=on"]
+            "-nic", "none" if medium != "dvd" else "user,model=virtio-net-pci,restrict=on"]
     if os.access("/dev/kvm", os.R_OK | os.W_OK):
         args.extend(["-accel", "kvm", "-cpu", "host"])
     else:

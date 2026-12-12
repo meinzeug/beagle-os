@@ -1,10 +1,35 @@
 """Protect the inputs to the Beagle ISO builder from incomplete live-build runs."""
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 BUILDER = (Path(__file__).resolve().parents[2] / "scripts/build-thin-client-installer.sh").read_text()
+
+
+def test_only_the_installer_skips_waiting_for_a_network():
+    systemd = shutil.which("systemd-analyze")
+    if not systemd:
+        pytest.skip("systemd-analyze is not installed")
+    units = (Path(__file__).resolve().parents[2] / "thin-client-assistant/live-build/config"
+             / "includes.chroot/etc/systemd/system")
+    dropin = units / "systemd-networkd-wait-online.service.d/10-beagle-installer.conf"
+    conditions = [s for s in dropin.read_text().splitlines() if s.startswith("Condition")]
+    assert len(conditions) == 1
+
+    def evaluate(cmdline, condition):
+        return subprocess.run(
+            [systemd, "condition", "--quiet", condition],
+            env={**os.environ, "SYSTEMD_PROC_CMDLINE": cmdline}, timeout=10,
+        ).returncode
+
+    if evaluate("beagle.probe=1", "ConditionKernelCommandLine=beagle.probe=1"):
+        pytest.skip("systemd-analyze does not support a synthetic command line")
+    assert evaluate("boot=live ip=none pve_thin_client.mode=installer", conditions[0]) == 1
+    assert evaluate("boot=live ip=none pve_thin_client.mode=live", conditions[0]) == 0
+    assert evaluate("root=/dev/vda2 ip=none", conditions[0]) == 0
 
 
 def shell_function(name: str) -> str:
