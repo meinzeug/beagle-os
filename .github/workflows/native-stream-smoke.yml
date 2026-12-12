@@ -1,0 +1,36 @@
+name: Native stream and WireGuard acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify the published client and server
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir native-stream
+          cd native-stream
+          curl -fsSL --retry 3 -o client.AppImage https://github.com/meinzeug/beagle-stream-client/releases/download/beagle-v0.1.0-e64c5eb/BeagleStream-latest-x86_64.AppImage
+          curl -fsSL --retry 3 -o server.deb https://github.com/meinzeug/beagle-stream-server/releases/download/beagle-v0.1.0-2bdd514/beagle-stream-server-latest-ubuntu-24.04-amd64.deb
+          sha256sum --strict -c <<'HASHES'
+          f73db175232d9ee2624527b05e35bc16cc27e78539e41440ce07c9fa9a698ece  client.AppImage
+          6f8c160ede88c3586318050606f296850d82863369c55c23d2673e61e79d7916  server.deb
+          HASHES
+          chmod +x client.AppImage
+          ./client.AppImage --appimage-extract >/dev/null
+          dpkg-deb -x server.deb server
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends xvfb xdotool x11-utils pulseaudio wireguard-tools ffmpeg
+          sudo apt-get -y satisfy "$(dpkg-deb -f server.deb Depends)"
+      - name: Exercise endpoint recovery with a preshared key
+        run: sudo scripts/test-thin-client-wireguard-peer.sh
+      - name: Start and end a native desktop session in two isolated networks
+        run: sudo python3 scripts/test-native-wg-session.py "$RUNNER_TEMP/native-stream"
