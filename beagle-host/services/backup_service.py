@@ -11,6 +11,9 @@ Plan 16 coverage:
 from __future__ import annotations
 
 import json
+import fcntl
+import os
+import xml.etree.ElementTree as ET
 import hashlib
 import shutil
 import subprocess
@@ -273,54 +276,63 @@ class BackupService:
         target_path: str,
         incremental: bool = False,
     ) -> str:
-        Path(target_path).mkdir(parents=True, exist_ok=True)
-        now_iso = self._utcnow()
-        safe_ts = now_iso.replace(":", "-").replace(" ", "_")
-
-        # Backup runs on a live host where files under /etc/beagle can change
-        # during read. Keep backups robust by downgrading those races to warnings.
-        cmd: list[str] = [
-            "tar",
-            "--ignore-failed-read",
-            "--warning=no-file-changed",
-            "--warning=no-file-removed",
-        ]
-        if incremental:
-            snar_path = str(Path(target_path) / f"beagle-backup-{scope_type}-{scope_id}.snar")
-            cmd += [f"--listed-incremental={snar_path}"]
-            # Determine label: full (no prior .snar) or incremental
-            label = "full" if not Path(snar_path).exists() else "incr"
-            archive = str(Path(target_path) / f"beagle-backup-{scope_type}-{scope_id}-{safe_ts}-{label}.tar.gz")
-        else:
-            archive = str(Path(target_path) / f"beagle-backup-{scope_type}-{scope_id}-{safe_ts}.tar.gz")
-
+        destination = Path(target_path)
+        destination.mkdir(parents=True, exist_ok=True)
+        prefix = f"beagle-backup-{scope_type}-{scope_id}"
         manifest = self._build_backup_manifest(scope_type=scope_type, scope_id=scope_id)
         if not manifest:
-            raise RuntimeError("no readable backup source entries under /etc/beagle")
+            raise RuntimeError("no readable backup source entries")
 
-        if not incremental:
-            # The manifest already enumerates each readable entry below a directory.
-            cmd.append("--no-recursion")
-        cmd += ["-czf", archive, "--null", "-T", "-"]
-        result = subprocess.run(
-            cmd,
-            input=manifest,
-            capture_output=True,
-            timeout=300,
-        )
-        if result.returncode != 0:
-            stderr = (result.stderr or b"").decode("utf-8", errors="replace")
-            fatal_markers = (
-                "Error is not recoverable",
-                "Child returned status",
-                "Wrote only",
-                "No such file or directory",
-            )
-            archive_exists = Path(archive).exists() and Path(archive).stat().st_size > 0
-            has_fatal_marker = any(marker in stderr for marker in fatal_markers)
-            if not archive_exists or has_fatal_marker:
-                raise RuntimeError(str(stderr or "tar failed").strip()[:500])
-        return archive
+        # Keep partial archives out of the snapshot inventory. An unsuccessful
+        # incremental write must also leave its last successful baseline intact.
+        with (destination / f".{prefix}.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            stamp = self._utcnow().replace(":", "-").replace(" ", "_")
+            with tempfile.TemporaryDirectory(prefix=".beagle-backup-", dir=destination) as tmp:
+                stage = Path(tmp)
+                archive_name = f"{prefix}-{stamp}"
+                cmd = ["tar"]
+                if scope_type == "pool":
+                    cmd += ["--ignore-failed-read", "--warning=no-file-changed", "--warning=no-file-removed"]
+                baseline = destination / f"{prefix}.snar"
+                working_baseline = stage / "baseline.snar"
+                if incremental:
+                    if baseline.is_file():
+                        shutil.copyfile(baseline, working_baseline)
+                        archive_name += "-incr"
+                    else:
+                        archive_name += "-full"
+                    cmd.append(f"--listed-incremental={working_baseline}")
+                else:
+                    # The manifest already enumerates each readable entry below a directory.
+                    cmd.append("--no-recursion")
+                filename = archive_name + ".tar.gz"
+                archive = stage / filename
+                cmd += ["-czf", str(archive), "--null", "-T", "-"]
+                if scope_type == "vm":
+                    domain = self._normalize_domain_name(scope_id)
+                    definition = Path("etc/libvirt/qemu") / f"{domain}.xml"
+                    host_definition = Path("/") / definition
+                    if host_definition.is_file() and not os.access(host_definition, os.R_OK):
+                        # Libvirt permits an authorized operator to export the domain
+                        # even when its private on-disk XML belongs to root.
+                        exported = stage / definition
+                        exported.parent.mkdir(parents=True)
+                        with exported.open("wb") as handle:
+                            result = subprocess.run(["virsh", "--connect", "qemu:///system", "dumpxml",
+                                                     "--inactive", domain], stdout=handle,
+                                                    stderr=subprocess.PIPE, timeout=20)
+                        if result.returncode or ET.parse(exported).findtext("name") != domain:
+                            raise RuntimeError(f"unable to export the definition of {domain}")
+                        cmd += ["-C", str(stage), str(definition)]
+                result = subprocess.run(cmd, input=manifest, capture_output=True, timeout=300)
+                if result.returncode:
+                    message = result.stderr.decode("utf-8", errors="replace").strip()
+                    raise RuntimeError(message[-500:] or "tar failed")
+                archive.replace(destination / filename)
+                if incremental:
+                    working_baseline.replace(baseline)
+                return str(destination / filename)
 
     @staticmethod
     def _normalize_domain_name(scope_id: str) -> str:
@@ -330,54 +342,42 @@ class BackupService:
         return sid
 
     def _collect_vm_disk_sources(self, scope_id: str) -> list[str]:
-        """Best effort disk + VM definition discovery for a VM scope backup."""
+        """Require disk evidence before reporting that a VM was backed up."""
         domain = self._normalize_domain_name(scope_id)
-        sources: list[str] = []
-
-        # Typical libvirt VM definition location.
         xml_path = Path("/etc/libvirt/qemu") / f"{domain}.xml"
-        if xml_path.exists():
-            sources.append(str(xml_path))
-
-        # Discover real attached disk sources via libvirt.
+        disks: list[str] = []
         try:
             result = subprocess.run(
                 ["virsh", "--connect", "qemu:///system", "domblklist", domain, "--details"],
-                capture_output=True,
-                text=True,
-                timeout=20,
+                capture_output=True, text=True, timeout=20,
             )
-            if result.returncode == 0:
-                for line in (result.stdout or "").splitlines():
-                    parts = line.split()
-                    # Expected columns: Type Device Target Source
-                    if len(parts) < 4:
-                        continue
-                    if parts[0].strip().lower() != "file":
-                        continue
-                    if parts[1].strip().lower() != "disk":
-                        continue
-                    source_path = str(parts[3] or "").strip()
-                    if source_path.startswith("/"):
-                        sources.append(source_path)
-        except Exception:
-            # Keep VM backups resilient when virsh is unavailable.
-            pass
+        except (OSError, subprocess.SubprocessError):
+            result = None
 
-        # Fallback candidate for common naming.
-        if str(scope_id or "").isdigit():
-            fallback = Path("/var/lib/libvirt/images") / f"beagle-{scope_id}.qcow2"
-            if fallback.exists():
-                sources.append(str(fallback))
+        def add_disk(kind: str, source: str) -> None:
+            if kind != "file" or not source.startswith("/"):
+                raise RuntimeError(f"VM {domain} has a disk without a supported local file source")
+            disks.append(source)
 
-        # Preserve order while deduplicating.
-        seen: set[str] = set()
-        unique_sources: list[str] = []
-        for item in sources:
-            if item and item not in seen:
-                seen.add(item)
-                unique_sources.append(item)
-        return unique_sources
+        if result is not None and result.returncode == 0:
+            for line in result.stdout.splitlines():
+                parts = line.split(None, 3)
+                if len(parts) >= 3 and parts[1] == "disk":
+                    add_disk(parts[0], parts[3] if len(parts) == 4 else "")
+        elif xml_path.is_file():
+            for disk in ET.parse(xml_path).findall("./devices/disk[@device='disk']"):
+                source = disk.find("source")
+                add_disk(disk.get("type", ""), source.get("file", "") if source is not None else "")
+        elif result is None and scope_id.isdigit():
+            # Legacy standalone layouts can lack virsh and still store local images.
+            for name in (f"{domain}.qcow2", f"{domain}-disk.qcow2"):
+                candidate = Path("/var/lib/libvirt/images") / name
+                if candidate.is_file():
+                    disks.append(str(candidate))
+        if not disks:
+            raise RuntimeError(f"no VM disk found for {domain}")
+        definitions = [str(xml_path)] if xml_path.is_file() and os.access(xml_path, os.R_OK) else []
+        return definitions + list(dict.fromkeys(disks))
 
     def _collect_backup_roots(self, scope_type: str, scope_id: str) -> list[str]:
         roots = ["/etc/beagle"]
@@ -390,6 +390,9 @@ class BackupService:
         manifest_parts: list[bytes] = []
         for root in self._collect_backup_roots(scope_type, scope_id):
             path = Path(str(root or "").strip())
+            required_vm_file = scope_type == "vm" and str(path) != "/etc/beagle" and not path.is_dir()
+            if required_vm_file and (not path.is_file() or not os.access(path, os.R_OK)):
+                raise RuntimeError(f"VM backup source is missing or unreadable: {path}")
             if not path.exists():
                 continue
             if path.is_dir():
@@ -446,8 +449,8 @@ class BackupService:
         identifier = str(scope_id or "").strip()
         if kind not in {"pool", "vm"}:
             raise ValueError("scope_type must be pool or vm")
-        if not identifier:
-            raise ValueError("scope_id is required")
+        if not identifier or identifier in {".", ".."} or Path(identifier).name != identifier or "\x00" in identifier:
+            raise ValueError("scope_id must be a nonempty identifier")
 
         state = self._load()
         policy_map = state["pool_policies"] if kind == "pool" else state["vm_policies"]

@@ -32,3 +32,18 @@ bash scripts/test-vm-disk-backup-restore-cross-host-smoke.sh \
 Der geprüfte Gast erreichte auf dem Ziel den seriellen Login-Prompt. Der Hash lautete auf beiden Hosts `7d6355852aeb6dbcd191bcda7cd74f1536cfe5cbf8a10495a7283a8396e4b75b`. [Protokoll](mehrhost-abnahme-2026-12-12.md)
 
 Am 12. Dezember lieferte der Einzeldatei-Download der ausgeschalteten VM 298 alle 51.314.688 Byte ihrer qcow2-Disk. SHA-256 der Quelldisk, des Downloads und der extrahierten Datei war jeweils `a4b3605d62781f5f00ad4d28e136bcc837f0863b38b30591b260da0afa78688f`. Auch die Wiederherstellung ins Standardverzeichnis gelang. Der aktuelle Dienst prüfte den SHA-256-Wert des Archivs vor der Extraktion und listete die zwölf unterschiedlichen Pfade des vorhandenen Backups mit korrekter Diskgröße.
+
+## Fehlende VM oder unvollständiges Archiv
+
+Die frühere Version meldete eine Sicherung der nicht vorhandenen Test-VM
+987123 als erfolgreich. Das Archiv enthielt 24 Einträge und keine Gastdisk.
+Der aktuelle Dienst verlangt für jede von Libvirt aufgeführte Gastdisk eine
+lesbare lokale Datei. Bei einer fehlenden oder nicht unterstützten Disk
+meldet der Auftrag einen Fehler. Abgebrochene TAR-Ausgaben bleiben außerhalb
+der Snapshotliste. Bei einem inkrementellen Backup bleibt die letzte
+erfolgreiche TAR-Baseline für den nächsten Versuch erhalten.
+
+Auf dem installierten Testhost erzeugte der Gegenversuch für dieselbe
+nicht vorhandene VM kein Archiv. Für VM 298 exportierte der Dienst die
+rootgeschützte Domain-Definition über Libvirt. Nach der Wiederherstellung
+entsprachen ihre UUID und die Prüfsumme der Gastdisk dem Original.

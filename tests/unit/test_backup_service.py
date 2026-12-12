@@ -479,3 +479,57 @@ class BackupServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_missing_vm_never_succeeds_as_configuration_only_backup(tmp_path):
+    from unittest.mock import patch
+    import subprocess
+    service = BackupService(state_file=tmp_path / "state.json", utcnow=lambda: "now")
+    service.update_vm_policy(987123, {"target_path": str(tmp_path / "archives")})
+    with patch("backup_service.subprocess.run", return_value=subprocess.CompletedProcess([], 1, "", "domain not found")):
+        result = service.run_backup_now(scope_type="vm", scope_id="987123")
+    assert result["ok"] is False
+    assert "no VM disk" in result["job"]["error"]
+    assert not list((tmp_path / "archives").glob("*.tar.gz"))
+
+
+def test_vm_backup_preserves_spaces_and_rejects_partly_supported_disks(tmp_path):
+    from unittest.mock import patch
+    import subprocess
+    service = BackupService(state_file=tmp_path / "state.json", utcnow=lambda: "now")
+    disk = tmp_path / "desktop disk.qcow2"
+    disk.write_bytes(b"disk")
+    table = f"file disk vda {disk}\n"
+    with patch("backup_service.subprocess.run", return_value=subprocess.CompletedProcess([], 0, table, "")):
+        assert service._collect_vm_disk_sources("987123") == [str(disk)]
+    table += "network disk vdb external-disk\n"
+    service.update_vm_policy(987123, {"target_path": str(tmp_path / "archives")})
+    with patch("backup_service.subprocess.run", return_value=subprocess.CompletedProcess([], 0, table, "")):
+        result = service.run_backup_now(scope_type="vm", scope_id="987123")
+    assert not result["ok"] and "supported local file source" in result["job"]["error"]
+
+
+def test_failed_increment_does_not_publish_or_advance_the_snapshot(tmp_path):
+    from unittest.mock import patch
+    import subprocess
+    service = BackupService(state_file=tmp_path / "state.json", utcnow=lambda: "now")
+    target = tmp_path / "archives"
+    target.mkdir()
+    baseline = target / "beagle-backup-vm-99.snar"
+    baseline.write_bytes(b"last good baseline")
+    service.update_vm_policy(99, {"target_path": str(target), "incremental": True})
+
+    def fail_read(args, **kwargs):
+        assert "--ignore-failed-read" not in args
+        for arg in args:
+            if arg.startswith("--listed-incremental="):
+                Path(arg.split("=", 1)[1]).write_bytes(b"partial progress")
+        Path(args[args.index("-czf") + 1]).write_bytes(b"partial archive")
+        return subprocess.CompletedProcess(args, 2, b"", b"tar: could not read disk")
+
+    with patch.object(service, "_build_backup_manifest", return_value=b"/disk\0"), \
+            patch("backup_service.subprocess.run", side_effect=fail_read):
+        result = service.run_backup_now(scope_type="vm", scope_id="99")
+    assert not result["ok"] and "could not read disk" in result["job"]["error"]
+    assert not list(target.glob("*.tar.gz"))
+    assert baseline.read_bytes() == b"last good baseline"
