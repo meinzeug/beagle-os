@@ -16,6 +16,15 @@ source "$HOSTED_DOWNLOAD_LAYOUT_HELPER"
 HOST_ORIGIN_URL="$(beagle_host_origin_url "$SERVER_NAME" "$LISTEN_PORT")"
 DOWNLOADS_BASE_URL="$(beagle_host_downloads_base_url "$SERVER_NAME" "$LISTEN_PORT" "$DOWNLOADS_PATH")"
 PUBLIC_ARTIFACT_BASE_URL=""
+REQUIRE_PUBLIC_MIRROR=0
+if [[ "${1:-}" == "--require-public-mirror" ]]; then
+  REQUIRE_PUBLIC_MIRROR=1
+  shift
+fi
+if (( $# )); then
+  echo "Usage: $0 [--require-public-mirror]" >&2
+  exit 2
+fi
 FAILURES=0
 STATUS_JSON_FILE="$INSTALL_DIR/dist/beagle-downloads-status.json"
 REFRESH_STATUS_FILE="${PVE_DCV_STATUS_DIR:-/var/lib/beagle}/refresh.status.json"
@@ -122,16 +131,17 @@ check_http() {
   local url="$1"
   local auth_header="${2:-}"
   local method="${3:-HEAD}"
+  local requirement="${4:-required}"
   local tls_cert_file
   local web_ui_origin
   tls_cert_file="$(host_tls_cert_file)"
   web_ui_origin="$(site_origin_url)"
-  local -a curl_args=(curl -fsS --output /dev/null)
+  local -a curl_args=(curl -fsS --connect-timeout 8 --max-time 25 --output /dev/null)
   [[ -n "$auth_header" ]] && curl_args+=(-H "$auth_header")
   if [[ "$method" == "HEAD" ]]; then
     curl_args+=(-I)
   fi
-  if [[ ( "$url" == "${HOST_ORIGIN_URL}"* || "$url" == "${web_ui_origin}"* ) && -f "$tls_cert_file" ]]; then
+  if [[ ( "$url" == "${HOST_ORIGIN_URL}/"* || "$url" == "${web_ui_origin}/"* ) && -f "$tls_cert_file" ]]; then
     if [[ "${BEAGLE_ENABLE_HSTS:-0}" =~ ^(1|true|yes|on)$ ]] && ! host_tls_is_self_signed "$tls_cert_file"; then
       curl_args+=(--cacert "$tls_cert_file")
     else
@@ -142,8 +152,37 @@ check_http() {
     echo "OK  http  $url"
     return 0
   fi
+  if [[ "$requirement" == "standby" && "$REQUIRE_PUBLIC_MIRROR" == 0 ]]; then
+    echo "WARN standby mirror unavailable  $url"
+    return 0
+  fi
   echo "ERR http  $url"
   record_failure
+}
+
+check_endpoint_media() {
+  local filename iso="beagle-os-installer-amd64.iso" mirror="required"
+  for filename in pve-thin-client-{usb-installer,live-usb}-host-latest.{sh,ps1} \
+      pve-thin-client-usb-payload-latest.tar.gz beagle-downloads-status.json SHA256SUMS; do
+    check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "$filename")"
+  done
+  # A locally built ISO is the one used by the dashboard and the writers.
+  # The release mirror is required on hosts which depend on its ISO.
+  if [[ -e "$INSTALL_DIR/dist/$iso.live.sha256" || -e "$INSTALL_DIR/dist/pve-thin-client-installer/live/SHA256SUMS" ]]; then
+    check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "$iso")"
+    if [[ -s "$INSTALL_DIR/dist/$iso" && -s "$INSTALL_DIR/dist/$iso.live.sha256" ]] &&
+       cmp -s "$INSTALL_DIR/dist/$iso.live.sha256" "$INSTALL_DIR/dist/pve-thin-client-installer/live/SHA256SUMS"; then
+      mirror="standby"
+    else
+      echo "ERR media  ISO and live manifest disagree"
+      record_failure
+    fi
+  fi
+  if [[ "$mirror" == required || "${PUBLIC_ARTIFACT_BASE_URL%/}" != "${DOWNLOADS_BASE_URL%/}" ]]; then
+    for filename in pve-thin-client-usb-payload-latest.tar.gz "$iso"; do
+      check_http "$(beagle_public_release_artifact_url "$PUBLIC_ARTIFACT_BASE_URL" "$filename")" "" HEAD "$mirror"
+    done
+  fi
 }
 
 check_service_active() {
@@ -265,7 +304,7 @@ check_status_json() {
   expected_bootstrap_url="$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "pve-thin-client-usb-bootstrap-v${version}.tar.gz")"
   expected_payload_url="$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "pve-thin-client-usb-payload-v${version}.tar.gz")"
 
-  python3 - "$STATUS_JSON_FILE" "$INSTALL_DIR/VERSION" "$expected_installer_url" "$expected_bootstrap_url" "$expected_payload_url" "$SERVER_NAME" "$LISTEN_PORT" "$DOWNLOADS_PATH" "$INSTALL_DIR/dist/pve-thin-client-usb-installer-host-latest.sh" "$INSTALL_DIR/dist/pve-thin-client-usb-payload-latest.tar.gz" <<'PY'
+  python3 - "$STATUS_JSON_FILE" "$INSTALL_DIR/VERSION" "$expected_installer_url" "$expected_bootstrap_url" "$expected_payload_url" "$SERVER_NAME" "$LISTEN_PORT" "$DOWNLOADS_PATH" "$INSTALL_DIR/dist/pve-thin-client-usb-installer-host-latest.sh" "$INSTALL_DIR/dist/pve-thin-client-usb-payload-latest.tar.gz" "$DOWNLOADS_BASE_URL" "$PUBLIC_ARTIFACT_BASE_URL" <<'PY'
 import hashlib
 import json
 import sys
@@ -281,6 +320,7 @@ expected_port = int(sys.argv[7])
 expected_downloads_path = sys.argv[8]
 installer_file = Path(sys.argv[9])
 payload_file = Path(sys.argv[10])
+hosted, public = (url.rstrip("/") for url in sys.argv[11:13])
 
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
@@ -307,17 +347,47 @@ if int(status.get("listen_port", -1)) != expected_port:
     errors.append("listen_port mismatch")
 if status.get("downloads_path") != expected_downloads_path:
     errors.append("downloads_path mismatch")
-if status.get("installer_size") != installer_file.stat().st_size:
-    errors.append("installer_size mismatch")
+dist = installer_file.parent
+checksums = {}
+for line in (dist / "SHA256SUMS").read_text().splitlines():
+    digest, sep, name = line.partition("  ")
+    if sep:
+        if name in checksums:
+            errors.append("duplicate SHA256SUMS entry")
+        checksums[name] = digest
+
+for field, filename in {
+    "installer": installer_file.name,
+    "live_usb": "pve-thin-client-live-usb-host-latest.sh",
+    "installer_windows": "pve-thin-client-usb-installer-host-latest.ps1",
+    "live_usb_windows": "pve-thin-client-live-usb-host-latest.ps1",
+}.items():
+    file = dist / filename
+    if status.get(field + "_filename") != filename or status.get(field + "_url") != f"{hosted}/{filename}":
+        errors.append(field + " download mismatch")
+    if not file.is_file() or not file.stat().st_size or status.get(field + "_size") != file.stat().st_size:
+        errors.append(field + " size mismatch")
+    elif checksums.get(filename) != sha256(file):
+        errors.append(field + " checksum mismatch")
+
+iso = dist / "beagle-os-installer-amd64.iso"
+local_iso = (dist / (iso.name + ".live.sha256")).exists()
+if status.get("installer_iso_url") != f"{hosted if local_iso else public}/{iso.name}":
+    errors.append("installer_iso_url mismatch")
+if local_iso and (not iso.is_file() or not iso.stat().st_size or checksums.get(iso.name) != sha256(iso)):
+    errors.append("installer ISO missing or checksum mismatch")
 if status.get("bootstrap_size") != payload_file.stat().st_size:
     errors.append("bootstrap_size mismatch")
 if status.get("payload_size") != payload_file.stat().st_size:
     errors.append("payload_size mismatch")
-if status.get("installer_sha256") != sha256(installer_file):
+if status.get("installer_sha256") != checksums.get(installer_file.name):
     errors.append("installer_sha256 mismatch")
-if status.get("bootstrap_sha256") != sha256(payload_file):
+payload_digest = sha256(payload_file)
+if checksums.get(payload_file.name) != payload_digest:
+    errors.append("payload manifest checksum mismatch")
+if status.get("bootstrap_sha256") != payload_digest:
     errors.append("bootstrap_sha256 mismatch")
-if status.get("payload_sha256") != sha256(payload_file):
+if status.get("payload_sha256") != payload_digest:
     errors.append("payload_sha256 mismatch")
 
 if errors:
@@ -551,12 +621,7 @@ check_service_active "beagle-control-plane"
 if [[ "$(host_provider_kind)" == "beagle" ]]; then
   check_service_active "nginx"
   check_local_control_plane_health
-  check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "pve-thin-client-usb-installer-host-latest.sh")"
-  check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "pve-thin-client-usb-payload-latest.tar.gz")"
-  check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "beagle-downloads-status.json")"
-  check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "SHA256SUMS")"
-  check_http "$(beagle_public_release_artifact_url "$PUBLIC_ARTIFACT_BASE_URL" "pve-thin-client-usb-payload-latest.tar.gz")"
-  check_http "$(beagle_public_release_artifact_url "$PUBLIC_ARTIFACT_BASE_URL" "beagle-os-installer-amd64.iso")"
+  check_endpoint_media
   check_http "${HOST_ORIGIN_URL}/beagle-api/healthz" "" "GET"
 else
   check_local_control_plane_health

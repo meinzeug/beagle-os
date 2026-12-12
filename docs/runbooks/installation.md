@@ -30,7 +30,20 @@ Abarbeitung dieser Schritte mit allen Default-Diensten erreichbar und passiert
 4. Erst-Boot abwarten (`firstboot.service` schliesst Provisionierung ab).
 5. Im Browser `https://<host>/` oeffnen, Onboarding-Workflow durchlaufen.
 6. Admin-Account anlegen, MFA empfohlen.
-7. `scripts/check-beagle-host.sh` lokal ausfuehren — alle Checks gruen.
+7. Nach Abschluss der Medienerstellung `scripts/check-beagle-host.sh` lokal
+   ausführen. Die Prüfung kontrolliert die vom Dashboard angebotenen
+   Downloads, die vier USB-Skripte, deren Größen und die Prüfsummen aus
+   `SHA256SUMS`. Bei einem lokalen ISO müssen auch die Manifeste der
+   Live-Dateien übereinstimmen.
+
+Bei lokaler Bereitstellung meldet der Host eine nicht erreichbare
+Ersatzquelle als `WARN standby mirror unavailable`. Für die Freigabe
+des öffentlichen Downloads prüft `scripts/check-beagle-host.sh
+--require-public-mirror` zusätzlich dessen Erreichbarkeit als Pflicht.
+Ist das Dashboard auf das externe ISO angewiesen, scheitert bereits die
+normale Hostprüfung bei Ausfall der Quelle. Die Prüfung des externen
+Servers kontrolliert die HTTP-Antwort. Die vollständige Bootprüfung ist
+im [Thinclient-Protokoll](thinclient-abnahme-2026-12-12.md) beschrieben.
 
 ## 4. Smoke-Tests nach Installation
 
