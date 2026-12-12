@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import select
+import shlex
 import shutil
 import socket
 import ssl
@@ -133,22 +134,36 @@ def dashboard(port, proc, deadline, password, browser_screenshot=None):
         print(f"Installed host {path} returned HTTP 200", flush=True)
 
 
-def check_installed_host(port, password, work):
+def check_installed_host(port, password, work, full_check):
     ssh = ["sshpass", "-e", "ssh", "-o", "PreferredAuthentications=password",
            "-o", "PubkeyAuthentication=no", "-o", "StrictHostKeyChecking=accept-new",
            "-o", f"UserKnownHostsFile={work}/host-check-known-hosts", "-o", "ConnectTimeout=12",
            "-p", str(port), "operator@127.0.0.1", "sudo -S -p '' timeout 150 /opt/beagle/scripts/check-beagle-host.sh"]
     env = {**os.environ, "SSHPASS": password}
-    network_check = "sudo -S -p '' sh -ec '" + (
-        'virsh --connect qemu:///system net-list --name | grep -Fx beagle && '
-        'virsh --connect qemu:///system pool-list --name | grep -Fx local && '
-        'test ! -e /etc/beagle/libvirt-firstboot.pending'
-    ) + "'"
-    net = subprocess.run([*ssh[:-1], network_check], input=password + "\n", capture_output=True,
-                         text=True, env=env, timeout=45)
-    print(f"First-boot guest network and local pool: {net.returncode}", flush=True)
-    if net.returncode:
-        raise RuntimeError("The guest network or the local storage pool was unavailable after onboarding")
+    network_check = "sudo -S -p '' python3 -c " + shlex.quote("""
+from pathlib import Path
+import subprocess
+import xml.etree.ElementTree as ET
+
+def virsh(*args):
+    return subprocess.check_output(['virsh', '--connect', 'qemu:///system', *args], text=True)
+
+assert 'beagle' in virsh('net-list', '--name').splitlines()
+assert 'local' in virsh('pool-list', '--name').splitlines()
+network = ET.fromstring(virsh('net-dumpxml', 'beagle'))
+gateway = network.find('ip').attrib['address']
+lines = Path('/etc/beagle/beagle-manager.env').read_text().splitlines()
+callback = next(line.partition('=')[2].strip(chr(34) + chr(39)) for line in lines if line.startswith('BEAGLE_INTERNAL_CALLBACK_HOST='))
+assert callback == gateway
+assert not Path('/etc/beagle/libvirt-firstboot.pending').exists()
+""")
+    network = subprocess.run([*ssh[:-1], network_check], input=password + "\n", capture_output=True,
+                             text=True, env=env, timeout=45)
+    if network.returncode:
+        raise RuntimeError(f"First-boot guest network, pool or callback check failed ({network.returncode})")
+    print("First-boot guest network, local storage pool and callback gateway verified", flush=True)
+    if not full_check:
+        return
     for attempt in range(1, 4):
         result = subprocess.run(ssh, input=password + "\n", capture_output=True, text=True, env=env, timeout=180)
         rows = result.stdout.splitlines()
@@ -169,6 +184,7 @@ def main():
     parser.add_argument("iso", type=Path)
     parser.add_argument("--timeout", type=int, default=5400, help="maximum installation time in seconds")
     parser.add_argument("--browser-screenshot", type=Path, help="perform first onboarding and login in Chrome, then save the inventory screenshot")
+    parser.add_argument("--check-virtualization", action="store_true", help="verify the guest network, pool and callback after onboarding")
     parser.add_argument("--host-check", action="store_true", help="run the host validation script after onboarding")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
@@ -192,7 +208,7 @@ def main():
             port = sock.getsockname()[1]
             ssh_socket.bind(("127.0.0.1", 0))
             ssh_port = ssh_socket.getsockname()[1]
-        ssh_forward = f",hostfwd=tcp:127.0.0.1:{ssh_port}-:22" if args.host_check else ""
+        ssh_forward = f",hostfwd=tcp:127.0.0.1:{ssh_port}-:22" if args.host_check or args.check_virtualization else ""
         qemu = ["qemu-system-x86_64", "-m", "2304", "-smp", "2", "-display", "none",
                 "-monitor", "none", "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf}/OVMF_CODE_4M.fd",
                 "-drive", f"if=pflash,format=raw,unit=1,file={work}/vars.fd",
@@ -212,8 +228,8 @@ def main():
         with guest(qemu + ["-serial", f"file:{serial}"]) as proc:
             try:
                 dashboard(port, proc, time.monotonic() + 300, password, args.browser_screenshot)
-                if args.host_check:
-                    check_installed_host(ssh_port, password, work)
+                if args.host_check or args.check_virtualization:
+                    check_installed_host(ssh_port, password, work, args.host_check)
             except Exception:
                 for line in serial.read_text(errors="replace").splitlines()[-200:] if serial.exists() else []:
                     if any(marker in line for marker in ("BdsDxe:", "Linux version ", "Kernel panic", "ALERT!", "emergency mode", "login:", "Failed to start", "No bootable")):
