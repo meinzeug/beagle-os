@@ -98,8 +98,9 @@ beagle_installer_log_event() {
 }
 
 cleanup() {
-  if [[ -n "$BOOTSTRAP_DIR" && -d "$BOOTSTRAP_DIR" ]]; then
-    rm -rf "$BOOTSTRAP_DIR"
+  if [[ -n "$BOOTSTRAP_DIR" && -d "$BOOTSTRAP_DIR" && -f "$BOOTSTRAP_DIR/.beagle-usb-work" &&
+        "${BOOTSTRAP_DIR##*/}" == pve-dcv-usb.?????? ]]; then
+    rm -rf -- "$BOOTSTRAP_DIR"
   fi
 }
 
@@ -160,7 +161,7 @@ allocate_helper_bootstrap_dir() {
     fi
   done
 
-  mktemp -d
+  mktemp -d -t pve-dcv-usb.XXXXXX
 }
 
 bootstrap_usb_writer_helpers() {
@@ -218,6 +219,7 @@ bootstrap_usb_writer_helpers() {
   }
 
   BOOTSTRAP_DIR="$(allocate_helper_bootstrap_dir)"
+  touch "$BOOTSTRAP_DIR/.beagle-usb-work"
   extracted="$BOOTSTRAP_DIR/extracted"
   mkdir -p "$extracted"
   chmod 0755 "$BOOTSTRAP_DIR" "$extracted"
@@ -341,41 +343,8 @@ project_version_from_root() {
   printf 'dev\n'
 }
 
-bootstrap_usb_writer_helpers
-PROJECT_VERSION="$(project_version_from_root)"
-
-usb_manifest_helper() {
-  printf '%s\n' "$REPO_ROOT/$USB_MANIFEST_HELPER_RELATIVE"
-}
-
-usb_writer_sources_helper() {
-  printf '%s\n' "$REPO_ROOT/$USB_WRITER_SOURCES_HELPER_RELATIVE"
-}
-
-usb_writer_bootstrap_helper() {
-  printf '%s\n' "$REPO_ROOT/$USB_WRITER_BOOTSTRAP_HELPER_RELATIVE"
-}
-
-usb_writer_write_stage_helper() {
-  printf '%s\n' "$REPO_ROOT/$USB_WRITER_WRITE_STAGE_HELPER_RELATIVE"
-}
-
-usb_writer_device_selection_helper() {
-  printf '%s\n' "$REPO_ROOT/$USB_WRITER_DEVICE_SELECTION_HELPER_RELATIVE"
-}
-
-# shellcheck disable=SC1090
-source "$(usb_writer_sources_helper)"
-# shellcheck disable=SC1090
-source "$(usb_writer_bootstrap_helper)"
-# shellcheck disable=SC1090
-source "$(usb_writer_write_stage_helper)"
-# shellcheck disable=SC1090
-source "$(usb_writer_device_selection_helper)"
-
 usage() {
-  local media_label=""
-  media_label="$(usb_writer_media_label "$USB_WRITER_VARIANT")"
+  local media_label="$USB_WRITER_VARIANT"
   cat <<EOF
 Usage: $0 [--device /dev/sdX] [--list-devices] [--yes] [--allow-non-usb] [--allow-system-disk]
        [--json] [--dry-run] [--label NAME] [--require-checksums]
@@ -695,6 +664,43 @@ if [[ "$LIST_DEVICES" == "1" ]]; then
   beagle_installer_log_event "device_listing_completed" "$CURRENT_STAGE" "ok" "candidate USB devices listed"
   exit 0
 fi
+if [[ "$USB_WRITER_VARIANT" == live && -z "$PVE_THIN_CLIENT_PRESET_B64" ]]; then
+  echo "Live USB requires a VM profile. Download Live USB from the selected VM in the Beagle dashboard." >&2
+  exit 1
+fi
+
+bootstrap_usb_writer_helpers
+PROJECT_VERSION="$(project_version_from_root)"
+
+usb_manifest_helper() {
+  printf '%s\n' "$REPO_ROOT/$USB_MANIFEST_HELPER_RELATIVE"
+}
+
+usb_writer_sources_helper() {
+  printf '%s\n' "$REPO_ROOT/$USB_WRITER_SOURCES_HELPER_RELATIVE"
+}
+
+usb_writer_bootstrap_helper() {
+  printf '%s\n' "$REPO_ROOT/$USB_WRITER_BOOTSTRAP_HELPER_RELATIVE"
+}
+
+usb_writer_write_stage_helper() {
+  printf '%s\n' "$REPO_ROOT/$USB_WRITER_WRITE_STAGE_HELPER_RELATIVE"
+}
+
+usb_writer_device_selection_helper() {
+  printf '%s\n' "$REPO_ROOT/$USB_WRITER_DEVICE_SELECTION_HELPER_RELATIVE"
+}
+
+# shellcheck disable=SC1090
+source "$(usb_writer_sources_helper)"
+# shellcheck disable=SC1090
+source "$(usb_writer_bootstrap_helper)"
+# shellcheck disable=SC1090
+source "$(usb_writer_write_stage_helper)"
+# shellcheck disable=SC1090
+source "$(usb_writer_device_selection_helper)"
+
 beagle_installer_log_event "arguments_parsed" "argument_parse" "ok" "arguments parsed"
 require_tool lsblk
 if [[ -z "$TARGET_DEVICE" ]]; then

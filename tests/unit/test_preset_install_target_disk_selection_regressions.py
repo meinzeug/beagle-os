@@ -74,3 +74,23 @@ cleanup
 test "${calls[*]}" = "$EFI_MOUNT $TARGET_MOUNT"
 """
     subprocess.run(["bash", "-euc", command], check=True, capture_output=True)
+
+
+def test_manual_setup_profile_reaches_the_local_installer() -> None:
+    import subprocess
+
+    script = LOCAL_INSTALLER_SCRIPT.read_text()
+    parser = script[script.index("apply_shell_assignments()"):script.index("require_root()")]
+    command = parser + """
+PROFILE_NAME=''
+CONNECTION_METHOD=''
+apply_shell_assignments "$1"
+test "$PROFILE_NAME" = "Lab Client"
+test "$CONNECTION_METHOD" = broker
+test -z "${UNDECLARED:-}"
+"""
+    subprocess.run(
+        ["bash", "-euc", command, "bash", "PROFILE_NAME='Lab Client'\nCONNECTION_METHOD=broker\nUNDECLARED=value"],
+        check=True,
+        capture_output=True,
+    )

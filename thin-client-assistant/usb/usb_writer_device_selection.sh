@@ -131,6 +131,11 @@ device_contains_path_source() {
 ensure_target_is_safe() {
   local root_disk device_size
 
+  if [[ "$(lsblk -dno TYPE "$TARGET_DEVICE")" != disk || "$(blockdev --getro "$TARGET_DEVICE")" != 0 ]]; then
+    echo "Select a writable whole disk, not a partition or read-only device." >&2
+    exit 1
+  fi
+
   if [[ "$ALLOW_NON_USB_DEVICE" != "1" ]] && ! device_is_usb_like "$TARGET_DEVICE"; then
     echo "Refusing to write non-USB/non-removable device $TARGET_DEVICE. Use --allow-non-usb to override." >&2
     exit 1
@@ -209,4 +214,5 @@ confirm_device_selection() {
 confirm_device() {
   show_target_device
   ensure_target_is_safe
+  USB_CONFIRMED_ID="$(lsblk -dno MAJ:MIN,SIZE,SERIAL,WWN "$TARGET_DEVICE")"
 }

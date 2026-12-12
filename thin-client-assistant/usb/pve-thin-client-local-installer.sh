@@ -178,11 +178,10 @@ apply_shell_assignments() {
     declare -p "$key" >/dev/null 2>&1 || continue
     printf -v "$key" '%s' "$value"
   done < <(
-    printf '%s\n' "$payload" | python3 - <<'PY'
+    python3 - 3<<<"$payload" <<'PY'
 import shlex
-import sys
 
-for raw_line in sys.stdin:
+for raw_line in open(3, encoding="utf-8"):
     line = raw_line.strip()
     if not line:
         continue
@@ -1735,6 +1734,7 @@ apply_preset_mode() {
 
   case "$selected_mode" in
     BEAGLE_STREAM_CLIENT)
+      CONNECTION_METHOD="${PVE_THIN_CLIENT_PRESET_CONNECTION_METHOD:-${PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_MODE:-direct}}"
       BEAGLE_STREAM_CLIENT_HOST="${PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_HOST:-}"
       BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_CLIENT_HOST="${PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_CLIENT_HOST:-}"
       BEAGLE_STREAM_CLIENT_LOCAL_HOST="${PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_LOCAL_HOST:-}"

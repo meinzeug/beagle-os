@@ -18,7 +18,7 @@ allocate_bootstrap_dir() {
     fi
   done
 
-  mktemp -d
+  mktemp -d -t pve-dcv-usb.XXXXXX
 }
 
 bootstrap_repo_root() {
@@ -33,6 +33,7 @@ bootstrap_repo_root() {
   require_tool tar
 
   BOOTSTRAP_DIR="$(allocate_bootstrap_dir)"
+  touch "$BOOTSTRAP_DIR/.beagle-usb-work"
   extracted="$BOOTSTRAP_DIR/extracted"
   mkdir -p "$extracted"
   chmod 0755 "$BOOTSTRAP_DIR" "$extracted"
@@ -280,6 +281,13 @@ validate_live_assets() {
 
   (
     cd "$ASSET_DIR"
-    sha256sum -c SHA256SUMS
+    for asset in vmlinuz initrd.img filesystem.squashfs; do
+      [[ -s "$asset" && -f "$asset" && ! -L "$asset" ]] || { echo "Invalid live asset: $asset" >&2; exit 1; }
+      awk -v file="$asset" '$2 == file { n++ } END { exit !(NR == 3 && n == 1) }' SHA256SUMS || {
+        echo "Missing or duplicate checksum for $asset" >&2
+        exit 1
+      }
+    done
+    sha256sum --strict -c SHA256SUMS
   )
 }

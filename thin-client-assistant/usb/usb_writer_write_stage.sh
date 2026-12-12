@@ -109,13 +109,32 @@ write_live_state_config() {
     exit 1
   }
 
-  preset_file="$(mktemp)"
-  python3 - "$preset_file" "$PVE_THIN_CLIENT_PRESET_B64" <<'PY'
+  # Only the canonical shell assignments emitted by the dashboard are loaded.
+  # Keep the temporary file inside the private staging tree on every exit path.
+  preset_file="$mount_dir/.live-profile"
+  PVE_THIN_CLIENT_PRESET_B64="$PVE_THIN_CLIENT_PRESET_B64" python3 - "$preset_file" <<'PY'
 import base64
+import os
+import re
+import shlex
 import sys
 from pathlib import Path
 
-Path(sys.argv[1]).write_bytes(base64.b64decode(sys.argv[2].encode("ascii"), validate=True))
+payload = base64.b64decode(os.environ["PVE_THIN_CLIENT_PRESET_B64"], validate=True).decode("utf-8")
+values = {}
+for line in payload.splitlines():
+    if not line or line.startswith("#"):
+        continue
+    key, sep, value = line.partition("=")
+    if not sep or not re.fullmatch(r"PVE_THIN_CLIENT_PRESET_[A-Z0-9_]+", key) or key in values:
+        raise SystemExit("Invalid VM preset assignment")
+    parts = shlex.split(value)
+    if len(parts) != 1:
+        raise SystemExit("Invalid VM preset value")
+    values[key] = parts[0]
+if not values:
+    raise SystemExit("Empty VM preset")
+Path(sys.argv[1]).write_text("".join(f"{key}={shlex.quote(value)}\n" for key, value in values.items()), encoding="utf-8")
 PY
 
   set -a
@@ -298,8 +317,7 @@ Install payload source: ${install_payload_source}
 Preset profile: ${PVE_THIN_CLIENT_PRESET_NAME:-generic}
 USB variant: ${USB_WRITER_VARIANT}
 Planned partitions:
-  1. BIOS boot partition (1 MiB - 3 MiB)
-  2. FAT32 EFI/data partition (3 MiB - 100%)
+  1. Active MBR FAT32 EFI/data partition (4 MiB - 100%), BIOS boot code in the preceding gap
 Copied assets:
   - live kernel, initrd and squashfs from ${install_payload_source} to ${live_assets_path}
   - thin-client assistant sources
@@ -325,7 +343,7 @@ verify_written_usb() {
 }
 
 write_usb() (
-  local mount_dir usb_partition usb_uuid runtime_ip_args
+  local mount_dir usb_partition usb_uuid runtime_ip_args staged usb_writer_scratch
   local live_mount_dir hostname_value network_mode network_static_address network_static_prefix network_gateway network_interface
   local grub_default_index="0" grub_timeout="5"
 
@@ -334,9 +352,52 @@ write_usb() (
     return 0
   fi
 
-  mount_dir="$(mktemp -d)"
-  trap 'if mountpoint -q "$mount_dir"; then umount "$mount_dir"; fi; rmdir "$mount_dir"' EXIT
+  usb_writer_scratch="$(mktemp -d)"
+  mount_dir="$usb_writer_scratch/mount"
+  staged="$usb_writer_scratch/profile"
+  # On exit a nested helper may still have its own mount_dir in scope.
+  trap 'rm -rf -- "$usb_writer_scratch/profile"
+        if mountpoint -q "$usb_writer_scratch/mount"; then umount "$usb_writer_scratch/mount"; fi
+        rmdir "$usb_writer_scratch/mount" "$usb_writer_scratch"' EXIT
+  mkdir "$mount_dir" "$staged"
 
+  # Fail on a missing or malformed profile and invalid network settings before
+  # erasing the selected USB stick. Copy the very same configuration afterwards.
+  install -d "$staged/pve-thin-client"
+  if [[ "$USB_WRITER_VARIANT" == "live" ]]; then
+    install -d "$staged/live"
+  else
+    install -d "$staged/pve-thin-client/live"
+  fi
+  write_usb_preset "$staged"
+  if [[ "$USB_WRITER_VARIANT" == "live" ]]; then
+    write_live_state_config "$staged"
+    hostname_value="${PVE_THIN_CLIENT_PRESET_HOSTNAME_VALUE:-beagle-live}"
+    network_mode="${PVE_THIN_CLIENT_PRESET_NETWORK_MODE:-dhcp}"
+    network_static_address="${PVE_THIN_CLIENT_PRESET_NETWORK_STATIC_ADDRESS:-}"
+    network_static_prefix="${PVE_THIN_CLIENT_PRESET_NETWORK_STATIC_PREFIX:-24}"
+    network_gateway="${PVE_THIN_CLIENT_PRESET_NETWORK_GATEWAY:-}"
+    network_interface="${PVE_THIN_CLIENT_PRESET_NETWORK_INTERFACE:-eth0}"
+    [[ "$hostname_value" =~ ^[[:alnum:]][[:alnum:].-]*$ && "$network_interface" =~ ^[[:alnum:]_.:-]+$ ]] || {
+      echo "Invalid hostname or network interface in VM preset." >&2
+      exit 1
+    }
+    if [[ "$network_mode" == static ]]; then
+      python3 - "$network_static_address" "$network_static_prefix" "$network_gateway" <<'PY'
+import ipaddress
+import sys
+ipaddress.IPv4Interface(f"{sys.argv[1]}/{sys.argv[2]}")
+if sys.argv[3]:
+    ipaddress.IPv4Address(sys.argv[3])
+PY
+    fi
+    runtime_ip_args="$(boot_ip_arg "$network_mode" "$network_static_address" "$network_static_prefix" "$network_gateway" "$hostname_value" "$network_interface")"
+  fi
+  ensure_target_is_safe
+  if [[ -z "${USB_CONFIRMED_ID:-}" || "$(lsblk -dno MAJ:MIN,SIZE,SERIAL,WWN "$TARGET_DEVICE")" != "$USB_CONFIRMED_ID" ]]; then
+    echo "USB device changed after confirmation. No data was written." >&2
+    exit 1
+  fi
   release_target_device
   wipefs -a "$TARGET_DEVICE"
   # Use a classic active MBR FAT32 partition for maximum boot visibility on
@@ -406,34 +467,12 @@ write_usb() (
   if [[ -f "$GRUB_BACKGROUND_SRC" ]]; then
     install -m 0644 "$GRUB_BACKGROUND_SRC" "$mount_dir/boot/grub/background.jpg"
   fi
-  write_usb_preset "$mount_dir"
+  cp -R "$staged/pve-thin-client/." "$mount_dir/pve-thin-client/"
   if [[ "$USB_WRITER_VARIANT" == "live" ]]; then
-    write_live_state_config "$mount_dir"
+    cp -R "$staged/live/." "$mount_dir/live/"
   fi
   write_usb_manifest "$mount_dir"
   if [[ "$USB_WRITER_VARIANT" == "live" ]]; then
-    hostname_value="beagle-live"
-    network_mode="dhcp"
-    network_static_address=""
-    network_static_prefix="24"
-    network_gateway=""
-    network_interface="eth0"
-
-    if [[ -f "$mount_dir/pve-thin-client/state/thinclient.conf" ]]; then
-      hostname_value="$(sed -n 's/^HOSTNAME=//p' "$mount_dir/pve-thin-client/state/thinclient.conf" | head -n1)"
-      [[ -n "$hostname_value" ]] || hostname_value="beagle-live"
-    fi
-    if [[ -f "$mount_dir/pve-thin-client/state/network.env" ]]; then
-      network_mode="$(sed -n 's/^NETWORK_MODE=//p' "$mount_dir/pve-thin-client/state/network.env" | head -n1)"
-      network_static_address="$(sed -n 's/^STATIC_IP=//p' "$mount_dir/pve-thin-client/state/network.env" | head -n1)"
-      network_static_prefix="$(sed -n 's/^STATIC_PREFIX=//p' "$mount_dir/pve-thin-client/state/network.env" | head -n1)"
-      network_gateway="$(sed -n 's/^GATEWAY=//p' "$mount_dir/pve-thin-client/state/network.env" | head -n1)"
-      network_interface="$(sed -n 's/^INTERFACE=//p' "$mount_dir/pve-thin-client/state/network.env" | head -n1)"
-    fi
-    [[ -n "$network_static_prefix" ]] || network_static_prefix="24"
-    [[ -n "$network_interface" ]] || network_interface="eth0"
-    runtime_ip_args="$(boot_ip_arg "$network_mode" "$network_static_address" "$network_static_prefix" "$network_gateway" "$hostname_value" "$network_interface")"
-
   # The default path is intentionally USB/removable-only and toram-backed:
   # broad scans can hit broken internal storage controllers, while streaming
   # squashfs from flaky USB controllers can trigger late SQUASHFS read errors.
