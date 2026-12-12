@@ -331,7 +331,8 @@ class InstallerScriptService:
             self._raw_windows_installer_template_file.read_text(encoding="utf-8"),
             preset_name,
             preset_b64,
-            "",  # No ISO URL for live-usb; payload bundle is validated to always contain live assets
+            # Both Windows variants mount the ISO to copy the live system.
+            self._public_installer_iso_url(),
             "live",
             log_context["url"],
             log_context["token"],

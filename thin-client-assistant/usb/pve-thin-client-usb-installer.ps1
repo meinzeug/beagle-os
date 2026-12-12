@@ -374,7 +374,7 @@ function Parse-PresetEnv {
         $value = $trimmed.Substring($index + 1).Trim()
         if ($value.Length -ge 2 -and $value.StartsWith("'") -and $value.EndsWith("'")) {
             $value = $value.Substring(1, $value.Length - 2)
-            $value = $value.Replace("'\"'\"'", "'")
+            $value = $value.Replace("'`"'`"'", "'")
         } elseif ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) {
             $value = $value.Substring(1, $value.Length - 2)
         }

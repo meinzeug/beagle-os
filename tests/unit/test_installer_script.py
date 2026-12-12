@@ -205,6 +205,7 @@ class InstallerScriptServiceTests(unittest.TestCase):
             self.assertIn('INSTALLER_LOG_SESSION_ID="${BEAGLE_INSTALLER_LOG_SESSION_ID:-log-session-linux-live-usb}"', live_text)
             self.assertIn('iso=https://downloads.example/beagle-os-installer-amd64.iso', windows_text)
             self.assertIn('variant=installer', windows_text)
+            self.assertIn('iso=https://downloads.example/beagle-os-installer-amd64.iso', windows_live_text)
             self.assertIn('variant=live', windows_live_text)
             self.assertIn('log_url=https://manager.example/beagle-api/api/v1/public/installer-logs', windows_text)
             self.assertIn('log_token=log-token-windows-installer-usb', windows_text)
