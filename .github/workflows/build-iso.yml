@@ -244,14 +244,6 @@ jobs:
           bash scripts/check-server-iso-boot.sh dist/iso/beagle-os-server-installer-amd64.iso
           python3 scripts/test-server-iso-boot.py dist/iso/beagle-os-server-installer-amd64.iso
 
-      - name: Install on a fresh UEFI disk and verify the first login
-        if: inputs.verify_server_install
-        timeout-minutes: 100
-        run: |
-          sudo apt-get install -y --no-install-recommends qemu-utils
-          if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-          python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso
-
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
         with:
@@ -259,6 +251,16 @@ jobs:
           path: dist/iso/
           retention-days: 30
           if-no-files-found: error
+
+      - name: Install on a fresh UEFI disk and verify the first login
+        if: inputs.verify_server_install
+        timeout-minutes: 100
+        run: |
+          sudo rm -rf -- "$GITHUB_WORKSPACE/.build/iso"
+          df -h "$RUNNER_TEMP"
+          sudo apt-get install -y --no-install-recommends qemu-utils
+          if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso
 
   sbom:
     name: Generate SBOM (CycloneDX)

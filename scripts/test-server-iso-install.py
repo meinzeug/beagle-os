@@ -26,7 +26,29 @@ def guest(args):
                 proc.kill()
 
 
-def install(proc, deadline):
+def installer_diagnostics(proc, password):
+    # The installer log can include provisioning commands. Only retain bounded
+    # diagnostic lines and remove generated values before writing CI output.
+    proc.stdin.write(b"printf '\\nBEAGLE_DIAG_%d_BEGIN\\n' 23; "
+                     b"grep -Ei 'step:|^E: |error|failed|no space|unable|not found|temporary failure' "
+                     b"/var/log/beagle-server-installer.log | tail -12; "
+                     b"df -h / /mnt/target 2>/dev/null; printf 'BEAGLE_DIAG_%d_END\\n' 23\n")
+    proc.stdin.flush()
+    capture = b""
+    end = time.monotonic() + 10
+    while time.monotonic() < end and b"BEAGLE_DIAG_23_END" not in capture:
+        if select.select([proc.stdout], [], [], 1)[0]:
+            data = os.read(proc.stdout.fileno(), 8192)
+            if not data:
+                break
+            capture = (capture + data)[-16384:]
+    excerpt = capture.partition(b"BEAGLE_DIAG_23_BEGIN")[2].partition(b"BEAGLE_DIAG_23_END")[0]
+    for line in excerpt.decode(errors="replace").splitlines():
+        if line and not any(word in line.lower() for word in ("password", "token", "authorization", "secret", "private key")):
+            print(line.replace(password, "[redacted]")[:240], flush=True)
+
+
+def install(proc, deadline, password):
     started = False
     last_poll = 0
     tail = b""
@@ -47,6 +69,7 @@ def install(proc, deadline):
             last_poll = time.monotonic()
             print("Started stock installer with a separate read-only seed", flush=True)
         if b"INSTALL_FAIL_17" in tail:
+            installer_diagnostics(proc, password)
             raise RuntimeError("Installer failed on the fresh disk")
         if started and time.monotonic() - last_poll > 60:
             proc.stdin.write(b"if systemctl is-failed --quiet beagle-iso-acceptance; then echo INSTALL_FAIL_$((10+7)); fi\n")
@@ -138,7 +161,7 @@ def main():
         media = ["-drive", f"file={str(iso).replace(',', ',,')},media=cdrom,if=ide,index=2,readonly=on",
                  "-drive", f"file={work}/seed.iso,media=cdrom,if=ide,index=3,readonly=on", "-boot", "once=d"]
         with guest(qemu + media + ["-serial", "stdio"]) as proc:
-            install(proc, time.monotonic() + args.timeout)
+            install(proc, time.monotonic() + args.timeout, password)
         print("Booting installed disk without installer or seed", flush=True)
         with guest(qemu + ["-serial", "null"]) as proc:
             dashboard(port, proc, time.monotonic() + 300, password)
