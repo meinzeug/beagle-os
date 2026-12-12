@@ -17,6 +17,9 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
         (repo / name).mkdir()
     third_party = Path("third_party/usbip-extender")
     shutil.copytree(ROOT / third_party, repo / third_party)
+    wallpaper = Path("assets/branding/beagle-cyberpunk-wallpaper.png")
+    (repo / wallpaper).parent.mkdir(parents=True)
+    (repo / wallpaper).write_bytes((ROOT / wallpaper).read_bytes()[:64])
     for name in ("README.md", "LICENSE", "CHANGELOG.md", "VERSION", ".gitignore"):
         (repo / name).write_text("baseline\n")
 
@@ -32,6 +35,7 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
     archive = tmp_path / "source.tar.gz"
     subprocess.run([BUILDER, repo, archive], check=True)
     with tarfile.open(archive) as bundle:
+        assert bundle.extractfile(str(wallpaper)).read().startswith(b"\x89PNG\r\n\x1a\n")
         for name in ("0001-preserve-active-configuration.patch", "LICENSE-APACHE", "LICENSE-MIT"):
             assert bundle.extractfile(str(third_party / name)).read() == (ROOT / third_party / name).read_bytes()
         assert bundle.extractfile("VERSION").read() == b"8.3.21\n"
