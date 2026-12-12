@@ -515,7 +515,8 @@ function Get-LiveBootNetwork {
     if ($ComputerName -notmatch '\A[a-z0-9][a-z0-9.-]*\z' -or $interface -notmatch '\A[a-z0-9_.:-]+\z') {
         throw "Ungueltiger Hostname oder ungueltige Netzwerkschnittstelle."
     }
-    if ($networkMode -eq "dhcp") { return "ip=dhcp" }
+    # DHCP runs in the runtime network menu after wireless devices are available.
+    if ($networkMode -eq "dhcp") { return "ip=none" }
     $address = Get-PresetValue $Preset "PVE_THIN_CLIENT_PRESET_NETWORK_STATIC_ADDRESS"
     $gateway = Get-PresetValue $Preset "PVE_THIN_CLIENT_PRESET_NETWORK_GATEWAY"
     $prefix = Get-PresetValue $Preset "PVE_THIN_CLIENT_PRESET_NETWORK_STATIC_PREFIX" "24"
@@ -752,7 +753,7 @@ menuentry 'Beagle OS Live (copy to RAM compatibility mode)' {
 "@
     } else {
         $timeout = if ([string]::IsNullOrWhiteSpace($PresetBase64Value) -and [string]::IsNullOrWhiteSpace($PresetName)) { "5" } else { "0" }
-                $installerBootMediaArgs = "live-media=removable live-media-path=pve-thin-client/live live-media-timeout=5 ignore_uuid ip=dhcp usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1"
+                $installerBootMediaArgs = "live-media=removable live-media-path=pve-thin-client/live live-media-timeout=5 ignore_uuid ip=none usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1"
                 $installerVisibleArgs = "console=tty0 console=ttyS0,115200n8 loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=1 consoleblank=0 plymouth.enable=0"
                 $installerSafeArgs = "console=tty0 console=ttyS0,115200n8 loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 plymouth.enable=0 nomodeset irqpoll pci=nomsi noapic amd_iommu=off module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi"
                 $installerLegacyArgs = "console=tty0 console=ttyS0,115200n8 loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 plymouth.enable=0 nomodeset irqpoll noapic nolapic amd_iommu=off idle=poll module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi"

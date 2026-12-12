@@ -62,13 +62,15 @@ def test_live_usb_boot_entries_include_ryzen_usb_compatibility_guards() -> None:
     assert "module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi" in windows_installer
     assert windows_installer.count(" toram ") == 2
     for script in (writer, windows_installer):
+        assert "ip=dhcp" not in script
+        assert "ignore_uuid ip=none" in script
         for entry in script.split("menuentry '")[1:]:
             title = entry.split("'", 1)[0]
             assert (" toram " in entry.split("initrd ", 1)[0]) == ("copy to RAM" in title)
     assert "ram_media_args=" in writer and "live-media=/dev/disk/by-uuid/$VolumeUuid" in windows_installer
     service = SSH_HOSTKEY_PREPARE.parents[3] / "etc/systemd/system/beagle-live-medium.service"
     assert "ConditionKernelCommandLine=!pve_thin_client.mode=installer" in service.read_text()
-    assert "live-media-timeout=10 ignore_uuid ip=dhcp usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5" in BUILD_SCRIPT.read_text(encoding="utf-8")
+    assert "live-media-timeout=10 ignore_uuid ip=none usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5" in BUILD_SCRIPT.read_text(encoding="utf-8")
     assert "Beagle OS Installer (copy to RAM compatibility mode)" in BUILD_SCRIPT.read_text(encoding="utf-8")
 
 
@@ -213,7 +215,7 @@ def test_manual_installer_iso_boot_menu_includes_legacy_usb_guards() -> None:
     assert "insmod biosdisk" in build_script
     assert "insmod part_msdos" in build_script
     assert "insmod iso9660" in build_script
-    assert "set beagle_usb_args='live-media=removable live-media-timeout=10 ignore_uuid ip=dhcp usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1'" in build_script
+    assert "set beagle_usb_args='live-media=removable live-media-timeout=10 ignore_uuid ip=none usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1'" in build_script
     assert "set beagle_safe_args=" in build_script
     assert "set beagle_legacy_args=" in build_script
     assert "Beagle OS Installer (copy to RAM compatibility mode)" in build_script
