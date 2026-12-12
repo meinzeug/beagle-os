@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Beagle NetBridge agent (share local LAN devices with the streamed VM)
 After=network-online.target wg-quick@wg-beagle.service beagle-live-medium.service
 Wants=network-online.target beagle-live-medium.service

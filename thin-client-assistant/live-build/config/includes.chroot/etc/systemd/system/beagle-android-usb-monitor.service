@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Export supported Android USB devices
 Wants=beagle-android-usb-exporter.service
 After=beagle-android-usb-exporter.service

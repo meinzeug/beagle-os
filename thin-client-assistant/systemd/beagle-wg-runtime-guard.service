@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Beagle Thin Client WireGuard Runtime Guard
 After=network-online.target
 Wants=network-online.target

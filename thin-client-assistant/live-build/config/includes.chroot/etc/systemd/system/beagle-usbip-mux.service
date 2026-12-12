@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Combine local Beagle USB/IP exporters
 Before=beagle-usb-tunnel.service
 ConditionPathExists=/usr/local/lib/pve-thin-client/runtime/beagle_usbip_mux.py

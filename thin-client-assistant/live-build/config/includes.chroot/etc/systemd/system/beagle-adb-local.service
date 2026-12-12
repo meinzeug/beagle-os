@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Beagle local Android Debug Bridge
 After=local-fs.target beagle-ssh-hostkeys.service
 Wants=beagle-adb-reconnect.timer

@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Beagle Camera Stream (webcam via ffmpeg TCP → VM)
 Documentation=https://beagle-os.com
 After=network-online.target beagle-usb-tunnel.service

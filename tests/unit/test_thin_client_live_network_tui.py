@@ -291,3 +291,27 @@ def test_start_x11_prefers_xorg_wrapper_when_available() -> None:
     assert "/usr/lib/xorg/Xorg.wrap" in start_x11
     assert 'x_server_cmd="$(resolve_x_server_command)"' in start_x11
     assert 'trace_event "x11.start" "launcher=pve-thin-client-start-x11 attempt=${1:-1} x_server=${x_server_cmd}"' in start_x11
+
+
+def test_installer_does_not_start_desktop_and_tunnel_jobs() -> None:
+    assistant = ROOT / "thin-client-assistant"
+    bundled = assistant / "live-build/config/includes.chroot/etc/systemd/system"
+    overlay = ROOT / "beagle-os/overlay/etc/systemd/system"
+    runtime_units = [assistant / "systemd/beagle-wg-runtime-guard.service"]
+    for service in (
+        "adb-local", "adb-reconnect", "android-usb-exporter", "android-usb-monitor",
+        "camera-forward", "camera-stream", "netbridge-agent", "runtime-heartbeat",
+        "usb-tunnel", "usbip-mux",
+    ):
+        runtime_units.append(bundled / f"beagle-{service}.service")
+    for timer in ("runtime-heartbeat", "adb-reconnect"):
+        runtime_units.append(bundled / f"beagle-{timer}.timer")
+    for name in ("endpoint-report", "endpoint-dispatch", "healthcheck", "update-scan"):
+        runtime_units.extend(overlay / f"beagle-{name}.{kind}" for kind in ("timer", "service"))
+    for unit in runtime_units:
+        section = unit.read_text(encoding="utf-8").split("[Unit]", 1)[1].split("\n[", 1)[0]
+        assert "ConditionKernelCommandLine=!pve_thin_client.mode=installer" in section.splitlines(), unit
+    for name in ("pve-thin-client-installer-menu", "pve-thin-client-installer-menu-serial"):
+        assert "ConditionKernelCommandLine=pve_thin_client.mode=installer" in (
+            bundled / f"{name}.service"
+        ).read_text(encoding="utf-8")

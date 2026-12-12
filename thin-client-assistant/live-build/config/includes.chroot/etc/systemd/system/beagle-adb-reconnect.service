@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Reconnect an explicitly configured wireless Android phone
 After=beagle-adb-local.service
 Requisite=beagle-adb-local.service

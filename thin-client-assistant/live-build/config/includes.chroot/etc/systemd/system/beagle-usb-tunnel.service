@@ -1,4 +1,5 @@
 [Unit]
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Maintain secure Beagle USB reverse tunnel
 After=network-online.target ssh.service
 Wants=network-online.target
