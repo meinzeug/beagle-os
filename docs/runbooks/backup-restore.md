@@ -10,14 +10,14 @@ Das VM-Backup sammelt die lesbaren Dateien unter `/etc/beagle`, die auffindbare 
 
 1. Im Bereich **Backups** die VM-ID und das konfigurierte Ziel prüfen. Die API für die VM-Richtlinie ist `/beagle-api/api/v1/backups/policies/vms/<vmid>`. Unterstützte Ziele sind lokaler Storage, NFS und S3. Für einen prüfbaren, konsistenten Stand den Gast geordnet herunterfahren.
 2. Das Backup auslösen. Über die authentifizierte API an `POST /beagle-api/api/v1/backups/run` zum Beispiel `{"scope_type":"vm","scope_id":"296"}` senden. Für eine neue Sicherung einen neuen Idempotenzschlüssel verwenden. Bei einer Wiederholung derselben Anfrage denselben Schlüssel senden.
-3. Bei HTTP 202 den Auftrag über `GET /beagle-api/api/v1/jobs/<job_id>` verfolgen. Unter `GET /beagle-api/api/v1/backups/snapshots?scope_type=vm&scope_id=296` den erfolgreichen Snapshot identifizieren. Die Snapshot-ID, den Archivnamen und `archive_sha256` festhalten. Die Jobqueue und das Backup verwenden eigene IDs.
-4. Über `GET /beagle-api/api/v1/backups/<snapshot-id>/files` die enthaltenen Dateien prüfen. Die unveränderte Prüfsumme getrennt von der Archivkopie aufbewahren.
+3. Bei HTTP 202 den Auftrag über `GET /beagle-api/api/v1/jobs/<job_id>` verfolgen. Unter `GET /beagle-api/api/v1/backups/jobs?scope_type=vm&scope_id=296` das passende Backup mit `status: success` suchen. Seine `job_id` (Backup-ID), `archive` und `archive_sha256` festhalten. Die Jobqueue vergibt eine eigene ID. Der separate Endpunkt `/backups/snapshots` listet die auf dem Ziel gespeicherten Archivnamen.
+4. Über `GET /beagle-api/api/v1/backups/<backup-id>/files` die enthaltenen Dateien prüfen. Die unveränderte Prüfsumme getrennt von der Archivkopie aufbewahren.
 
 ## Auf demselben Host prüfen
 
-Mit `POST /beagle-api/api/v1/backups/<snapshot-id>/restore` und dem JSON-Body `{}` in das Wiederherstellungsverzeichnis extrahieren. Standardmäßig liegt es unter `/var/restores/beagle/<snapshot-id>/`. Die Antwort enthält `restored_to` und `files_count`. Bei einem aktuellen Snapshot vergleicht der Dienst vor der Extraktion die archivierte SHA-256-Prüfsumme. Ein Backup mit älterem Metadatensatz ohne Prüfsumme lässt sich wiederherstellen und meldet `integrity_verified: false`. In diesem Fall einen separat aufbewahrten Hash vergleichen.
+Mit `POST /beagle-api/api/v1/backups/<backup-id>/restore` und dem JSON-Body `{}` in das Wiederherstellungsverzeichnis extrahieren. Standardmäßig liegt es unter `/var/restores/beagle/<backup-id>/`. Die Antwort enthält `restored_to` und `files_count`. Bei einem aktuellen Snapshot vergleicht der Dienst vor der Extraktion die archivierte SHA-256-Prüfsumme. Ein Backup mit älterem Metadatensatz ohne Prüfsumme lässt sich wiederherstellen und meldet `integrity_verified: false`. In diesem Fall einen separat aufbewahrten Hash vergleichen.
 
-Für eine einzelne Datei zunächst den exakten Pfad aus der Dateiliste auswählen. `GET /beagle-api/api/v1/backups/<snapshot-id>/files?path=<URL-kodierter-Pfad>` liefert ihren Inhalt. Das Zielsystem nach der Wiederherstellung gesondert starten und prüfen.
+Für eine einzelne Datei zunächst den exakten Pfad aus der Dateiliste auswählen. `GET /beagle-api/api/v1/backups/<backup-id>/files?path=<URL-kodierter-Pfad>` liefert ihren Inhalt. Das Zielsystem nach der Wiederherstellung gesondert starten und prüfen.
 
 ## Auf einem zweiten Host prüfen
 
@@ -30,3 +30,5 @@ bash scripts/test-vm-disk-backup-restore-cross-host-smoke.sh \
 ```
 
 Der geprüfte Gast erreichte auf dem Ziel den seriellen Login-Prompt. Der Hash lautete auf beiden Hosts `7d6355852aeb6dbcd191bcda7cd74f1536cfe5cbf8a10495a7283a8396e4b75b`. [Protokoll](mehrhost-abnahme-2026-12-12.md)
+
+Am 12. Dezember lieferte der Einzeldatei-Download der ausgeschalteten VM 298 alle 51.314.688 Byte ihrer qcow2-Disk. SHA-256 der Quelldisk, des Downloads und der extrahierten Datei war jeweils `a4b3605d62781f5f00ad4d28e136bcc837f0863b38b30591b260da0afa78688f`. Auch die Wiederherstellung ins Standardverzeichnis gelang. Der aktuelle Dienst prüfte den SHA-256-Wert des Archivs vor der Extraktion und listete die zwölf unterschiedlichen Pfade des vorhandenen Backups mit korrekter Diskgröße.

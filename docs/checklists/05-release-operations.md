@@ -61,7 +61,7 @@
 - [x] [`../runbooks/installation.md`](../runbooks/installation.md) — Installations-Runbook (Skelett, ungetestet)
 - [x] [`../runbooks/update.md`](../runbooks/update.md) — Update-Runbook mit geprüftem Stable-zu-Rolling-Upgrade
 - [x] [`../runbooks/rollback.md`](../runbooks/rollback.md) — Rollback-Runbook mit geprüftem Host- und Gast-Restore
-- [x] [`../runbooks/backup-restore.md`](../runbooks/backup-restore.md) — Backup-/Restore-Runbook (Skelett, ungetestet)
+- [x] [`../runbooks/backup-restore.md`](../runbooks/backup-restore.md) — Backup und Restore mit geprüftem Einzeldatei-Download und Wiederherstellung auf einem zweiten Host
 - [x] [`../runbooks/incident-response.md`](../runbooks/incident-response.md) — Incident-Response-Runbook (Skelett, ungetestet)
 - [x] [`../runbooks/pilot.md`](../runbooks/pilot.md) — Pilot-Runbook fuer Kunden (Skelett, ungetestet)
 - [x] Mind. 1 Runbook auf realer Hardware validiert (Befund eingetragen) — `check-beagle-health.sh` 11/11 PASS auf srv1 live (2026-04-30)

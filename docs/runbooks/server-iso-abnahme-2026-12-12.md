@@ -121,3 +121,9 @@ Ein Statusabruf belässt eine unbestätigte Installation jetzt in
 Hinweis. Der reguläre Übergang zu `firstboot` erfordert die Bestätigung
 des Installers. Schlägt die Übermittlung aus der Live- und der
 Zielumgebung nach allen Versuchen fehl, meldet der Installer einen Fehler.
+
+Der Gegenversuch mit VM 299 unterbrach die Installation durch Ausschalten.
+Drei nachfolgende Status- und Inventarabfragen beließen die VM in
+`autoinstall` und im Libvirt-Zustand `shut off`. Installations-ISO und
+Seed-CD waren weiterhin eingehängt. Dieselbe UUID ließ sich anschließend
+wieder mit beiden Medien starten.

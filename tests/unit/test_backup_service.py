@@ -338,6 +338,41 @@ class BackupServiceTests(unittest.TestCase):
             paths = [f["path"] for f in result["files"]]
             self.assertTrue(any("config.json" in p for p in paths), f"config.json not found in {paths}")
 
+    def test_legacy_inventory_preserves_spaces_size_and_self_hardlinks(self):
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "backup.tar.gz"
+            name = "etc/beagle/directory with spaces/config file.json"
+            with tarfile.open(archive, "w:gz") as handle:
+                member = tarfile.TarInfo(name)
+                member.size = 4
+                handle.addfile(member, io.BytesIO(b"data"))
+                link = tarfile.TarInfo(name)
+                link.type = tarfile.LNKTYPE
+                link.linkname = name
+                handle.addfile(link)
+            service = BackupService(state_file=Path(tmp) / "state.json", utcnow=lambda: "now")
+            service._run_backup_archive = lambda **_: str(archive)
+            job = service.run_backup_now(scope_type="vm", scope_id="102")["job"]
+            self.assertEqual(service.list_snapshot_files(job["job_id"])["files"], [
+                {"path": name, "size": 4, "is_dir": False},
+            ])
+            self.assertEqual(service.read_snapshot_file(job["job_id"], name), b"data")
+
+    def test_full_archive_contains_each_manifest_entry_once(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "source"
+            root.mkdir()
+            (root / "nested file").write_bytes(b"payload")
+            service = BackupService(state_file=Path(tmp) / "state.json", utcnow=lambda: "now")
+            with patch.object(service, "_collect_backup_roots", return_value=[str(root)]):
+                archive = service._run_backup_archive(scope_type="pool", scope_id="a", target_path=tmp)
+            with tarfile.open(archive) as handle:
+                self.assertEqual([m.name for m in handle], [
+                    str(root).lstrip("/"), str(root / "nested file").lstrip("/"),
+                ])
+
     def test_read_snapshot_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             archives_dir = Path(tmp) / "archives"

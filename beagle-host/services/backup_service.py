@@ -298,6 +298,9 @@ class BackupService:
         if not manifest:
             raise RuntimeError("no readable backup source entries under /etc/beagle")
 
+        if not incremental:
+            # The manifest already enumerates each readable entry below a directory.
+            cmd.append("--no-recursion")
         cmd += ["-czf", archive, "--null", "-T", "-"]
         result = subprocess.run(
             cmd,
@@ -644,28 +647,18 @@ class BackupService:
         except Exception as exc:
             return {"ok": False, "error": str(exc), "files": []}
         try:
-            result = subprocess.run(
-                ["tar", "--list", "--verbose", "-f", local_archive],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            if result.returncode != 0:
-                raise RuntimeError(str(result.stderr or "tar list failed").strip()[:500])
-
-            files: list[dict[str, Any]] = []
-            for line in result.stdout.splitlines():
-                parts = line.split()
-                if not parts:
-                    continue
-                # tar -tv format: perms links owner group size date time path
-                is_dir = parts[0].startswith("d") if parts else False
-                path = parts[-1] if len(parts) >= 6 else line.strip()
-                size_str = parts[4] if len(parts) >= 6 else ""
-                size = int(size_str) if size_str.isdigit() else 0
-                files.append({"path": path, "size": size, "is_dir": is_dir})
-
-            return {"ok": True, "files": files}
+            files: dict[str, dict[str, Any]] = {}
+            with tarfile.open(local_archive, mode="r|gz") as archive:
+                for member in archive:
+                    # Older archives can repeat a file as a hard link to itself.
+                    # Its first regular entry still carries the actual byte count.
+                    linked = files.get(member.linkname) if member.islnk() else None
+                    files[member.name] = {
+                        "path": member.name,
+                        "size": linked["size"] if linked else member.size,
+                        "is_dir": member.isdir(),
+                    }
+            return {"ok": True, "files": list(files.values())}
         except Exception as exc:
             return {"ok": False, "error": str(exc), "files": []}
         finally:
