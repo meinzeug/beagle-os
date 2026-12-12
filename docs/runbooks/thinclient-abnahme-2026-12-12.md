@@ -1,5 +1,93 @@
 # Thinclient-Abnahme vom 12. Dezember 2026
 
+## VM-spezifische Medien und Kaltstarts auf Hetzner
+
+Ein temporärer Debian-Helfer bei Hetzner
+stellte über `dummy_hcd` und `g_mass_storage` jeweils einen neuen
+8-GiB-Datenträger bereit. Linux erkannte ihn als beschreibbares
+USB-Wechselmedium. Die VM-spezifischen Skripte wurden mit dem
+`InstallerScriptService` aus dem Dashboard für eine isolierte VM 296
+und eigene, kurzlebige Testdaten erzeugt. Die Linux-Writer liefen mit
+`--device`, `--yes` und `--require-checksums`. Eine Freigabe beliebiger
+Festplatten war dabei nie erforderlich.
+
+Nach dem Aushängen und Leeren der Caches wurde das Gadget getrennt,
+neu angeschlossen und schreibgeschützt eingehängt. Ein zweiter Vergleich
+prüfte die Manifestdatei, Kernel, Initramfs, SquashFS, EFI-Loader, GRUB und
+Profil. Die Bootversuche liefen mit SeaBIOS oder OVMF unter QEMU auf dem
+Hetzner-Helfer. QEMU sah das Stick-Abbild als entfernbaren USB-Speicher.
+Jeder Installationsversuch bekam eine eigene leere 14-GiB-Zielplatte.
+Die Bestätigung zum Löschen erfolgte ausschließlich für diese Platte.
+Nach der Abschlussmeldung wurde QEMU beim Neustart beendet. Anschließend
+wurde ausschließlich die beschriebene Platte in einen neuen Gast eingehängt.
+
+| Medium und Ausgangsstand | Ergebnis |
+|---|---|
+| Linux-Writer, veröffentlichte Dateien von srv1, Manifest `3ae784222c3e…` | Live-USB unter BIOS mit DHCP. UEFI-Installation abgeschlossen. Kaltstart ohne Stick mit UEFI und BIOS. |
+| [ISO aus CI-Lauf 49000740749](https://github.com/meinzeug/beagle-os/actions/runs/49000740749), SHA-256 `494b99704174…` | Als DVD unter UEFI und als entfernbarer Hybrid-USB-Stick unter BIOS gestartet. Installer und SHA-256 des nativen Clients geprüft. |
+| [ISO aus CI-Lauf 49007905521](https://github.com/meinzeug/beagle-os/actions/runs/49007905521), SHA-256 `b3b0d3d11566…` und PowerShell-Funktionen des VM-Downloads | Installationsstick unter BIOS und UEFI bis zum vollständigen Schreiben. Je ein erfolgreicher Kaltstart unter der jeweils anderen Firmware. UEFI-Live-Stick mit DHCP, Registrierung und X11. |
+| Korrigierter ISO-Kandidat mit separatem FAT-Profil | UEFI-DVD mit `.ps1` und BIOS-Hybrid-USB mit `.sh`. Beide Profile wurden als Daten eingelesen. Beide Installationen und Kaltstarts gelangen. Im BIOS-Fall war während der Installation keine Netzwerkkarte vorhanden. |
+| Linux-Writer mit korrigiertem Testpaket, Manifest `fcecbd58a9b4…` | Live-USB unter UEFI mit X11, Openbox und Gerätesynchronisierung. BIOS-Installation mit abschließendem Lesevergleich. UEFI-Kaltstart von `/dev/vda2` mit X11, Openbox und verfügbarem Client. |
+| Linux-Writer nach Bereinigung des Live-Dateisystems, Manifest `6f8c27dfa428…` | BIOS-Live-Start und UEFI-Installation mit Lesevergleich. BIOS-Kaltstart von der Platte ohne Stick. In beiden Fällen stimmten Kernelname, `hostname` und Profil überein. Debian `start-stop-daemon` 1.22.22, DHCP, SSH, X11, Openbox und Streaming-Client geprüft. |
+
+Beim Live-Start war `/run/live/medium` die FAT-Partition `/dev/sda1`,
+beim Kaltstart die ext4-Partition `/dev/vda2`. Das Testnetz lieferte
+`10.0.2.15/24`. Der isolierte Testserver verwendete die Beagle-Dienste für
+Registrierung und Tokenbindung. Auf die erfolgreiche Registrierung mit
+HTTP 201 folgte die an das Gerät gebundene Synchronisierung mit HTTP 200.
+Das Gerät meldete `phase=prepare-runtime.ready` und `binary_available=1`.
+Der NetBridge-Katalog blieb ohne Tunnel geschlossen. Sobald die
+WireGuard-Testadresse vorhanden war, öffnete derselbe Prozess den Katalog
+nur auf dieser Adresse. Eine Produktionssitzung auf VM100 wurde dadurch
+nicht übernommen.
+
+Die Konsole des BIOS-Live-Gasts zeigt zuerst die
+[automatische Netzwerkkonfiguration](evidence/thinclient/2026-12-12/network.png)
+und danach den [lokalen X11-Desktop](evidence/thinclient/2026-12-12/desktop.png).
+Die Aufnahmen zeigen das Testgerät vor dem Verbindungsaufbau zur Desktop-VM.
+
+**Grenzen der Abnahme.** PowerShell 7 führte die Funktionen der generierten
+Windows-Skripte aus, einschließlich der Bootcodes, der FAT-Seriennummer,
+des Kopierens und der Dateivergleiche. Für Partitionierung und ISO-Zugriff
+wurden auf dem Linux-Helfer `sfdisk`, `mkfs.vfat`, `mtools` und
+`xorriso` eingesetzt. Windows-DiskPart, UAC, Windows-Laufwerkszuordnung und
+ein konkreter physischer USB-Controller bleiben gesonderte Hardwaretests.
+Die virtuellen Medien belegen weder den Zustand des ursprünglich verwendeten
+Sticks noch einen Test von Secure Boot.
+
+## Wiederholung mit einem simulierten Stick
+
+Nur in einem entbehrlichen Linux-Gast mit passendem Kernel,
+`dummy_hcd`, `g_mass_storage`, GRUB für BIOS und EFI, FAT-Werkzeugen und
+freien 8 GiB je Lauf arbeiten. Das Testprogramm erzeugt das Ziel selbst.
+Es prüft Pfad im USB-Simulator, Backing-Datei, Seriennummer, Größe,
+Schreibschutz, Mounts und die Systemplatte. Ein vorhandenes Gadget oder
+ein echter USB-Device-Controller führt zum Abbruch. Das Manifest muss zum
+verwendeten Live-Paket gehören. Einmalprofile getrennt für beide Starts
+ausstellen.
+
+```bash
+manifest=$(sha256sum dist/pve-thin-client-installer/live/SHA256SUMS | cut -d' ' -f1)
+sudo scripts/test-thin-client-usb-writer.sh live ./pve-thin-client-live-usb-vm-296.sh "$manifest"
+sudo scripts/test-thin-client-usb-writer.sh installer ./pve-thin-client-usb-installer-vm-296.sh "$manifest"
+```
+
+Jeder Erfolg liefert `BEAGLE_USB_REREAD_PASS` mit dem Pfad zur neuen
+`stick.raw`. Die Verzeichnisse enthalten private Profildaten und sind nach
+dem Bootversuch zu entfernen. Für die ISO prüft
+`python3 scripts/test-thin-client-iso-boot.py BEAGLE.iso` je zwei
+Firmwarevarianten als DVD, Hybrid-USB und mit den Windows-Bootdateien.
+Der letzte Test prüft den Bootloader, die vollständigen Installationen
+stehen gesondert in der Tabelle.
+
+Für das generische ISO die unveränderte VM-spezifische Installerdatei
+aus dem Dashboard auf einen zweiten FAT-Stick kopieren. Nach dem Start
+`Load VM profile from USB` wählen. VM-Nummer kontrollieren, nur den
+Profilstick entfernen und vor der Installation die Zielplatte prüfen.
+Die Offline-Auswahl ist für lokal vorhandene Installationsdateien und
+ein gültiges Profil vorgesehen. Für die Anmeldung braucht das installierte
+Gerät später eine Verbindung zum Manager.
+
 ## Vom veröffentlichten USB-Writer bis ins Installationsmenü
 
 Der von `srv1` gelieferte Linux-Launcher
