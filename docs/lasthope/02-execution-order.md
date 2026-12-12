@@ -35,7 +35,7 @@ Ziel: ein einzelner frischer Host kann ohne Entwickler-Hotfix produktiv starten.
 - [ ] `scripts/check-beagle-host.sh` nach Install gruen.
   - Nachweis standardisiert mit `scripts/ops/collect-r1-clean-install-evidence.sh <host>` und Ablage unter `docs/runbooks/evidence/r1-clean-install/`.
 - [ ] Neue VM ueber WebUI erstellen und Firstboot/Reboot/Desktop abschliessen.
-- [x] Nach Installation des Testhosts VM 298 in Chrome gelöscht und unter derselben ID neu angelegt. HTTP 201, neue Libvirt-UUID und beide Installationsmedien geprüft. [Installationsprotokoll](../runbooks/server-iso-abnahme-2026-12-12.md)
+- [ ] Löschen und Wiederanlegen auf dem unveränderten R1-Release-Kandidaten wiederholen. Auf dem bereits korrigierten Testhost wurde VM 298 in Chrome unter derselben ID neu angelegt. HTTP 201 und neue Libvirt-UUID bestätigt. [Installationsprotokoll](../runbooks/server-iso-abnahme-2026-12-12.md)
 
 Akzeptanz:
 
