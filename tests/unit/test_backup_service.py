@@ -521,6 +521,27 @@ class BackupServiceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service.replicate_to_remote("some-job-id")
 
+    def test_replication_reads_bounded_chunks_and_discards_short_uploads(self):
+        import io
+        class BoundedReader(io.BytesIO):
+            def read(self, size=-1):
+                if not 0 < size <= 1024 * 1024:
+                    raise AssertionError("unbounded read")
+                return super().read(size)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            service = BackupService(state_file=root / "state.json", utcnow=lambda: "now")
+            service._replication_dir = root / "replicas"
+            data = b"abc" * (1024 * 1024)
+            meta = {"archive_name": "sample.tar.gz"}
+            job = service.ingest_replicated_stream(source=BoundedReader(data), length=len(data), meta=meta)
+            self.assertTrue(service.verify_snapshot(job["job_id"])["ok"])
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                service.ingest_replicated_stream(source=BoundedReader(data[:123]), length=len(data), meta=meta)
+            self.assertEqual(len(service.list_jobs()), 1)
+            self.assertEqual(len(list(service._replication_dir.iterdir())), 1)
+
     def test_ingest_replicated_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
             service = BackupService(

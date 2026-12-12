@@ -15,6 +15,7 @@ import fcntl
 import os
 import xml.etree.ElementTree as ET
 import hashlib
+import io
 import shutil
 import subprocess
 import tarfile
@@ -787,13 +788,12 @@ class BackupService:
         policy = self._find_policy_for_job(job)
         local_archive, is_temp = self._resolve_archive_local(job, policy)
         try:
-            archive_bytes = Path(local_archive).read_bytes()
-            digest = hashlib.sha256(archive_bytes).hexdigest()
-            if job.get("archive_sha256") and digest != job["archive_sha256"]:
-                raise ValueError("archive_sha256 mismatch before replication")
-            ingest_url = remote_url.rstrip("/") + "/api/v1/backups/ingest"
-            meta = json.dumps(
-                {
+            with Path(local_archive).open("rb") as archive:
+                digest = self._sha256_stream(archive)
+                if job.get("archive_sha256") and digest != job["archive_sha256"]:
+                    raise ValueError("archive_sha256 mismatch before replication")
+                archive.seek(0)
+                meta = {
                     "job_id": job_id,
                     "scope_type": str(job.get("scope_type") or ""),
                     "scope_id": str(job.get("scope_id") or ""),
@@ -801,19 +801,19 @@ class BackupService:
                     "archive_sha256": digest,
                     "created_at": str(job.get("created_at") or ""),
                 }
-            )
-            req = urllib.request.Request(
-                ingest_url,
-                data=archive_bytes,
-                method="POST",
-                headers={
-                    "Content-Type": "application/octet-stream",
-                    "Authorization": f"Bearer {api_token}",
-                    "X-Beagle-Backup-Meta": meta,
-                },
-            )
-            with urllib.request.urlopen(req, timeout=600) as resp:  # noqa: S310
-                body = json.loads(resp.read().decode())
+                req = urllib.request.Request(
+                    remote_url.rstrip("/") + "/api/v1/backups/ingest",
+                    data=archive,
+                    method="POST",
+                    headers={
+                        "Content-Type": "application/octet-stream",
+                        "Content-Length": str(os.fstat(archive.fileno()).st_size),
+                        "Authorization": f"Bearer {api_token}",
+                        "X-Beagle-Backup-Meta": json.dumps(meta),
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=600) as resp:  # noqa: S310
+                    body = json.loads(resp.read().decode())
             return {"ok": True, "remote_url": remote_url, "job_id": job_id, "remote_response": body}
         except urllib.error.HTTPError as exc:
             body_text = exc.read().decode(errors="replace")[:500]
@@ -825,16 +825,18 @@ class BackupService:
                 shutil.rmtree(str(Path(local_archive).parent), ignore_errors=True)
 
     def ingest_replicated_backup(self, *, archive_bytes: bytes, meta: dict[str, Any]) -> dict[str, Any]:
-        """Accept an incoming replicated backup archive from a remote Beagle instance."""
+        return self.ingest_replicated_stream(source=io.BytesIO(archive_bytes), length=len(archive_bytes), meta=meta)
+
+    def ingest_replicated_stream(self, *, source: BinaryIO, length: int, meta: dict[str, Any]) -> dict[str, Any]:
+        """Read exactly one framed HTTP upload and publish it when complete."""
+        if length <= 0:
+            raise ValueError("Empty replicated archive")
         if not isinstance(meta, dict):
             raise ValueError("Invalid replication metadata")
         archive_name = str(meta.get("archive_name") or "").strip()
         if not archive_name or archive_name.startswith(".") or Path(archive_name).name != archive_name or "\x00" in archive_name:
             raise ValueError("Invalid archive_name in replication metadata")
-        digest = hashlib.sha256(archive_bytes).hexdigest()
         expected = str(meta.get("archive_sha256") or "").strip().lower()
-        if expected and expected != digest:
-            raise ValueError("archive_sha256 mismatch on replication")
 
         job_id = str(uuid4())
         directory = self._replication_dir / job_id
@@ -846,7 +848,6 @@ class BackupService:
             "scope_id": str(meta.get("scope_id") or ""),
             "status": "success",
             "archive": str(archive),
-            "archive_sha256": digest,
             "source": "replicated",
             "origin_job_id": str(meta.get("job_id") or ""),
             "created_at": now, "started_at": now, "finished_at": now,
@@ -872,7 +873,19 @@ class BackupService:
 
         directory.mkdir(mode=0o700, parents=True)
         try:
-            archive.write_bytes(archive_bytes)
+            remaining = length
+            checksum = hashlib.sha256()
+            with archive.open("xb") as output:
+                while remaining:
+                    block = source.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise ValueError("Incomplete replicated archive")
+                    output.write(block)
+                    checksum.update(block)
+                    remaining -= len(block)
+            job["archive_sha256"] = checksum.hexdigest()
+            if expected and job["archive_sha256"] != expected:
+                raise ValueError("archive_sha256 mismatch on replication")
             self._update(register)
         except BaseException:
             shutil.rmtree(directory, ignore_errors=True)

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from http import HTTPStatus
-from typing import Any, Callable
+from typing import Any, BinaryIO, Callable
 
 
 class BackupsHttpSurfaceService:
@@ -213,6 +213,8 @@ class BackupsHttpSurfaceService:
         *,
         json_payload: dict[str, Any] | None = None,
         raw_body: bytes | None = None,
+        archive_stream: BinaryIO | None = None,
+        archive_length: int = 0,
         raw_headers: dict[str, str] | None = None,
         client_idempotency_key: str = "",
     ) -> dict[str, Any] | None:
@@ -345,7 +347,10 @@ class BackupsHttpSurfaceService:
             except Exception:
                 meta = {}
             try:
-                result = self._backup.ingest_replicated_backup(archive_bytes=raw_body, meta=meta)
+                if archive_stream is None:
+                    result = self._backup.ingest_replicated_backup(archive_bytes=raw_body, meta=meta)
+                else:
+                    result = self._backup.ingest_replicated_stream(source=archive_stream, length=archive_length, meta=meta)
             except ValueError as exc:
                 return self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
             self._audit_event(

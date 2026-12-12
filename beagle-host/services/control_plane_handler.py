@@ -530,18 +530,29 @@ class Handler(HandlerMixin, BaseHTTPRequestHandler):
             if not self._authorize_or_respond("POST", path):
                 return
             if path == "/api/v1/backups/ingest" or re.match(r"^/api/v1/storage/pools/[A-Za-z0-9._-]+/upload$", path):
-                content_length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    content_length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    content_length = 0
                 max_bytes = 10 * 1024 * 1024 * 1024 if path == "/api/v1/backups/ingest" else 100 * 1024 * 1024 * 1024
                 if content_length <= 0 or content_length > max_bytes:
                     self._write_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid Content-Length"})
                     return
-                raw_body = self.rfile.read(content_length)
                 raw_headers = {
                     "X-Beagle-Backup-Meta": str(self.headers.get("X-Beagle-Backup-Meta") or "{}"),
                     "X-Beagle-Upload-Filename": str(self.headers.get("X-Beagle-Upload-Filename") or ""),
                     "X-Beagle-Upload-Overwrite": str(self.headers.get("X-Beagle-Upload-Overwrite") or ""),
                 }
-                response = self._backups_surface().route_post(path, raw_body=raw_body, raw_headers=raw_headers)
+                if path == "/api/v1/backups/ingest":
+                    # Metadata can be rejected before the full frame has been read.
+                    self.close_connection = True
+                    response = self._backups_surface().route_post(
+                        path, archive_stream=self.rfile, archive_length=content_length, raw_headers=raw_headers,
+                    )
+                else:
+                    response = self._backups_surface().route_post(
+                        path, raw_body=self.rfile.read(content_length), raw_headers=raw_headers,
+                    )
             else:
                 try:
                     json_payload = self._read_json_body() if int(self.headers.get("Content-Length", "0") or "0") > 0 else {}
