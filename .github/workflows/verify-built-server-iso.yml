@@ -6,6 +6,10 @@ on:
         description: Run ID of a build-iso workflow on main
         type: string
         required: true
+      host_check:
+        description: Run the on-host validation after the first login
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -34,12 +38,16 @@ jobs:
           merge-multiple: true
           path: candidate
       - name: Install the candidate and sign in
+        env:
+          HOST_CHECK: ${{ inputs.host_check }}
         run: |
           set -euo pipefail
           sudo apt-get -qq update
-          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 ovmf xorriso
+          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 ovmf xorriso sshpass
           sha256sum candidate/beagle-os-server-installer-amd64.iso
-          scripts/run-server-iso-acceptance.sh candidate/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png"
+          options=()
+          if [[ "$HOST_CHECK" == true ]]; then options+=(--host-check); fi
+          scripts/run-server-iso-acceptance.sh candidate/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png" "${options[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: first-host-dashboard-${{ github.run_id }}
