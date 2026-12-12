@@ -55,3 +55,22 @@ Richtlinie weiterhin über ihre ursprüngliche Job-ID lesen. Für ein S3-Archiv
 müssen Bucket, Präfix und Endpunkt der ursprünglichen Sicherung eingestellt
 und die passenden Zugangsdaten verfügbar sein. Neue S3-Jobs speichern die
 Zieladresse ohne Zugangsdaten. Die Prüfung lehnt eine abweichende Adresse ab.
+
+## Replikation über den Webproxy
+
+Beim Test lieferte Nginx für einen 2-MiB-Upload zunächst HTTP 413.
+Die beiden Adressen `/api/v1/backups/ingest` und
+`/beagle-api/api/v1/backups/ingest` akzeptieren jetzt authentifizierte
+Archive bis 10 GiB. Der Sender liest die Datei blockweise. Der Empfänger
+prüft die Länge und berechnet SHA-256 während des Schreibens. Der Job
+wird erst nach erfolgreicher Prüfung sichtbar. Bei einem wiederholten
+Transfer desselben Auftrags liefert der Empfänger dieselbe Job-ID.
+
+Ein separater Sender übertrug ein 8.390.186 Byte langes Archiv per HTTPS
+an den per ISO installierten Testhost. Beide URL-Pfade lieferten dieselbe
+Job-ID. Der anschließende Einzeldatei-Download enthielt alle 8.388.608
+Quellbytes mit SHA-256
+`d68a05f3f35c4fc4bfa6893aa1c474759f4e09db032f86d07daf9a2a2bf36b94`.
+Ein weiterer Upload mit falscher Prüfsumme erhielt HTTP 400. Beide
+Transfers und der Fehlversuch hinterließen genau einen erfolgreich
+replizierten Job.

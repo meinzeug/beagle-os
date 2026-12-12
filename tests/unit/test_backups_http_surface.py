@@ -190,6 +190,17 @@ class TestBackupsPostRouting:
         assert resp["status"] == HTTPStatus.OK
         bk.ingest_replicated_backup.assert_called_once()
 
+    def test_framed_ingest_passes_stream_without_reading_before_dispatch(self):
+        import io
+        svc, bk, *_ = _make_svc()
+        stream = io.BytesIO(b"archive")
+        bk.ingest_replicated_stream.return_value = {"ok": True, "job_id": "streamed"}
+        resp = svc.route_post("/api/v1/backups/ingest", archive_stream=stream, archive_length=7,
+                              raw_headers={"X-Beagle-Backup-Meta": '{"archive_name":"a.tar"}'})
+        assert resp["status"] == HTTPStatus.OK
+        assert stream.tell() == 0
+        bk.ingest_replicated_stream.assert_called_once_with(source=stream, length=7, meta={"archive_name":"a.tar"})
+
     def test_ingest_no_body_returns_error(self):
         svc, _, _, _ = _make_svc()
         resp = svc.route_post("/api/v1/backups/ingest")

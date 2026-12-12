@@ -337,8 +337,7 @@ class BackupsHttpSurfaceService:
             )
 
         if path == "/api/v1/backups/ingest":
-            # raw_body must be provided by the caller (large binary upload)
-            if raw_body is None:
+            if archive_stream is None and raw_body is None:
                 return self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "missing request body"})
             meta_raw = str((raw_headers or {}).get("X-Beagle-Backup-Meta") or "{}").strip()
             try:

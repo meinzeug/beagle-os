@@ -639,6 +639,20 @@ ${hsts_header}
       proxy_send_timeout 900;
     }
 
+    location ~ ^/(?:beagle-api/)?api/v1/backups/ingest$ {
+      limit_req zone=beagle_api burst=1200 nodelay;
+      client_max_body_size 10g;
+      proxy_request_buffering off;
+      rewrite ^ /api/v1/backups/ingest break;
+      proxy_pass ${BEAGLE_API_UPSTREAM};
+      proxy_http_version 1.1;
+      proxy_set_header Host \$host;
+      proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_read_timeout 900;
+      proxy_send_timeout 900;
+    }
+
     location /beagle-api/ {
       limit_req zone=beagle_api burst=1200 nodelay;
         proxy_pass ${BEAGLE_API_UPSTREAM}/;
