@@ -73,3 +73,13 @@ Der Zugriff über SSH und HTTPS gelang. Das Root-Dateisystem lag auf
 libvirt waren aktiv. Die Ersteinrichtung im Browser legte den Administrator
 an. Die API bestätigte Anmeldung, VM-Inventar und Virtualisierungsübersicht
 mit HTTP 200. Dieser Durchlauf benötigte die nachträgliche Paketinstallation.
+
+Beim ersten Artefaktaufbau lief der Refresh-Dienst mit `UMask=0077`.
+Dadurch war das neue Download-Verzeichnis nur für root zugänglich.
+Der Health-Endpunkt lieferte HTTP 500, während das VM-Inventar erreichbar
+blieb. Der Refresh legt die öffentliche Verzeichnisebene jetzt mit Modus
+0755 an und repariert sie auch bei vorhandener Statusdatei. Kann die API
+ihre optionalen Katalogdateien nicht prüfen, enthält die Health-Antwort
+eine Warnung. Auf dem Testgast konnten nginx und der Control-Plane-Benutzer
+die Statusdatei nach der Korrektur lesen. Die angemeldeten Aufrufe von
+Health, Inventar und Virtualisierungsübersicht lieferten jeweils HTTP 200.

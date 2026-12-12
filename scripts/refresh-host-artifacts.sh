@@ -220,6 +220,9 @@ stop_refresh_heartbeat() {
 
 write_download_status_placeholder() {
   local version status_url
+  # The refresh service runs with UMask=0077. Both nginx and the control
+  # plane must be able to traverse the publication root from the first boot.
+  install -d -m 0755 "${DOWNLOAD_STATUS_FILE%/*}"
   [[ -f "$DOWNLOAD_STATUS_FILE" ]] && return 0
 
   version="$(tr -d ' \n\r' < "$ROOT_DIR/VERSION" 2>/dev/null || echo unknown)"
@@ -232,7 +235,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 path = Path(sys.argv[1])
-path.parent.mkdir(parents=True, exist_ok=True)
 payload = {
     "version": sys.argv[2],
     "generated_at": datetime.now(timezone.utc).isoformat(),

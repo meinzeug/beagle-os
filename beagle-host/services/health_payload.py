@@ -46,12 +46,16 @@ class HealthPayloadService:
 
     def build_payload(self) -> dict[str, Any]:
         warnings: list[str] = []
+        downloads_status_present = False
         try:
+            downloads_status_present = self._downloads_status_file.exists()
             downloads_status = self._load_json_file(self._downloads_status_file, {})
         except Exception as exc:
             downloads_status = {}
             warnings.append(f"downloads_status_unavailable:{exc}")
+        vm_installers_present = False
         try:
+            vm_installers_present = self._vm_installers_file.exists()
             vm_installers = self._load_json_file(self._vm_installers_file, [])
         except Exception as exc:
             vm_installers = []
@@ -124,9 +128,9 @@ class HealthPayloadService:
             "provider": self._host_provider_kind,
             "available_providers": available_providers,
             "generated_at": self._utcnow(),
-            "downloads_status_present": self._downloads_status_file.exists(),
+            "downloads_status_present": downloads_status_present,
             "downloads_status": downloads_status,
-            "vm_installer_inventory_present": self._vm_installers_file.exists(),
+            "vm_installer_inventory_present": vm_installers_present,
             "vm_installer_count": len(vm_installers) if isinstance(vm_installers, list) else 0,
             "vm_count": len(vms),
             "endpoint_count": len(endpoint_reports),
