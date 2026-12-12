@@ -51,16 +51,16 @@
 - [ ] R3 vollstaendig gruen
 - [ ] Externer Security-Review / Penetrationstest ohne kritische Findings
 - [ ] Mind. 1 Clean-Install aus Release-Artefakten reproduzierbar
-- [ ] Mind. 1 Update von Vorversion auf Zielversion durchlaufen
-- [ ] Mind. 1 Rollback/Restore erfolgreich
+- [x] Update von Stable 8.3.19 auf Rolling 8.3.20 über die Repo-Automatik. API, Gast-UUID und Disk-Hash nach dem Upgrade geprüft. [Update-Abnahme](../runbooks/update.md)
+- [x] Hostdisk und EFI-Variablen auf Stable 8.3.19 zurückgesetzt. Gelöschter Gast mit ursprünglicher UUID, identischem Inhalt und funktionierendem Login-Prompt wiederhergestellt. [Rollback-Abnahme](../runbooks/rollback.md)
 - [x] Pilot-Runbook fuer Kunden in `docs/runbooks/pilot.md` — Skelett mit Voraussetzungen, Onboarding, Tagesbetrieb, Erfolgskriterien und Produktionsuebergang vorhanden (2026-05-02)
 - [x] Support-/Incident-Prozess in `docs/runbooks/incident-response.md` — Severity-Modell, Sofortmassnahmen, SEV-1-Pfade, Eskalation und Post-Mortem-Template vorhanden (2026-05-02)
 
 ## Operations + Runbooks
 
 - [x] [`../runbooks/installation.md`](../runbooks/installation.md) — Installations-Runbook (Skelett, ungetestet)
-- [x] [`../runbooks/update.md`](../runbooks/update.md) — Update-Runbook (Skelett, ungetestet)
-- [x] [`../runbooks/rollback.md`](../runbooks/rollback.md) — Rollback-Runbook (Skelett, ungetestet)
+- [x] [`../runbooks/update.md`](../runbooks/update.md) — Update-Runbook mit geprüftem Stable-zu-Rolling-Upgrade
+- [x] [`../runbooks/rollback.md`](../runbooks/rollback.md) — Rollback-Runbook mit geprüftem Host- und Gast-Restore
 - [x] [`../runbooks/backup-restore.md`](../runbooks/backup-restore.md) — Backup-/Restore-Runbook (Skelett, ungetestet)
 - [x] [`../runbooks/incident-response.md`](../runbooks/incident-response.md) — Incident-Response-Runbook (Skelett, ungetestet)
 - [x] [`../runbooks/pilot.md`](../runbooks/pilot.md) — Pilot-Runbook fuer Kunden (Skelett, ungetestet)

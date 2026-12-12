@@ -1,48 +1,27 @@
-# Runbook — Update
+# Update eines Beagle-OS-Hosts
 
-**Status**: Skelett · **Letzte Validierung**: —
+Die Repo-Automatik aktualisiert die Hostsoftware. Für die Abnahme am 12. Dezember 2026 lief der reguläre Update-Dienst auf einem isolierten, per UEFI installierten Host mit einer bereits provisionierten VM. Die Prüfung umfasst diesen Upgrade-Pfad und die Daten der Test-VM.
 
-Ziel: Eine produktive Beagle-OS-Installation auf eine neue Version heben, ohne
-Datenverlust und mit definierter Rollback-Strategie.
+## Vor dem Update
 
-## 1. Vor dem Update
+1. Im Dashboard unter **Einstellungen → Updates** den Kanal, die installierte Version, den Commit und die Zielversion erfassen. Stable folgt einem Release-Tag. Rolling folgt dem gewählten Branch.
+2. Wartungsfenster mit den Kunden abstimmen. Aktive Streams und laufende VMs erfassen. Auf einem Cluster den Zustand der anderen Knoten und die Verfügbarkeit der benötigten Datenträger prüfen.
+3. Einen wiederherstellbaren Stand von Hostkonfiguration, Schlüsseln, Kontrollzustand, VM-Definitionen und VM-Datenträgern sichern. Bei einem virtualisierten Host mit UEFI gehören die EFI-Variablen dazu. Die Sicherung externer Storage-Pools separat prüfen. [Backup und Restore](backup-restore.md)
+4. Für den nachfolgenden Vergleich Version und vollständigen Commit von `/opt/beagle/VERSION` und `/opt/beagle/.beagle-installed-commit` ablesen. Für eine ausgewählte VM die UUID mit `virsh domuuid <domain>` und einen prüfbaren Datenstand vermerken. Disk-Hashes während des Stillstands ermitteln.
 
-- [ ] Release-Notes der Zielversion gelesen (Breaking Changes, Migrations)
-- [ ] Vollstaendiges Backup nach [`backup-restore.md`](backup-restore.md) erstellt + verifiziert
-- [ ] Wartungsfenster angekuendigt
-- [ ] Aktuelle Version notiert: `cat /opt/beagle/VERSION`
-- [ ] Snapshot-/Restore-Punkt auf Storage-Ebene gesetzt (ZFS/LVM/btrfs)
+## Update auslösen und prüfen
 
-## 2. Pakete + Artefakte beziehen
+1. Unter **Einstellungen → Updates** den vorgesehenen Kanal auswählen, die Repo-Automatik speichern und die Update-Prüfung auslösen. Über die authentifizierte API lassen sich die Einstellungen mit `PUT /beagle-api/api/v1/settings/updates/repo-auto` speichern und die Prüfung mit `POST /beagle-api/api/v1/settings/updates/repo-auto/check` starten. Ein laufender Updater kann den Webdienst kurz neu starten.
+2. In den Repo-Details installierten und entfernten Commit verfolgen. Auf dem Host zeigt `/var/lib/beagle/repo-auto-update-status.json` den Stand. Nach erfolgreicher Anwendung muss der installierte Commit zum vorgesehenen Ziel passen. Der separat laufende Artefaktaufbau hat einen eigenen Status unter **Installationsmedien**.
+3. Erneut im Dashboard anmelden. Die authentifizierten Endpunkte `/beagle-api/api/v1/health`, `/beagle-api/api/v1/vms` und `/beagle-api/api/v1/virtualization/overview` aufrufen. Health-Warnungen lesen und VM-UUID und Daten mit der Vorprüfung vergleichen.
+4. Eine Kundenfunktion prüfen, etwa eine Gastanmeldung oder eine Desktopverbindung. Bei einer Abweichung die betroffenen Schreibzugriffe anhalten und den gesicherten Stand heranziehen. [Rollback](rollback.md)
 
-- [ ] `SHA256SUMS` + `SHA256SUMS.sig` (GPG) der neuen Version verifiziert
-- [ ] Cosign-Verifikation der Container-/Artefakt-Signaturen erfolgreich
+## Abnahme am 12. Dezember 2026
 
-## 3. Update durchfuehren
-
-1. Control-Plane in Drain-Modus (`beaglectl cluster drain --node <self>`).
-2. Aktive Streams sauber beenden oder uebergeben (Live Session Handover, falls 2-Node).
-3. Update-Skript ausfuehren (TBD, in [`../checklists/05-release-operations.md`](../checklists/05-release-operations.md) verlinken sobald vorhanden).
-4. `systemctl daemon-reload && systemctl restart beagle-control-plane.service`.
-5. Schema-Migration laufen lassen (sofern vorhanden).
-6. Drain aufheben (`beaglectl cluster undrain --node <self>`).
-
-## 4. Smoke-Tests nach Update
-
-- [ ] `cat /opt/beagle/VERSION` zeigt Zielversion
-- [ ] `https://<host>/healthz` = `200`
-- [ ] Login + Dashboard ohne Console-Fehler
-- [ ] Mind. 1 VM lifecycle (start/stop) erfolgreich
-- [ ] Alle bestehenden RBAC-Rollen funktionieren weiter
-- [ ] Audit-Log enthaelt Update-Events
-
-## 5. Rollback bei Fehlschlag
-
-Wenn einer der Smoke-Tests fehlschlaegt: [`rollback.md`](rollback.md) folgen.
-
-## 6. Befund-Felder
-
-- Datum / Operator / Host:
-- Vorversion -> Zielversion:
-- Dauer (Drain bis Wiederaufnahme):
-- Beobachtete Probleme:
+| Prüfung | Beobachtung auf dem Testhost |
+| --- | --- |
+| Ausgangspunkt | Stable 8.3.19, Commit `bfe9550f6443bc4b09e8cf1605cec3bcfb18223f` |
+| Ziel | Rolling 8.3.20, Commit `76f0582df24e7442a0f1811491808409b676b464` |
+| Updater | `updating / start_update`, anschließend `healthy / updated_artifact_refresh_started` |
+| Anmeldung nach dem Update | Login erfolgreich. Health, Inventar und Virtualisierungsübersicht lieferten jeweils HTTP 200. |
+| Bestehender Gast | VM 298 behielt ihre Libvirt-UUID `8f66edf5-2b0e-45bb-b463-245ef78f3a7f` und den SHA-256-Wert der gestoppten Disk `737707f4ed989e221731b550b0743601bc9ec76fd7d508cb031e90453d271eea`. Chrome zeigte den bestehenden Gast nach erneuter Anmeldung. |

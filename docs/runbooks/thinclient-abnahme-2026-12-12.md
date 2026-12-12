@@ -42,3 +42,17 @@ zählte Samples im Arbeitsspeicher. Audiodaten wurden nicht gespeichert.
 Der V4L2-Empfänger `Beagle Camera` auf VM100 lieferte 30 Frames. Die
 30 Bildprüfsummen waren unterschiedlich. Die Prüfung speicherte keine
 Bilder. Diese Messungen fanden während der laufenden Desktopsitzung statt.
+
+## Laufenden Stream im Dashboard prüfen
+
+Am physischen Thinclient identifizierte der Heartbeat den Prozess
+`beagle-stream` im Modus `stream`. Er meldete den UTC-Prozessstart
+11:16:15 und eine ICMP-Rundlaufzeit zum tatsächlichen Stream-Ziel.
+In Chrome zeigte **Sitzungen → VM 100** den nativen Client, 12:16 Uhr
+Ortszeit und bei wiederholtem Aufruf 31 bis 33 ms Ping. Eine ausstehende
+Bildratenmessung bleibt leer. Die gewählte Bildrate steht im Streamprofil.
+
+Unter **Audit** lieferte der Filter `stream.session.start` acht Ereignisse
+für die letzten 24 Stunden. Im selben Browserlauf lieferten sowohl der
+ungefilterte Bericht als auch der anschließend angeforderte Filter HTTP 200.
+Chrome meldete bei diesem Lauf keinen JavaScript-Fehler.

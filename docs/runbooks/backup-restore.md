@@ -1,6 +1,6 @@
 # Runbook — Backup + Restore
 
-**Status**: In Validierung · **Letzte Validierung**: 2026-05-10 (reproduzierbarer Cross-Host-Smoke vorbereitet; Live-Lauf auf `srv1`/`srv2` steht wegen SSH-Zugriff offen)
+Die VM-Disk-Sicherung und die Wiederherstellung auf einem zweiten Host wurden am 12. Dezember 2026 mit zwei frischen Hosts geprüft. Der wiederhergestellte Gast bootete mit identischem Disk-Hash. [Mehrhost-Abnahme](mehrhost-abnahme-2026-12-12.md)
 
 Ziel: Vollstaendiges Backup einer Beagle-OS-Installation inkl. Control-Plane-State,
 Audit-Log, Secret-Store und VM-Disks. Restore auf einem zweiten Host.
@@ -78,9 +78,9 @@ beaglectl vm backup umount --mountpoint /mnt/restore
 - [ ] `cat /opt/beagle/VERSION` zeigt Quell-Version
 - [ ] Login mit dem urspruenglichen Admin-Account funktioniert
 - [ ] Audit-Log enthaelt vollstaendige Historie der Quellinstallation
-- [ ] Restorede VM startet und ist erreichbar
+- [x] Wiederhergestellte VM 296 auf dem zweiten Host bis zum seriellen Login gestartet.
 - [x] Hash-Vergleich zwischen Quell- und Ziel-Disk ist scriptbar (`scripts/test-vm-disk-backup-restore-cross-host-smoke.sh`).
-- [ ] Hash-Vergleich zwischen Quell- und Ziel-Disk live auf `srv1`/`srv2` bestaetigt.
+- [x] Hash-Vergleich zwischen Quell- und Ziel-Disk auf zwei separaten Cloud-Hosts live bestätigt. [Mehrhost-Abnahme](mehrhost-abnahme-2026-12-12.md)
 - [ ] Restore lehnt manipulierte Archive mit absoluten Pfaden, `..`-Pfaden oder unsicheren Symlinks ab.
 
 ## 6. Cross-Site Disaster Recovery
