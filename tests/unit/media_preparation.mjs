@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const banner = { messages: [], set textContent(value) { this.messages.push(value); } };
+globalThis.document = {getElementById(id) { return id === 'provision-progress-message' ? banner : null; }};
+globalThis.window = {
+  location: { origin: 'https://console.test' },
+  setTimeout(callback, ms) { return setTimeout(callback, ms < 20000 ? 0 : ms); },
+  clearTimeout
+};
+const { state } = await import('../../website/ui/state.js');
+const { prepareInstallationMedia } = await import('../../website/ui/provisioning.js');
+state.provisioningCatalog = {media_preparation_supported: true};
+
+function scenario(replies) {
+  const calls = [];
+  banner.messages.length = 0;
+  globalThis.fetch = async (url, options) => {
+    const path = new URL(url).pathname;
+    calls.push([options.method, path]);
+    if (calls.length === 1) {
+      assert.equal(options.method, 'POST');
+      assert.ok(path.endsWith('/provisioning/media/prepare'));
+      return new Response(JSON.stringify({job_id: 'media-123'}), {status: 202});
+    }
+    assert.equal(options.method, 'GET');
+    assert.ok(path.endsWith('/jobs/media-123'));
+    const reply = replies.shift();
+    assert.ok(reply, 'unexpected extra poll');
+    if (reply instanceof Error) throw reply;
+    const [status, payload] = reply;
+    return new Response(JSON.stringify(payload || {}), {status});
+  };
+  return calls;
+}
+
+test('reconnects to one media job after proxy or network interruptions', async () => {
+  const calls = scenario([
+    [503], [502], new Error('Failed to fetch'), new Error('Failed to fetch'),
+    [200, {status: 'running', message: 'Ubuntu wird geladen. 700 MiB empfangen.'}],
+    [504], [504], [504], [200, {status: 'completed'}]
+  ]);
+  await prepareInstallationMedia();
+  assert.equal(calls.length, 10);
+  assert.ok(banner.messages.some(text => text.includes('erneut abgefragt')));
+  assert.ok(banner.messages.some(text => text.includes('700 MiB')));
+});
+
+test('a permanently unavailable server stops the loop without starting another job', async () => {
+  const calls = scenario(Array.from({length: 6}, () => [503]));
+  await assert.rejects(prepareInstallationMedia(), /möglicherweise weiter/);
+  assert.equal(calls.length, 7);
+});
+
+test('does not retry a rejected status request or a failed job', async () => {
+  let calls = scenario([[403, {error: 'forbidden'}]]);
+  await assert.rejects(prepareInstallationMedia(), /forbidden/);
+  assert.equal(calls.length, 2);
+  calls = scenario([[200, {status: 'failed', error: 'Datenträger voll'}]]);
+  await assert.rejects(prepareInstallationMedia(), /Datenträger voll/);
+  assert.equal(calls.length, 2);
+});

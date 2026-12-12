@@ -657,6 +657,31 @@ class UbuntuBeagleProvisioningService:
     def prepare_installation_media(self) -> None:
         self.ensure_ubuntu_beagle_iso_cached(self._ubuntu_beagle_iso_url)
 
+    def installation_media_progress(self) -> tuple[int, str] | None:
+        """Report local byte counts without a second download or waiting for the ISO lock."""
+        name = self.ubuntu_beagle_iso_filename(self._ubuntu_beagle_iso_url)
+        directory = self.local_iso_storage_dir()
+        try:
+            size = (directory / name).stat().st_size
+        except FileNotFoundError:
+            size = 0
+        if not size:
+            try:
+                received = (directory / f"{name}.part").stat().st_size
+            except FileNotFoundError:
+                return None
+            # The total download size is unknown, so only report actual bytes.
+            return 10, f"Ubuntu wird heruntergeladen. {received // (1024 ** 2)} MiB empfangen."
+        boot = self.ubuntu_beagle_autoinstall_boot_iso_filename(name)
+        try:
+            copied = (directory / f"{boot}.part").stat().st_size
+        except FileNotFoundError:
+            return 55, "Der Host bereitet Kernel und Startdateien vor …"
+        percent = min(100, 100 * copied // size)
+        if percent == 100:
+            return 95, "Der Host richtet die automatische Installation ein …"
+        return 60 + percent * 35 // 100, f"Der Host kopiert das Installationsmedium. {percent} % kopiert."
+
     def ensure_ubuntu_beagle_iso_cached(self, iso_url: str) -> dict[str, str]:
         iso_filename = self.ubuntu_beagle_iso_filename(iso_url)
         iso_path = self.local_iso_storage_dir() / iso_filename

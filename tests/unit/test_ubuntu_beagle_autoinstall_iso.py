@@ -21,6 +21,26 @@ from ubuntu_beagle_provisioning import UbuntuBeagleProvisioningService
 
 
 class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
+    def test_media_progress_reports_bytes_then_copy_without_blocking_on_the_download(self) -> None:
+        service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
+        service._ubuntu_beagle_iso_url = "https://example.invalid/ubuntu.iso"
+        service._safe_slug = lambda name, default: name
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            service.local_iso_storage_dir = lambda: directory
+            self.assertIsNone(service.installation_media_progress())
+            source = directory / "ubuntu.iso.part"
+            with source.open("wb") as stream:
+                stream.truncate(2048 * 1024 ** 2)
+            self.assertIn("2048 MiB", service.installation_media_progress()[1])
+            source.replace(directory / "ubuntu.iso")
+            self.assertEqual(service.installation_media_progress()[0], 55)
+            with (directory / "ubuntu-beagle-autoinstall.iso.part").open("wb") as stream:
+                stream.truncate(1024 * 1024 ** 2)
+                self.assertIn("50 %", service.installation_media_progress()[1])
+                stream.truncate(2049 * 1024 ** 2)
+                self.assertEqual(service.installation_media_progress()[0], 95)
+
     def test_concurrent_requests_share_download_and_retry_incomplete_boot_files(self) -> None:
         service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
         with tempfile.TemporaryDirectory() as directory:

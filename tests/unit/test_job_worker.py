@@ -47,6 +47,31 @@ def test_register_stores_handler():
     assert "vm.snapshot" in w.registered_names()
 
 
+def test_slow_job_reports_progress_and_keeps_heartbeating_after_probe_failure():
+    q, w = make_pair()
+    release = threading.Event()
+    reads = []
+
+    def progress():
+        reads.append(1)
+        if len(reads) == 1:
+            raise FileNotFoundError("download is moving into place")
+        return 63, "copying boot media"
+
+    w.register("media", lambda job, worker: release.wait(5), progress=progress)
+    w.start()
+    try:
+        job = q.enqueue("media")
+        assert wait_for(lambda: q.get(job.job_id).progress == 63)
+        assert q.get(job.job_id).message == "copying boot media"
+        release.set()
+        assert wait_for(lambda: q.get(job.job_id).status == STATUS_COMPLETED)
+        assert q.get(job.job_id).progress == 100
+    finally:
+        release.set()
+        w.stop()
+
+
 def test_register_non_callable_raises():
     _, w = make_pair()
     with pytest.raises(TypeError):

@@ -54,6 +54,7 @@ logger = logging.getLogger(__name__)
 
 # Type alias for handler callables
 HandlerFn = Callable[["Job", "JobWorker"], Any]
+ProgressFn = Callable[[], tuple[int, str] | None]
 
 
 class JobWorker:
@@ -90,6 +91,7 @@ class JobWorker:
         self._maintenance_interval = float(maintenance_interval)
         self._sleep_fn = sleep_fn
         self._handlers: dict[str, HandlerFn] = {}
+        self._progress: dict[str, ProgressFn] = {}
         self._stop_event = threading.Event()
         self._threads: list[threading.Thread] = []
 
@@ -97,10 +99,16 @@ class JobWorker:
     # Handler registry
     # ------------------------------------------------------------------
 
-    def register(self, name: str, handler: HandlerFn) -> None:
-        """Register a handler for jobs with the given ``name``."""
+    def register(self, name: str, handler: HandlerFn, *, progress: ProgressFn | None = None) -> None:
+        """Register a handler and an optional local progress probe for long operations."""
         if not callable(handler):
             raise TypeError(f"handler for {name!r} must be callable")
+        if progress is not None and not callable(progress):
+            raise TypeError(f"progress probe for {name!r} must be callable")
+        if progress is not None:
+            self._progress[name] = progress
+        else:
+            self._progress.pop(name, None)
         self._handlers[name] = handler
 
     def registered_names(self) -> list[str]:
@@ -171,7 +179,7 @@ class JobWorker:
         hb_stop = threading.Event()
         hb_thread = threading.Thread(
             target=self._heartbeat_loop,
-            args=(job.job_id, hb_stop),
+            args=(job.job_id, hb_stop, self._progress.get(job.name)),
             daemon=True,
         )
         hb_thread.start()
@@ -207,10 +215,22 @@ class JobWorker:
     # Heartbeat loop
     # ------------------------------------------------------------------
 
-    def _heartbeat_loop(self, job_id: str, stop: threading.Event) -> None:
+    def _heartbeat_loop(self, job_id: str, stop: threading.Event, probe: ProgressFn | None = None) -> None:
         while not stop.wait(timeout=self._heartbeat_interval):
+            progress = None
+            if probe is not None:
+                try:
+                    progress = probe()
+                except Exception:
+                    logger.debug("progress probe failed for job %s", job_id, exc_info=True)
+            if stop.is_set():
+                break
             try:
-                self._queue.heartbeat(job_id)
+                if progress is None:
+                    self._queue.heartbeat(job_id)
+                else:
+                    # Updating progress also refreshes the heartbeat in one queue write.
+                    self.update_progress(job_id, *progress)
             except Exception:  # noqa: BLE001
                 break
 

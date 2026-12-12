@@ -1658,7 +1658,11 @@ def initialize_job_worker_handlers() -> None:
             ubuntu_beagle_provisioning_service().prepare_installation_media()
             return {"ready": True}
 
-        worker.register("provisioning.prepare_media", _prepare_media_handler)
+        worker.register(
+            "provisioning.prepare_media",
+            _prepare_media_handler,
+            progress=lambda: ubuntu_beagle_provisioning_service().installation_media_progress(),
+        )
 
     if "vm.snapshot" not in worker.registered_names():
         def _snapshot_handler(job, current_worker):

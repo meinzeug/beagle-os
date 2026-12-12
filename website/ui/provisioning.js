@@ -3,7 +3,7 @@ import {
   state
 } from './state.js';
 import { escapeHtml, formatDate, qs } from './dom.js';
-import { postJson, request, runSingleFlight } from './api.js';
+import { isTransientNetworkError, postJson, request, runSingleFlight } from './api.js';
 import { addToActivityLog as defaultAddToActivityLog } from './activity.js';
 import { parseCommaList } from './inventory.js';
 
@@ -401,18 +401,33 @@ export function setProvisionCreateButtonsDisabled(disabled) {
   }
 }
 
-async function prepareInstallationMedia() {
+export async function prepareInstallationMedia() {
   if (!state.provisioningCatalog?.media_preparation_supported) return;
   setProvisionProgressMessage('Der Host bereitet das Installationsmedium vor. Beim ersten Start lädt er das Ubuntu-Abbild herunter.', 'info');
-  const job = await postJson('/provisioning/media/prepare', {});
+  const job = await postJson('/provisioning/media/prepare', {}, { __timeoutMs: 120000 });
   if (!job.job_id) throw new Error('Der Host hat keine Auftrags-ID gemeldet.');
   const path = '/jobs/' + encodeURIComponent(job.job_id);
+  let failures = 0;
   while (true) {
-    const current = await request(path);
+    let current;
+    try {
+      current = await request(path, { __timeoutMs: 45000 });
+    } catch (error) {
+      // Only retry the status read. The original host job can still be running.
+      if (!isTransientNetworkError(error) && ![408, 429, 502, 503, 504].includes(error.status)) throw error;
+      if (++failures > 5) {
+        throw new Error('Der Host meldet keinen Fortschritt. Die Vorbereitung läuft möglicherweise weiter. Bitte die Bereitstellung erneut öffnen.');
+      }
+      setProvisionProgressMessage('Der Host antwortet gerade nicht. Der Status wird erneut abgefragt …', 'warn');
+      await new Promise(resolve => window.setTimeout(resolve, Math.min(10000, 2000 * failures)));
+      continue;
+    }
+    failures = 0;
     if (current.status === 'completed') return;
     if (current.status !== 'pending' && current.status !== 'running') {
       throw new Error(current.error || 'Das Installationsmedium konnte nicht vorbereitet werden.');
     }
+    setProvisionProgressMessage(current.message || 'Der Host bereitet das Installationsmedium vor …', 'info');
     await new Promise(resolve => window.setTimeout(resolve, 2000));
   }
 }

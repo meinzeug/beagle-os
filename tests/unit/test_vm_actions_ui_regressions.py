@@ -49,6 +49,10 @@ def test_novnc_action_launch_and_error_guards_are_wired() -> None:
     assert "actionHooks.setBanner('SPICE Download fehlgeschlagen: ' + error.message, 'warn');" in actions
 
 
+def test_preparation_follows_one_job_across_transient_failures() -> None:
+    subprocess.run(["node", "--test", str(Path(__file__).with_name("media_preparation.mjs"))], check=True)
+
+
 def test_vm_delete_action_handles_delayed_success_and_uncertain_responses() -> None:
     subprocess.run(["node", "--test", str(Path(__file__).with_name("vm_delete_action.mjs"))], check=True)
 
