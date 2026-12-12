@@ -117,6 +117,15 @@ Der Abnahmelauf mit dem heruntergeladenen Release bestand ebenfalls. Er
 bestätigte den ersten dekodierten Desktop und das Entfernen des Peers
 beim regulären Sitzungsende. [Release](https://github.com/meinzeug/beagle-stream-client/releases/tag/beagle-v0.1.0-a07cffe) · [Test des veröffentlichten AppImage](https://github.com/meinzeug/beagle-os/actions/runs/48999522310)
 
+Der Paketbuild schreibt die geprüfte AppImage-SHA-256 nach
+`/opt/beagle-stream-client/appimage.sha256` und liest sie vor der Freigabe
+aus dem fertigen SquashFS zurück. Am entpackten USB-Payload lässt sich die
+Clientversion so mit dem Release vergleichen:
+
+```sh
+unsquashfs -cat live/filesystem.squashfs opt/beagle-stream-client/appimage.sha256
+```
+
 ## NetBridge im Desktop von VM100
 
 Der StatusNotifierWatcher der laufenden Desktopsitzung auf Display `:0`

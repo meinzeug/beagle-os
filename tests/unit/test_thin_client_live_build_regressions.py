@@ -60,7 +60,8 @@ def test_final_live_assets_reject_missing_stream_player(tmp_path):
     command = ["bash", "-ec", build + '''
         BUILD_DIR=$1; DIST_DIR=$1/dist; ROOTFS_STAGE_DIR=$1/root
         prepare_rootfs_stage() { :; }
-        mksquashfs() { echo image > "$2"; }
+        mksquashfs() { cp "$1/opt/beagle-stream-client/appimage.sha256" "$2"; }
+        unsquashfs() { cat "$2"; }
         build_live_assets_from_stage
     ''', "bash", str(tmp_path)]
     failed = subprocess.run(command, capture_output=True, text=True)
@@ -69,6 +70,15 @@ def test_final_live_assets_reject_missing_stream_player(tmp_path):
     player = tmp_path / "root/opt/beagle-stream-client/usr/bin/beagle-stream"
     player.parent.mkdir(parents=True)
     player.touch(mode=0o755)
+    expected = tmp_path / "config/includes.chroot/opt/beagle-stream-client/appimage.sha256"
+    expected.parent.mkdir(parents=True)
+    expected.write_text("a" * 64 + "\n")
+    embedded = tmp_path / "root/opt/beagle-stream-client/appimage.sha256"
+    embedded.write_text("b" * 64 + "\n")
+    assert subprocess.run(command, capture_output=True).returncode != 0
+    assert not (dist / "filesystem.squashfs").exists()
+    assert not (dist / "vmlinuz").exists()
+    embedded.write_bytes(expected.read_bytes())
     subprocess.run(command, check=True, capture_output=True)
     assert (dist / "SHA256SUMS").is_file()
 

@@ -511,9 +511,11 @@ build_live_assets_from_stage() {
     return 1
   fi
 
+  mksquashfs "$ROOTFS_STAGE_DIR" "$DIST_DIR/live/filesystem.squashfs.new" -comp xz -noappend >/dev/null
+  cmp "$BUILD_DIR/config/includes.chroot/opt/beagle-stream-client/appimage.sha256" \
+    <(unsquashfs -cat "$DIST_DIR/live/filesystem.squashfs.new" opt/beagle-stream-client/appimage.sha256)
   install -m 0644 "$kernel_image" "$DIST_DIR/live/vmlinuz"
   install -m 0644 "$initrd_image" "$DIST_DIR/live/initrd.img"
-  mksquashfs "$ROOTFS_STAGE_DIR" "$DIST_DIR/live/filesystem.squashfs.new" -comp xz -noappend >/dev/null
   mv "$DIST_DIR/live/filesystem.squashfs.new" "$DIST_DIR/live/filesystem.squashfs"
 
   (
@@ -583,6 +585,7 @@ stage_beagle_stream_client_assets() (
   rm -rf "$target_dir"
   install -d -m 0755 "$target_dir" "$(dirname "$beagle_stream_client_wrapper_path")"
   cp -a "$work_dir/squashfs-root/." "$target_dir/"
+  printf '%s\n' "$BEAGLE_STREAM_CLIENT_SHA256" > "$target_dir/appimage.sha256"
   validate_beagle_stream_client_bundle "$target_dir"
   for binary in "$target_dir/usr/bin/beagle-stream-client" "$target_dir/usr/bin/beagle-stream"; do
     [[ -x "$binary" ]] || continue

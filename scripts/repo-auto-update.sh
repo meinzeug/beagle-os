@@ -287,6 +287,12 @@ def latest_stable_tag(repo_dir: Path) -> tuple[str, str]:
     return candidates[-1], ""
 
 
+def artifact_refresh_running() -> bool:
+    result = run(["systemctl", "is-active", "beagle-artifacts-refresh.service"], timeout=30)
+    # A running Type=oneshot build reports activating with exit status 3.
+    return result.returncode == 0 or result.stdout.strip() in {"activating", "deactivating"}
+
+
 def read_running_build_commit(path: Path) -> str:
     data = load_json(path)
     if str(data.get("status") or "").strip().lower() not in {"queued", "running"}:
@@ -639,9 +645,9 @@ payload["update_available"] = True
 write_status(payload)
 
 stopped_stale_refresh_before_update = False
-refresh_active_before_update = run(["systemctl", "is-active", "beagle-artifacts-refresh.service"], timeout=30)
+refresh_active_before_update = artifact_refresh_running()
 running_build_commit_before_update = read_running_build_commit(refresh_status_file)
-if refresh_active_before_update.returncode == 0 and (not running_build_commit_before_update or not same_commit(running_build_commit_before_update, remote_commit)):
+if refresh_active_before_update and (not running_build_commit_before_update or not same_commit(running_build_commit_before_update, remote_commit)):
     payload["reaction"] = "stopping_stale_artifact_refresh"
     payload["message"] = "Neuer Repo-Commit erkannt; laufender Artefakt-Build wird vor dem Repo-Install gestoppt."
     write_status(payload)
@@ -737,11 +743,11 @@ if install is None or install.returncode != 0:
     write_status(payload)
     raise SystemExit(1)
 
-refresh_active = run(["systemctl", "is-active", "beagle-artifacts-refresh.service"], timeout=30)
+refresh_active = artifact_refresh_running()
 running_build_commit = read_running_build_commit(refresh_status_file)
 refresh_command = ["systemctl", "--no-block", "start", "beagle-artifacts-refresh.service"]
 refresh_action = "restart" if stopped_stale_refresh_before_update else "start"
-if refresh_active.returncode == 0 and (not running_build_commit or not same_commit(running_build_commit, remote_commit)):
+if refresh_active and (not running_build_commit or not same_commit(running_build_commit, remote_commit)):
     refresh_action = "restart"
     stop_refresh = run(["systemctl", "stop", "beagle-artifacts-refresh.service"], timeout=90)
     run(["systemctl", "reset-failed", "beagle-artifacts-refresh.service"], timeout=30)

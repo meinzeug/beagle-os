@@ -51,3 +51,30 @@ write_download_status_placeholder
     subprocess.run(["bash", "-ec", command, "_", str(tmp_path)], check=True)
     assert stat.S_IMODE(dist.stat().st_mode) == 0o755
     assert status.read_text() == '{"status":"ready"}'
+
+
+def test_heartbeat_keeps_source_identity_after_checkout_changes(tmp_path) -> None:
+    import json
+    import os
+    import subprocess
+
+    scripts = tmp_path / 'scripts'
+    scripts.mkdir()
+    status = tmp_path / 'status'
+    (tmp_path / 'VERSION').write_text('8.3.20\n')
+    (tmp_path / '.beagle-installed-commit').write_text('a' * 40 + '\n')
+    body = SCRIPT.read_text().split("\ntrap 'capture_refresh_error", 1)[0]
+    probe = scripts / 'refresh.sh'
+    probe.write_text(body + '''
+update_refresh_step preflight 5 first
+printf '8.3.21\\n' > "$ROOT_DIR/VERSION"
+printf '%040d\\n' 0 > "$COMMIT_FILE"
+update_refresh_step finalize 95 last
+write_status_payload ok
+''')
+    env = {**os.environ, 'PVE_DCV_STATUS_DIR': str(status), 'BEAGLE_CONTROL_USER': 'beagle-test-nogroup'}
+    subprocess.run(['bash', str(probe)], check=True, env=env)
+    history = json.loads((status / 'artifact-build-history.json').read_text())
+    assert [row['status'] for row in history] == ['running', 'running', 'ok']
+    latest = json.loads((status / 'refresh.status.json').read_text())
+    assert {(row['version'], row['build_commit']) for row in [*history, latest]} == {('8.3.20', 'a' * 40)}

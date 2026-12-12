@@ -68,7 +68,7 @@ def test_repo_auto_update_restarts_stale_artifact_refresh_for_new_commit() -> No
     script = SCRIPT.read_text(encoding="utf-8")
 
     assert 'running_build_commit = read_running_build_commit(refresh_status_file)' in script
-    assert 'if refresh_active.returncode == 0 and (not running_build_commit or not same_commit(running_build_commit, remote_commit)):' in script
+    assert 'if refresh_active and (not running_build_commit or not same_commit(running_build_commit, remote_commit)):' in script
     assert 'refresh_action = "restart"' in script
     assert '["systemctl", "stop", "beagle-artifacts-refresh.service"]' in script
     assert 'payload["reaction"] = "artifact_refresh_restart_failed"' in script
@@ -97,7 +97,7 @@ def test_repo_auto_update_stops_stale_artifact_build_before_installing_new_tree(
     preinstall_block = preinstall_block.split('try:\n    repair_runtime_tree(install_dir)', 1)[0]
     assert 'stopped_stale_refresh_before_update = False' in preinstall_block
     assert 'running_build_commit_before_update = read_running_build_commit(refresh_status_file)' in preinstall_block
-    assert 'if refresh_active_before_update.returncode == 0 and (not running_build_commit_before_update or not same_commit(running_build_commit_before_update, remote_commit)):' in preinstall_block
+    assert 'if refresh_active_before_update and (not running_build_commit_before_update or not same_commit(running_build_commit_before_update, remote_commit)):' in preinstall_block
     assert 'payload["reaction"] = "stopping_stale_artifact_refresh"' in preinstall_block
     assert 'payload["reaction"] = "artifact_refresh_pre_update_stop_failed"' in preinstall_block
     assert 'stopped_stale_refresh_before_update = True' in preinstall_block
@@ -186,3 +186,14 @@ def test_host_check_validates_d1_installimage_bootstrap_completion() -> None:
     assert "installimage bootstrap service failed" in script
     assert "BEAGLE_INSTALLIMAGE_BOOTSTRAP_DONE_FILE" in script
 
+
+def test_oneshot_build_is_running_while_activating() -> None:
+    from subprocess import CompletedProcess
+
+    script = SCRIPT.read_text()
+    function = script[script.index("def artifact_refresh_running"):script.index("def read_running_build_commit")]
+    for status, code, expected in (("active", 0, True), ("activating", 3, True),
+                                   ("deactivating", 3, True), ("inactive", 3, False), ("failed", 3, False)):
+        namespace = {"run": lambda args, timeout: CompletedProcess(args, code, stdout=status + "\n")}
+        exec(function, namespace)
+        assert namespace["artifact_refresh_running"]() is expected

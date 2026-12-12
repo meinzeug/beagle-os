@@ -14,6 +14,8 @@ BEAGLE_HOST_PROVIDER="${BEAGLE_HOST_PROVIDER:-beagle}"
 REFRESH_STATUS_GROUP="${BEAGLE_CONTROL_USER:-beagle-manager}"
 
 START_TS="$(date +%s)"
+BUILD_VERSION="$(tr -d ' \n\r' < "$ROOT_DIR/VERSION" 2>/dev/null || echo unknown)"
+BUILD_COMMIT="$(tr -d ' \n\r' < "$COMMIT_FILE" 2>/dev/null || git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)"
 STATUS_RESULT="running"
 CURRENT_STEP="init"
 CURRENT_PROGRESS=0
@@ -26,15 +28,13 @@ STATUS_HEARTBEAT_PID=""
 
 write_status_payload() {
   local status="$1"
-  local end_ts duration version build_commit
+  local end_ts duration
 
   end_ts="$(date +%s)"
   duration="$(( end_ts - START_TS ))"
-  version="$(tr -d ' \n\r' < "$ROOT_DIR/VERSION" 2>/dev/null || echo unknown)"
-  build_commit="$(tr -d ' \n\r' < "$COMMIT_FILE" 2>/dev/null || git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)"
 
   install -d -m 0755 "$STATUS_DIR"
-  python3 - "$REFRESH_STATUS_FILE" "$REFRESH_HISTORY_FILE" "$status" "$version" "$build_commit" "$START_TS" "$end_ts" "$duration" "$CURRENT_STEP" "$CURRENT_PROGRESS" "$CURRENT_MESSAGE" "$ERROR_EXCERPT" "$CURRENT_DETAIL" "$CURRENT_HINT" "$CURRENT_ACTIVE_PROCESSES" <<'PY'
+  python3 - "$REFRESH_STATUS_FILE" "$REFRESH_HISTORY_FILE" "$status" "$BUILD_VERSION" "$BUILD_COMMIT" "$START_TS" "$end_ts" "$duration" "$CURRENT_STEP" "$CURRENT_PROGRESS" "$CURRENT_MESSAGE" "$ERROR_EXCERPT" "$CURRENT_DETAIL" "$CURRENT_HINT" "$CURRENT_ACTIVE_PROCESSES" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
