@@ -13,30 +13,64 @@ runtime_debug_live_dir() {
 }
 
 runtime_debug_redact_env_file() {
-  local source_file="$1"
-  local target_file="$2"
-
-  [[ -f "$source_file" ]] || return 0
-  python3 - "$source_file" "$target_file" <<'PY'
+  # Pass source/destination pairs in one process. On cold USB boots importing
+  # Python once per file and per stage was part of the wait before X11.
+  (( $# >= 2 && $# % 2 == 0 )) || return 1
+  python3 - "$@" <<'PY'
 from __future__ import annotations
 
+import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
-source = Path(sys.argv[1])
-target = Path(sys.argv[2])
-secret_key = re.compile(r"(PASSWORD|PASS|TOKEN|PRIVATE_KEY|PRESHARED|PIN|PSK|CERT_B64|SECRET)", re.I)
+secret_key = re.compile(r"(PASSWORD|PASS|TOKEN|PRIVATE_KEY|PRESHARED|PIN|PSK|CERT_B64|SECRET|CREDENTIAL|AUTH|API_KEY)", re.I)
+manifest_fields = {
+    "project", "project_version", "installed_at", "source_kind", "installed_slot",
+    "vmlinuz_sha256", "initrd_sha256", "filesystem_squashfs_sha256", "bootstrap_manifest_version",
+}
 
-lines = []
-for line in source.read_text(encoding="utf-8", errors="replace").splitlines():
-    if "=" in line and secret_key.search(line.split("=", 1)[0]):
-        key = line.split("=", 1)[0]
-        lines.append(f"{key}=<redacted>")
-    else:
-        lines.append(line)
-target.write_text("\n".join(lines) + "\n", encoding="utf-8")
-target.chmod(0o600)
+
+def redacted(source: Path) -> str:
+    raw = source.read_text(encoding="utf-8", errors="replace")
+    if source.suffix == ".json":
+        try:
+            values = json.loads(raw)
+        except (ValueError, RecursionError):
+            return "{}\n"
+        if source.name != "install-manifest.json" or not isinstance(values, dict):
+            return "{}\n"
+        safe = {
+            k: v for k, v in values.items()
+            if k in manifest_fields and isinstance(v, (str, int)) and re.fullmatch(r"[a-zA-Z0-9._:+ -]{1,128}", str(v))
+        }
+        return json.dumps(safe, sort_keys=True) + "\n"
+
+    private = source.name in {"credentials.env", "local-auth.env"}
+    lines = []
+    for line in raw.splitlines():
+        # Copy only simple, single-line settings. Skip comments, PEM bodies
+        # and continuation lines. Never evaluate shell expressions.
+        match = re.fullmatch(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)", line)
+        if not match:
+            continue
+        key, value = match.groups()
+        if private or secret_key.search(key) or not re.fullmatch(r"""["']?[a-zA-Z0-9._:+,/-]{0,192}["']?""", value) or "://" in value:
+            value = "<redacted>"
+        lines.append(f"{key}={value}")
+    return "\n".join(lines) + "\n"
+
+
+for src, dst in zip(sys.argv[1::2], sys.argv[2::2]):
+    source, target = Path(src), Path(dst)
+    if source.is_symlink() or not source.is_file():
+        continue
+    text = redacted(source)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as out:
+        out.write(text)
+    os.replace(out.name, target)
 PY
 }
 
@@ -61,6 +95,7 @@ write_runtime_debug_report() {
   local iface="${2:-}"
   local debug_dir report_path latest_path config_dir live_debug_dir live_latest
   local stamp safe_stage file base
+  local -a config_pairs=()
 
   stamp="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || date +%s)"
   safe_stage="$(printf '%s' "$stage" | tr -c 'A-Za-z0-9_.-' '-')"
@@ -125,9 +160,12 @@ write_runtime_debug_report() {
   if [[ -d "$config_dir" ]]; then
     install -d -m 0700 "$debug_dir/config-redacted" >/dev/null 2>&1 || true
     for file in "$config_dir"/*.env "$config_dir"/*.conf "$config_dir"/*.json; do
-      [[ -f "$file" ]] || continue
-      runtime_debug_redact_env_file "$file" "$debug_dir/config-redacted/$(basename "$file")" || true
+      [[ -f "$file" && ! -L "$file" ]] || continue
+      config_pairs+=("$file" "$debug_dir/config-redacted/${file##*/}")
     done
+    if ((${#config_pairs[@]})); then
+      runtime_debug_redact_env_file "${config_pairs[@]}" || config_pairs=()
+    fi
   fi
 
   live_debug_dir="$(runtime_debug_live_dir 2>/dev/null || true)"
@@ -139,11 +177,13 @@ write_runtime_debug_report() {
   install -m 0644 "$report_path" "$live_debug_dir/$(basename "$report_path")" >/dev/null 2>&1 || true
   live_latest="$live_debug_dir/latest.log"
   install -m 0644 "$report_path" "$live_latest" >/dev/null 2>&1 || true
-  if [[ -d "$debug_dir/config-redacted" ]]; then
+  if ((${#config_pairs[@]})); then
     install -d -m 0700 "$live_debug_dir/config-redacted" >/dev/null 2>&1 || true
-    for file in "$debug_dir/config-redacted"/*; do
-      [[ -f "$file" ]] || continue
-      install -m 0600 "$file" "$live_debug_dir/config-redacted/$(basename "$file")" >/dev/null 2>&1 || true
+    local i
+    for ((i=1; i<${#config_pairs[@]}; i+=2)); do
+      file="${config_pairs[i]}"
+      [[ -f "$file" && ! -L "$file" ]] || continue
+      install -m 0600 "$file" "$live_debug_dir/config-redacted/${file##*/}" >/dev/null 2>&1 || true
     done
   fi
 }
