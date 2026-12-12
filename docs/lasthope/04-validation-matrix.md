@@ -19,7 +19,7 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 
 | Check | Nachweis | Status |
 |---|---|---|
-| Clean-Install aus Release-ISO | Installationsprotokoll + Screenshot/WebUI-Login + `scripts/test-r1-clean-install-evidence.sh <host> [expected_version]` | offen |
+| Clean-Install aus Release-ISO | Unveränderter Kandidat 8.3.21 auf leerer Platte, automatischer Neustart und erste Anmeldung in Chrome | Kandidat bestanden. Die öffentliche Stable-ISO 8.3.19 braucht Ersatz. [Protokoll und Screenshot](../runbooks/server-iso-abnahme-2026-12-12.md) |
 | Host-Health gruen | `scripts/check-beagle-host.sh` (im Evidence-Collector enthalten) | offen |
 | VM-Erstellung ueber WebUI | Frische Test-VM | Chrome erstellte VM 298 nach dem Löschen erneut und prüfte den Medienjob vor HTTP 201. [Abnahme](../runbooks/server-iso-abnahme-2026-12-12.md) |
 | Firstboot/Callback/Reboot | Provisioning-State + Guest-Journal | offen |

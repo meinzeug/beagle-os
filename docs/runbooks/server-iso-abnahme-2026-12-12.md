@@ -1,5 +1,27 @@
 # Start und Installation der Server-ISO am 12. Dezember 2026
 
+## Unveränderter Kandidat bis zur ersten Anmeldung
+
+Der Build von Commit `8a1c499fa9afa6774a801dd169087f968f0ac050`
+erzeugte den Kandidaten 8.3.21. Die unveränderte Datei aus dem CI-Artefakt
+hat SHA-256 `de0380209b89669a22ddbd3d6cf06e46ee2e9b2fa0fa5086c8f7b117da26cec9`.
+Ein unabhängiger Prüflauf installierte sie in einer UEFI-VM auf einer leeren
+48-GiB-Platte. Ein separates schreibgeschütztes Medium enthielt die Antworten
+für den Installer. Nach dessen automatischem Neustart startete die VM allein
+von der installierten Platte. [ISO-Build](https://github.com/meinzeug/beagle-os/actions/runs/48996942576) · [Erstboot-Abnahme](https://github.com/meinzeug/beagle-os/actions/runs/48997958580)
+
+Chrome legte den Administrator an, meldete ihn an und lud die Systemübersicht
+mit einem Knoten und leerem VM-Inventar. Die vier authentifizierten Endpunkte
+`/auth/me`, `/health`, `/vms` und `/virtualization/overview` antworteten mit
+HTTP 200. Der Browser zeigte die installierte Version 8.3.21.
+[Screenshot nach der Anmeldung](evidence/r1-clean-install/2026-12-12/first-login.png)
+
+Die öffentliche Stable-ISO 8.3.19 war weiterhin das zuvor geprüfte Artefakt
+mit fehlendem Firmware-Bootkatalog. Der Prüflauf veröffentlichte keinen neuen
+Stable-Tag. Für spätere Builds prüft der Workflow „Verify a built server ISO“
+das exakte ISO eines angegebenen `build-iso`-Laufs auf `main`.
+
+
 ## Veröffentlichter Stand
 
 Die am 12. Dezember von `https://beagle-os.com/beagle-updates/` geladene Datei

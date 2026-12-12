@@ -29,9 +29,9 @@ Akzeptanz:
 
 Ziel: ein einzelner frischer Host kann ohne Entwickler-Hotfix produktiv starten.
 
-- [ ] Release-Artefakte fuer Server-ISO/installimage nutzen.
-- [ ] Clean-Install auf leerem Host fahren.
-- [ ] Erstes Onboarding und Login im Browser validieren.
+- [x] Installimage 8.3.19 und Server-ISO-Kandidat 8.3.21 aus ihren Build-Artefakten geprüft.
+- [x] Unveränderten ISO-Kandidaten auf leere UEFI-Systemplatte installiert.
+- [x] Erstes Onboarding und Login in Chrome geprüft. [Protokoll und Screenshot](../runbooks/server-iso-abnahme-2026-12-12.md)
 - [ ] `scripts/check-beagle-host.sh` nach Install gruen.
   - Nachweis standardisiert mit `scripts/ops/collect-r1-clean-install-evidence.sh <host>` und Ablage unter `docs/runbooks/evidence/r1-clean-install/`.
 - [ ] Neue VM ueber WebUI erstellen und Firstboot/Reboot/Desktop abschliessen.

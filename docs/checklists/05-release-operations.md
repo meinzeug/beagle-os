@@ -18,7 +18,7 @@
 - [x] Login + Refresh + Logout browserseitig + per API
 - [x] noVNC-/Console-Token TTL + Scope + Audit
 - [x] Beagle Stream Server Stream-Prep unattended PASS auf VM100 (srv1)
-- [ ] **Frische ISO-Installation auf leerem Host:** Erst-Boot erreicht WebUI ohne manuelle Hotfixes
+- [x] Der unveränderte ISO-Kandidat 8.3.21 bootete nach der Installation allein von der leeren Testplatte. Chrome legte den Administrator an und öffnete die WebUI. [Protokoll und Screenshot](../runbooks/server-iso-abnahme-2026-12-12.md)
 - [x] `scripts/check-beagle-host.sh` grün nach Clean-Install aus dem veröffentlichten Hetzner-Installimage 8.3.19. [Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
   - Reproduzierbarer Nachweis via `scripts/ops/collect-r1-clean-install-evidence.sh <host>` (Artefakte unter `docs/runbooks/evidence/r1-clean-install/`)
 - [x] Dashboard, Settings, Updates, Downloads, Pools, Policies, IAM, Audit, Virtualization laden ohne `500` — `scripts/test-r1-dashboard-smoke.py` gegen `https://srv1.beagle-os.com/beagle-api` (8 Endpunkte, alle 200, 2026-04-30)
@@ -50,7 +50,7 @@
 
 - [ ] R3 vollstaendig gruen
 - [ ] Externer Security-Review / Penetrationstest ohne kritische Findings
-- [ ] Mind. 1 Clean-Install aus Release-Artefakten reproduzierbar
+- [x] Frischer Host aus dem veröffentlichten Installimage 8.3.19 sowie separater Erstboot und Browser-Login mit dem ISO-Kandidaten 8.3.21. [Installimage](../runbooks/mehrhost-abnahme-2026-12-12.md) · [Server-ISO](../runbooks/server-iso-abnahme-2026-12-12.md)
 - [x] Update von Stable 8.3.19 auf Rolling 8.3.20 über die Repo-Automatik. API, Gast-UUID und Disk-Hash nach dem Upgrade geprüft. [Update-Abnahme](../runbooks/update.md)
 - [x] Hostdisk und EFI-Variablen auf Stable 8.3.19 zurückgesetzt. Gelöschter Gast mit ursprünglicher UUID, identischem Inhalt und funktionierendem Login-Prompt wiederhergestellt. [Rollback-Abnahme](../runbooks/rollback.md)
 - [x] Pilot-Runbook fuer Kunden in `docs/runbooks/pilot.md` — Skelett mit Voraussetzungen, Onboarding, Tagesbetrieb, Erfolgskriterien und Produktionsuebergang vorhanden (2026-05-02)

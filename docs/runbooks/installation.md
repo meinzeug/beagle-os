@@ -1,6 +1,6 @@
 # Runbook — Installation
 
-**Status**: Teilvalidiert (R1-Evidence-Collector vorhanden) · **Letzte Validierung**: 2026-05-10 (Collector lokal/SSH-Fehlerpfad)
+Am 12. Dezember 2026 wurde der unveränderte ISO-Kandidat 8.3.21 auf eine leere UEFI-Platte installiert. Der erste Start, das Onboarding, die Anmeldung in Chrome und vier geschützte API-Endpunkte wurden geprüft. [Installationsprotokoll](server-iso-abnahme-2026-12-12.md)
 
 Ziel: Frischer Beagle-OS-Host (bare metal oder Hetzner Cloud/Dedicated) ist nach
 Abarbeitung dieser Schritte mit allen Default-Diensten erreichbar und passiert

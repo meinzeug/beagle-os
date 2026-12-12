@@ -50,7 +50,7 @@ Wartungsmodus mit Neustart auf dem Ziel wurde ebenfalls geprüft.
 
 Noch nicht Enterprise-GA:
 
-- frischer Clean-Install aus Release-Artefakten ist noch kein gruenes R1-Gate
+- Der unveränderte Server-ISO-Kandidat 8.3.21 bestand Installation, Erstboot und Login. Die öffentliche Stable-ISO 8.3.19 braucht ein neues Release. [Installationsprotokoll](../runbooks/server-iso-abnahme-2026-12-12.md)
 - `vm100` ist als Live-Pfad wiederholt validiert; neue VMs muessen Firstboot, Reboot, Desktop und Stream noch reproduzierbar ohne Hotfix abschliessen
 - BeagleStream ist auf TC/VM100 live nachgewiesen; der noch offene Gate-Beweis ist der Cold-Boot-/Fresh-Payload-Pfad ohne manuelle Hotpatches
 - HA/Fencing/Storage/GPU brauchen weitere Hardware-Gates
