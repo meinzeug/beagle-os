@@ -791,3 +791,22 @@ def test_runtime_ssh_config_only_restarts_sshd_when_config_changes() -> None:
     assert 'if "$systemctl_bin" is-active "$service_name" >/dev/null 2>&1; then' in ssh_config_text
     assert 'if ! cmp -s "${sshd_config}.tmp" "$sshd_config"; then' in ssh_config_text
     assert 'if [[ "$changed" -eq 1 ]]; then' in ssh_config_text
+
+
+def test_installer_media_skips_endpoint_preparation_and_ota_services() -> None:
+    import os
+    import shutil
+    import pytest
+
+    analyzer = shutil.which("systemd-analyze")
+    if not analyzer:
+        pytest.skip("systemd-analyze unavailable")
+    for path in (
+        ROOT / "thin-client-assistant/systemd/beagle-thin-client-prepare.service",
+        ROOT / "beagle-os/overlay/etc/systemd/system/beagle-update-confirm.service",
+        ROOT / "beagle-os/overlay/etc/systemd/system/beagle-update-scan.service",
+    ):
+        condition = next(line for line in path.read_text().splitlines() if line.startswith("ConditionKernelCommandLine="))
+        for mode, expected in (("pve_thin_client.mode=installer", 1), ("pve_thin_client.mode=runtime", 0), ("quiet", 0)):
+            result = subprocess.run([analyzer, "condition", "--quiet", condition], env={**os.environ, "SYSTEMD_PROC_CMDLINE":mode})
+            assert result.returncode == expected, (path, mode)

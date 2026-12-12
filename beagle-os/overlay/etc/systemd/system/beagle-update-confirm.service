@@ -1,5 +1,6 @@
 [Unit]
 Description=Confirm active Beagle OS update slot after boot
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 After=local-fs.target beagle-thin-client-prepare.service
 Wants=beagle-thin-client-prepare.service
 

@@ -1,5 +1,6 @@
 [Unit]
 Description=Scan for Beagle OS updates
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 After=beagle-thin-client-prepare.service beagle-healthcheck.service network-online.target
 Wants=beagle-healthcheck.service network-online.target
 

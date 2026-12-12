@@ -1,5 +1,6 @@
 [Unit]
 Description=Prepare Beagle thin-client runtime
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 After=local-fs.target pve-thin-client-network-menu.service
 Before=pve-thin-client-runtime.service getty@tty1.service
 Wants=pve-thin-client-network-menu.service
