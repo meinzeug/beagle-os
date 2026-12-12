@@ -297,3 +297,51 @@ Die Tests prüfen den gerenderten Installationsauftrag für beide
 Berechtigungsstufen. Die Erweiterung im laufenden Gast und die Prüfung
 der Vorlage sind getrennte Nachweise. Bestehende Desktops behalten ihre
 bisherige Aufteilung.
+
+### Erster Desktop, Abschlussmeldung und Neustart von VM 299
+
+Nach der Paketinstallation blieb der Dienst für den ersten Start vor
+`multi-user.target` stehen. Der Aufruf von `systemctl enable --now` wartete
+auf den Streaming-Server. Dessen Abhängigkeit von `graphical.target` setzte
+den Abschluss von `multi-user.target` voraus. Im Gast lagen vier gleichzeitig
+offene Aufträge vor.
+
+| Auftrag | Beobachtung um 23:13 UTC |
+|---|---|
+| beagle-ubuntu-firstboot.service | Start läuft, der Aufruf von systemctl wartet |
+| beagle-stream-server.service | Wartet auf graphical.target |
+| graphical.target | Wartet auf multi-user.target |
+| multi-user.target | Wartet auf die Ersteinrichtung |
+
+Um 23:14:08 UTC entfernten wir in der Test-VM die Abhängigkeit des
+Streaming-Servers von `graphical.target` und luden die Dienstdefinitionen
+neu. Derselbe Startauftrag wechselte sofort in die Vorprüfung. Zehn Sekunden
+später lief der Server. Beim Warten auf die Ports trat ein zweiter Fehler auf.
+Bash setzte die Sondervariable `_` auf das letzte Befehlsargument. Die
+Arithmetik der Wiederholung brach mit der Meldung „beagle ist nicht gesetzt“
+ab. Der automatische Wiederholungsversuch der älteren Vorlage erreichte die
+Ports rechtzeitig und schloss die Einrichtung ab.
+
+Seit `f07a296` warten beide Vorlagen auf den Display-Manager sowie die
+konkreten X11- und Audio-Prüfungen. Ein eigener Zähler steuert die
+Wiederholungen. Ein ausführbarer Bash-Test simuliert zwei Anfragen an
+einen inaktiven Dienst und anschließend geschlossene Ports. Die Reparatur
+erfolgt nach 30 Prüfungen. Die 31. Prüfung findet den offenen API-Port.
+
+| Nachweis | Ergebnis |
+|---|---|
+| Protokoll des HTTPS-Proxys auf dem Testhost | Ein POST auf `/complete?restart=0` um 23:16:12 UTC, HTTP 200 |
+| Zeitstempel im Gast | `ubuntu-firstboot.done` und `ubuntu-firstboot-callback.done` um 23:16:13 UTC |
+| API des Hosts | VM läuft, Provisionierung abgeschlossen, Fehlerfeld leer |
+| Automatischer Neustart | Wechsel von Kernel 6.8.0-100 auf 6.8.0-155, Anmeldung als `beagle` auf X11 |
+| Dienste nach dem Neustart | Streaming-Server, x11vnc, PipeWire, NetBridge, USB, Kamera und Mikrofonbrücke aktiv |
+| Eingabe über das Webdashboard | Chrome öffnete noVNC aus der VM-Karte. Über die Tastatur startete die Suche nach KCalc. Ein Mausklick öffnete den Rechner. Die Eingabe von 299 + 1 ergab 300. |
+
+[Bildschirmnachweis der Bedienung](evidence/r1-clean-install/2026-12-12/desktop-299.png)
+
+Der Desktop erreichte 1920 × 1080 Pixel. Chrome skalierte die Anzeige
+für die Aufnahme. Während der Einrichtung zeigte dieselbe Konsole
+zeitweise nur eine leere Fläche. Eine erfolgreiche WebSocket-Verbindung
+allein genügt deshalb nicht für die Desktop-Abnahme. Dieser Lauf belegt die
+Wiederherstellung des Testgasts mit Eingriffen. Für eine durchgängige
+Neuinstallation aus der korrigierten Vorlage ist ein weiterer Lauf nötig.
