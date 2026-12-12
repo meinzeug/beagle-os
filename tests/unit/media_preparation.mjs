@@ -60,3 +60,24 @@ test('does not retry a rejected status request or a failed job', async () => {
   await assert.rejects(prepareInstallationMedia(), /Datenträger voll/);
   assert.equal(calls.length, 2);
 });
+
+const { provisioningFailure } = await import('../../website/ui/inventory.js');
+
+test('a running recovery console still shows installation failure without raw logs', () => {
+  const vm = {
+    vmid: 299,
+    status: 'running',
+    provisioning: { vmid: 299, status: 'failed', phase: 'autoinstall', error: 'apt_checksum_mismatch', message: 'private log' }
+  };
+  const error = provisioningFailure(vm);
+  assert.equal(error.title, 'Installation fehlgeschlagen');
+  assert.match(error.message, /Prüfsumme/);
+  assert.doesNotMatch(error.message, /private log/);
+  assert.equal(vm.status, 'running');
+  assert.equal(provisioningFailure({ ...vm, vmid: 300 }), null);
+  assert.equal(provisioningFailure({ ...vm, provisioning: { status: 'completed' } }), null);
+  assert.equal(provisioningFailure(undefined), null);
+  assert.equal(provisioningFailure({ profile: { vmid: 299 }, provisioning: {
+    vmid: 299, phase: 'firstboot', status: 'failed'
+  }}).title, 'Ersteinrichtung fehlgeschlagen');
+});

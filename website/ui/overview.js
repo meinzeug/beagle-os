@@ -1,5 +1,5 @@
 import { escapeHtml, formatDate, qs, text } from './dom.js';
-import { humanStatusLabel, isBeagleVm, profileOf, vmStatusTone } from './inventory.js';
+import { humanStatusLabel, isBeagleVm, profileOf, provisioningFailure, vmStatusTone } from './inventory.js';
 import { state } from './state.js';
 
 const number = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
@@ -39,10 +39,11 @@ function renderMachines(profiles) {
       const id = Number(vm.vmid);
       const href = '#panel=inventory&amp;vmid=' + id;
       const name = escapeHtml(vm.name || 'VM ' + id);
-      const detail = escapeHtml(vm.desktop_label || vm.beagle_role || '');
+      const failure = provisioningFailure(vm);
+      const detail = escapeHtml(failure?.title || vm.desktop_label || vm.beagle_role || '');
       const tone = vmStatusTone(vm.status);
       return '<tr><td><a class="machine-name" href="' + href + '"><span class="machine-icon"><svg aria-hidden="true"><use href="#i-endpoint"/></svg></span>'
-        + '<span><strong>' + name + '</strong>' + (detail ? '<small>' + detail + '</small>' : '') + '</span></a></td>'
+        + '<span><strong>' + name + '</strong>' + (detail ? '<small' + (failure ? ' class="machine-failure"' : '') + '>' + detail + '</small>' : '') + '</span></a></td>'
         + '<td class="machine-id">' + id + '</td><td>' + escapeHtml(vm.node || '–') + '</td>'
         + '<td><span class="machine-status ' + tone + '">' + escapeHtml(humanStatusLabel(vm.status)) + '</span></td>'
         + '<td><a class="machine-open" href="' + href + '" aria-label="Details für ' + name + '"><svg aria-hidden="true"><use href="#i-next"/></svg></a></td></tr>';

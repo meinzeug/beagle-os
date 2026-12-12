@@ -64,6 +64,7 @@
 .machine-name:hover strong { text-decoration: underline; }
 .machine-name strong { font-weight: 610; }
 .machine-name small { display: block; color: var(--text-muted); font-size: 11px; }
+.machine-name small.machine-failure { color: var(--danger); font-weight: 600; }
 .machine-icon { width: 32px; height: 32px; color: var(--text-secondary); background: var(--bg-elevated); border: 1px solid var(--border); }
 .machine-icon svg, .machine-open svg { width: 16px; height: 16px; }
 .machine-id { font: 12px var(--font-mono); }

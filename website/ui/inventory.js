@@ -38,6 +38,21 @@ export function profileOf(vm) {
   return vm && vm.profile ? vm.profile : vm || {};
 }
 
+// A failed installer can still be running in its recovery console. Keep
+// power controls tied to the hypervisor state and show the failure separately.
+export function provisioningFailure(vm) {
+  const profile = profileOf(vm);
+  const job = profile.provisioning || vm?.provisioning;
+  if (!job || job.status !== 'failed') return null;
+  if (job.vmid && Number(job.vmid) !== Number(profile.vmid)) return null;
+  const title = job.phase === 'firstboot' ? 'Ersteinrichtung fehlgeschlagen' : 'Installation fehlgeschlagen';
+  // The guest supplies error details. Avoid exposing arbitrary logs or tokens.
+  const message = job.error === 'apt_checksum_mismatch'
+    ? 'Ubuntu hat ein Paket mit falscher Prüfsumme abgelehnt. Prüfe die Paketquelle und die Netzwerkverbindung.'
+    : 'Öffne die VM-Konsole, um die Meldung zu prüfen.';
+  return { title, message };
+}
+
 export function roleOf(vm) {
   const profile = profileOf(vm);
   return String(profile.beagle_role || profile.role || '').trim().toLowerCase();
@@ -413,6 +428,7 @@ export function renderInventory() {
     const vmid = profile.vmid;
     const normalizedStatus = String(profile.status || '').trim().toLowerCase();
     const isRunning = normalizedStatus === 'running';
+    const failure = provisioningFailure(vm);
     const isInstalling = normalizedStatus === 'installing';
     const statusTone = vmStatusTone(normalizedStatus);
     const canStart = !isRunning && !isInstalling;
@@ -450,7 +466,7 @@ export function renderInventory() {
       '  </div>' +
       '  <div class="vm-card-badges">' +
         chip(humanStatusLabel(profile.status), statusTone) +
-        chip(humanRoleLabel(role), role === 'desktop' ? 'info' : 'muted') +
+        (failure ? chip(failure.title, 'danger') : chip(humanRoleLabel(role), role === 'desktop' ? 'info' : 'muted')) +
       '  </div>' +
       '  <div class="vm-card-actions">' +
         '    <button type="button" class="vm-card-btn inv-action-start" data-vm-power="start" data-vmid="' + escapeHtml(vmid) + '" title="Starten" aria-label="Starten"' + (canStart ? '' : ' disabled') + '>' + iconPlay + '</button>' +

@@ -40,6 +40,7 @@ import {
 import {
   configureInventory,
   humanStatusLabel,
+  provisioningFailure,
   vmStatusTone,
   openInventoryWithNodeFilter,
   profileOf,
@@ -570,6 +571,13 @@ function loadDetail(vmid) {
   if (statusChipEl) {
     statusChipEl.textContent = humanStatusLabel(status);
     statusChipEl.className = 'chip ' + vmStatusTone(status);
+  }
+
+  const failureEl = document.getElementById('detail-provisioning-failure');
+  if (failureEl) {
+    const failure = provisioningFailure(vmEntry);
+    failureEl.textContent = failure ? failure.title + '. ' + failure.message : '';
+    failureEl.classList.toggle('hidden', !failure);
   }
 
   if (vmMetaEl) vmMetaEl.textContent = 'VM-ID ' + numericVmid;
