@@ -49,6 +49,7 @@ def render_seed(directory, username, password_hash, **policy):
 @pytest.mark.parametrize("policy,admin", [({}, False), ({"guest_access": "vm-admin"}, True)])
 def test_rental_seed(tmp_path, policy, admin):
     install = render_seed(tmp_path, "yes", "$6$synthetic", **policy)
+    assert install["storage"] == {"layout": {"name": "lvm", "sizing-policy": "all"}}
     account, = install["user-data"]["users"]
     assert account["name"] == "yes"
     assert account["passwd"] == "$6$synthetic"

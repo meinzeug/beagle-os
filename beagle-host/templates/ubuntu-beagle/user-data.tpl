@@ -2,6 +2,12 @@
 autoinstall:
   version: 1
   shutdown: poweroff
+  # The host creates one dedicated VM disk. Subiquity otherwise leaves up
+  # to half the volume group unallocated even on a 32 GiB desktop.
+  storage:
+    layout:
+      name: lvm
+      sizing-policy: all
   # Install the base and kernel from the verified ISO. Keep DHCP for the
   # manager callback. Firstboot refreshes APT and installs linux-generic.
   apt:
