@@ -527,20 +527,21 @@ class BackupServiceTests(unittest.TestCase):
                 state_file=Path(tmp) / "backup-state.json",
                 utcnow=lambda: "2026-04-23T17:00:00Z",
             )
-            # Patch dest dir to tmp
-            import unittest.mock as mock
-            with mock.patch("pathlib.Path.mkdir"), mock.patch("pathlib.Path.write_bytes"):
-                result = service.ingest_replicated_backup(
-                    archive_bytes=b"fake archive",
-                    meta={
-                        "archive_name": "beagle-backup-vm-101-2026.tar.gz",
-                        "scope_type": "vm",
-                        "scope_id": "101",
-                        "job_id": "orig-job-id",
-                    },
-                )
-            self.assertTrue(result["ok"])
-            self.assertIn("job_id", result)
+            service._replication_dir = Path(tmp) / "replicas"
+            meta = {"archive_name": "same.tar.gz", "scope_type": "vm", "scope_id": "101", "job_id": "origin-a"}
+            first = service.ingest_replicated_backup(archive_bytes=b"first", meta=meta)["job_id"]
+            self.assertEqual(service.ingest_replicated_backup(archive_bytes=b"first", meta=meta)["job_id"], first)
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                service.ingest_replicated_backup(archive_bytes=b"changed", meta=meta)
+            with self.assertRaisesRegex(ValueError, "archive_sha256"):
+                service.ingest_replicated_backup(archive_bytes=b"truncated", meta={**meta, "archive_sha256": "0"*64})
+            second = service.ingest_replicated_backup(archive_bytes=b"second", meta={**meta, "job_id": "origin-b"})["job_id"]
+            self.assertNotEqual(first, second)
+            self.assertEqual(Path(service._find_job(first)["archive"]).read_bytes(), b"first")
+            self.assertEqual(Path(service._find_job(second)["archive"]).read_bytes(), b"second")
+            self.assertTrue(service.verify_snapshot(first)["ok"])
+            self.assertEqual(len(service.list_jobs()), 2)
+            self.assertEqual(len(list(service._replication_dir.iterdir())), 2)
 
 
 if __name__ == "__main__":

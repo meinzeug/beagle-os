@@ -29,6 +29,8 @@ from core.persistence.json_state_store import JsonStateStore
 
 
 class BackupService:
+    _replication_dir = Path("/var/backups/beagle/replicated")
+
     def __init__(
         self,
         *,
@@ -786,6 +788,9 @@ class BackupService:
         local_archive, is_temp = self._resolve_archive_local(job, policy)
         try:
             archive_bytes = Path(local_archive).read_bytes()
+            digest = hashlib.sha256(archive_bytes).hexdigest()
+            if job.get("archive_sha256") and digest != job["archive_sha256"]:
+                raise ValueError("archive_sha256 mismatch before replication")
             ingest_url = remote_url.rstrip("/") + "/api/v1/backups/ingest"
             meta = json.dumps(
                 {
@@ -793,6 +798,7 @@ class BackupService:
                     "scope_type": str(job.get("scope_type") or ""),
                     "scope_id": str(job.get("scope_id") or ""),
                     "archive_name": Path(local_archive).name,
+                    "archive_sha256": digest,
                     "created_at": str(job.get("created_at") or ""),
                 }
             )
@@ -820,29 +826,60 @@ class BackupService:
 
     def ingest_replicated_backup(self, *, archive_bytes: bytes, meta: dict[str, Any]) -> dict[str, Any]:
         """Accept an incoming replicated backup archive from a remote Beagle instance."""
+        if not isinstance(meta, dict):
+            raise ValueError("Invalid replication metadata")
         archive_name = str(meta.get("archive_name") or "").strip()
-        if not archive_name or "/" in archive_name or ".." in archive_name:
+        if not archive_name or archive_name.startswith(".") or Path(archive_name).name != archive_name or "\x00" in archive_name:
             raise ValueError("Invalid archive_name in replication metadata")
+        digest = hashlib.sha256(archive_bytes).hexdigest()
+        expected = str(meta.get("archive_sha256") or "").strip().lower()
+        if expected and expected != digest:
+            raise ValueError("archive_sha256 mismatch on replication")
 
-        dest_dir = Path("/var/backups/beagle/replicated")
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest_file = dest_dir / archive_name
-        dest_file.write_bytes(archive_bytes)
-
-        job: dict[str, Any] = {
-            "job_id": str(uuid4()),
+        job_id = str(uuid4())
+        directory = self._replication_dir / job_id
+        archive = directory / archive_name
+        now = self._utcnow()
+        job = {
+            "job_id": job_id,
             "scope_type": str(meta.get("scope_type") or ""),
             "scope_id": str(meta.get("scope_id") or ""),
             "status": "success",
-            "archive": str(dest_file),
+            "archive": str(archive),
+            "archive_sha256": digest,
             "source": "replicated",
             "origin_job_id": str(meta.get("job_id") or ""),
-            "created_at": self._utcnow(),
-            "started_at": self._utcnow(),
-            "finished_at": self._utcnow(),
+            "created_at": now, "started_at": now, "finished_at": now,
         }
-        self._update(lambda state: state["jobs"].append(job))
-        return {"ok": True, "job_id": job["job_id"]}
+        accepted_id = job_id
+
+        def register(state):
+            nonlocal accepted_id
+            if job["origin_job_id"]:
+                for existing in state["jobs"]:
+                    if not isinstance(existing, dict) or existing.get("source") != "replicated":
+                        continue
+                    if existing.get("origin_job_id") != job["origin_job_id"]:
+                        continue
+                    if not existing.get("archive_sha256"):
+                        continue  # Older receivers did not record an archive hash.
+                    if any(existing.get(key) != job[key] for key in ("archive_sha256", "scope_type", "scope_id")):
+                        raise ValueError("Conflicting backup received for the same origin job")
+                    if Path(existing["archive"]).is_file():
+                        accepted_id = existing["job_id"]
+                        return
+            state["jobs"].append(job)
+
+        directory.mkdir(mode=0o700, parents=True)
+        try:
+            archive.write_bytes(archive_bytes)
+            self._update(register)
+        except BaseException:
+            shutil.rmtree(directory, ignore_errors=True)
+            raise
+        if accepted_id != job_id:
+            shutil.rmtree(directory, ignore_errors=True)
+        return {"ok": True, "job_id": accepted_id}
 
     # ------------------------------------------------------------------
     # Retention enforcement (Schritt 7 — Plan 16 Testpflicht)
