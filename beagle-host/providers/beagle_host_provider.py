@@ -36,6 +36,9 @@ def _local_vm_operation(method):
     return locked
 
 
+_SHARED_DISK_FILESYSTEMS = {"nfs", "nfs4", "cifs", "ceph", "fuse.ceph", "fuse.glusterfs", "ocfs2", "gfs2"}
+
+
 class BeagleHostProvider:
     def __init__(
         self,
@@ -663,9 +666,48 @@ class BeagleHostProvider:
                 ["findmnt", "--noheadings", "--output", "FSTYPE", "--target", path],
                 capture_output=True, text=True, check=True, timeout=10,
             ).stdout.strip()
-            if filesystem not in {"nfs", "nfs4", "cifs", "ceph", "fuse.ceph", "fuse.glusterfs", "ocfs2", "gfs2"}:
+            if filesystem not in _SHARED_DISK_FILESYSTEMS:
                 disks.append(target.get("dev"))
         return disks
+
+    @staticmethod
+    def shared_file_identity(filename: str) -> dict[str, Any]:
+        path = Path(filename)
+        if not path.is_absolute() or not path.is_file():
+            raise RuntimeError("Offline migration requires an accessible shared file for each attached disk")
+        mount = subprocess.run(
+            ["findmnt", "--json", "--output", "FSTYPE,SOURCE", "--target", str(path)],
+            capture_output=True, text=True, check=True, timeout=10,
+        )
+        filesystem = json.loads(mount.stdout)["filesystems"][0]
+        if filesystem["fstype"] not in _SHARED_DISK_FILESYSTEMS:
+            raise RuntimeError("Stopped VM disks must be on verified shared storage. Use a disk backup and restore for local volumes.")
+        stat = path.stat()
+        return {"path": filename, "source": filesystem["source"], "fstype": filesystem["fstype"],
+                "inode": stat.st_ino, "size": stat.st_size}
+
+    def offline_shared_files(self, vmid: int) -> list[dict[str, Any]]:
+        domain = ET.fromstring(self._run_virsh("dumpxml", "--inactive", self._libvirt_domain_name(vmid)))
+        files = {}
+        for disk in domain.findall("./devices/disk"):
+            source = disk.find("source")
+            if source is None and disk.get("device") in {"cdrom", "floppy"}:
+                continue
+            if source is None or disk.get("type") != "file" or not source.get("file"):
+                raise RuntimeError("Offline migration currently verifies file-backed disks and their backing chains")
+            filename = source.get("file")
+            files[filename] = self.shared_file_identity(filename)
+            info = subprocess.run(
+                ["qemu-img", "info", "--output=json", "--backing-chain", filename],
+                capture_output=True, text=True, check=True, timeout=30,
+            )
+            for layer in json.loads(info.stdout):
+                if layer.get("format") not in {"raw", "qcow2"} or layer.get("format-specific", {}).get("data", {}).get("data-file"):
+                    raise RuntimeError("Cannot verify all storage dependencies of the stopped VM")
+                layer_path = layer["filename"]
+                if layer_path not in files:
+                    files[layer_path] = self.shared_file_identity(layer_path)
+        return list(files.values())
 
     def request_registered_restart(self, vmid: int, source: str, target: str, domain_uuid: str, migration_id: str) -> str:
         # The source can retry a lost acknowledgement. Reuse its first power

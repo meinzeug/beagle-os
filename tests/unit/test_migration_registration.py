@@ -332,3 +332,19 @@ def test_drain_selects_writable_local_disks_only(hosts, monkeypatch):
         return CompletedProcess(args, 0, "nfs4" if args[-1].startswith("/nfs/") else "ext4", "")
     monkeypatch.setattr("beagle_host_provider.subprocess.run", filesystem)
     assert a.provider.migration_local_disks(VMID) == ["vda"]
+
+
+def test_stopped_storage_verification_requires_staged_offer_and_same_file(hosts, monkeypatch):
+    a, b = hosts
+    shared = {"path": "/shared/vm.qcow2", "source": "nfs:/guests", "fstype": "nfs4", "size": 32768, "inode": 701}
+    monkeypatch.setattr(a.provider, "offline_shared_files", lambda vmid: [shared])
+    monkeypatch.setattr(b.provider, "shared_file_identity", lambda filename: dict(shared, inode=811))
+    with pytest.raises(RuntimeError, match="registered destination"):
+        a.service.verify_offline_storage(VMID, b.name)
+    with pytest.raises(RuntimeError, match="same shared disk files"), a.migration():
+        a.service.verify_offline_storage(VMID, b.name)
+    assert a.guest == UUID and not b.guest and not b.provider.has_incoming_migration(VMID)
+    monkeypatch.setattr(b.provider, "shared_file_identity", lambda filename: shared)
+    with a.migration():
+        a.service.verify_offline_storage(VMID, b.name)
+    assert not a.guest and b.guest == UUID

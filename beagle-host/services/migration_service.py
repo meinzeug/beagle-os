@@ -20,8 +20,10 @@ class MigrationService:
         service_name: str,
         utcnow: Callable[[], str],
         version: str,
+        verify_offline_storage: Callable[[int, str], None] | None = None,
         destination_registration: Callable[[int, str, str], AbstractContextManager] | None = None,
     ) -> None:
+        self._verify_offline_storage = verify_offline_storage
         self._destination_registration = destination_registration or (lambda vmid, source, target: nullcontext())
         self._build_migration_uri = build_migration_uri
         self._find_vm = find_vm
@@ -154,8 +156,13 @@ class MigrationService:
         domain_name = self._libvirt_domain_name(int(vmid))
         destination_uri = self._build_migration_uri(source_node, normalized_target, int(vmid))
         with self._destination_registration(int(vmid), source_node, normalized_target):
+            offline = not live and self._run_virsh_command(["domstate", domain_name]).strip().lower() == "shut off"
+            if offline:
+                if copy_storage or self._verify_offline_storage is None:
+                    raise RuntimeError("A stopped VM can migrate on verified shared storage with copy_storage=false. Use backup and restore for local disks.")
+                self._verify_offline_storage(int(vmid), normalized_target)
             provider_result, storage_copy_mode = self._move_domain(
-                domain_name, destination_uri, source_node, normalized_target, live, copy_storage, disk_targets
+                domain_name, destination_uri, source_node, normalized_target, live, copy_storage, disk_targets, offline=offline
             )
             self._persist_vm_node(int(vmid), source_node, normalized_target)
         self._invalidate_vm_cache(int(vmid), source_node)
@@ -167,6 +174,7 @@ class MigrationService:
                 "source_node": source_node,
                 "target_node": normalized_target,
                 "live": bool(live),
+                "offline": offline,
                 "copy_storage": bool(copy_storage),
                 "copy_storage_mode": storage_copy_mode,
                 "domain_name": domain_name,
@@ -178,10 +186,12 @@ class MigrationService:
 
     def _move_domain(
         self, domain_name: str, destination_uri: str, source_node: str,
-        normalized_target: str, live: bool, copy_storage: bool, disk_targets: list[str] | None,
+        normalized_target: str, live: bool, copy_storage: bool, disk_targets: list[str] | None, *, offline: bool = False,
     ) -> tuple[str, str]:
         command = ["migrate", "--persistent", "--undefinesource", "--verbose"]
-        if live:
+        if offline:
+            command.append("--offline")
+        elif live:
             command.append("--live")
         if copy_storage and disk_targets:
             command.extend(["--migrate-disks", ",".join(disk_targets)])

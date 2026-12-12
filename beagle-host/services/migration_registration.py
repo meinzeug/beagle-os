@@ -54,6 +54,15 @@ class MigrationRegistrationService:
             result = self.provider.request_registered_restart(vmid, source, target, domain_uuid, migration_id)
             self.invalidate(vmid, target)
             return {"power": result}
+        if operation == "verify-shared-storage":
+            if (vmid, source, domain_uuid, migration_id) not in self.provider.pending_migrations():
+                raise RuntimeError("Storage verification requires the matching incoming migration")
+            files = params.get("files")
+            if not isinstance(files, list) or not all(
+                isinstance(item, dict) and self.provider.shared_file_identity(item["path"]) == item for item in files
+            ):
+                raise RuntimeError("Source and destination do not see the same shared disk files")
+            return {"verified": True}
         if operation == "inspect-repair":
             receipt = self.provider.inspect_migration_repair(vmid, source, target, domain_uuid)
             return {"migration_id": receipt}
@@ -138,6 +147,15 @@ class MigrationRegistrationService:
             with self._lock:
                 self._timer = None
             self.schedule_recovery()
+
+    def verify_offline_storage(self, vmid: int, target: str) -> None:
+        departure = self.provider.departure(vmid)
+        if not departure or departure["target"] != target:
+            raise RuntimeError("Offline migration requires a registered destination")
+        files = self.provider.offline_shared_files(vmid)
+        identity = {k: departure[k] for k in ("vmid", "target", "domain_uuid", "migration_id")}
+        if not self._notify(identity, "verify-shared-storage", files=files).get("verified"):
+            raise RuntimeError("The destination did not confirm the stopped VM storage")
 
     def restart_at_destination(self, vmid: int, source: str, target: str, *, relocate):
         departure = self.provider.departure(vmid)

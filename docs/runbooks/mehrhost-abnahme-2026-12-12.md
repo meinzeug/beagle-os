@@ -124,3 +124,25 @@ Nach Abschluss den Knoten über **Wartung beenden** wieder freigeben.
 Ein Neustartauftrag bei laufendem Gast bezeichnet die Annahme durch
 libvirt. Die Abnahme von Fencing nach einem physischen Hostverlust und
 der Wiederanlauf aus repliziertem Speicher bleiben offen.
+
+## Ausgeschaltete VM über gemeinsamen Speicher verlagern
+
+Auf einer ausgeschalteten VM gab libvirt beim bisherigen Aufruf
+`domain is not running` zurück. Bei `live=false` ermittelt Beagle jetzt den
+tatsächlichen Domänenzustand. Für eine ausgeschaltete VM mit gemeinsamem
+Dateispeicher prüfen beide Mitglieder vor der Offline-Migration die Dateien
+aller belegten Laufwerke einschließlich ihrer qcow2-Basisdateien. Export,
+Dateisystemtyp, Pfad, Inode und Größe müssen übereinstimmen. Ein leerer
+CD-Einschub benötigt keine Datei. Für lokale Platten steht Backup und Restore
+zur Verfügung.
+
+Die ausgeschaltete CirrOS-VM 297 wechselte mit `copy_storage=false` über einen
+auf beiden Mitgliedern eingehängten NFSv4-Export von A nach B und zurück.
+In beiden Richtungen blieb sie aus, die UUID blieb erhalten und das
+Cluster-Inventar verwies ausschließlich auf den neuen Besitzer. Vor dem
+Start war der SHA-256 auf beiden Hosts
+`f9ba910fb388f0b0f7412f39f52977d5c329b5801edec4946639e3efab33a11b`.
+Eine gleichnamige lokale Datei bei ausgehängtem Export auf dem Ziel führte
+zu HTTP 409. Die Quelle behielt die ausgeschaltete VM. Nach dem erneuten
+Einhängen und der Rückmigration startete der Gast auf A vom Export bis zum
+seriellen CirrOS-Login.

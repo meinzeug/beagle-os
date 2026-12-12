@@ -206,3 +206,21 @@ def test_empty_target_pool_falls_back_to_full_copy_without_a_transport_warning()
     assert payload["migration"]["copy_storage_mode"] == "all"
     assert not MigrationService._looks_like_qemu_ssh_deadlock_error(
         "virsh migrate beagle-101 qemu+ssh://node-b/system failed (rc=1): permission denied")
+
+
+def test_offline_migration_checks_the_media_before_moving_a_stopped_guest():
+    import pytest
+    calls = []
+
+    def virsh(cmd):
+        calls.append(cmd)
+        return "shut off" if cmd[0] == "domstate" else "migrated"
+
+    svc = _service_with_virsh_calls(virsh, vm=_Vm(vmid=101, node="node-a", status="stopped"))
+    with pytest.raises(RuntimeError, match="backup and restore"):
+        svc.migrate_vm(101, target_node="node-b", live=False, copy_storage=True)
+    svc._verify_offline_storage = lambda vmid, target: calls.append(["verified", vmid, target])
+    payload = svc.migrate_vm(101, target_node="node-b", live=False, copy_storage=False)
+    assert payload["migration"]["offline"] is True
+    assert calls[-2] == ["verified", 101, "node-b"]
+    assert calls[-1][0] == "migrate" and "--offline" in calls[-1] and "--live" not in calls[-1]

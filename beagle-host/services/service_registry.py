@@ -3448,6 +3448,7 @@ def migration_service() -> MigrationService:
             libvirt_enabled=lambda: bool(getattr(HOST_PROVIDER, "_libvirt_enabled", lambda: False)()),
             list_nodes=_cluster_nodes_for_migration,
             persist_vm_node=persist_vm_node,
+            verify_offline_storage=migration_registration_service().verify_offline_storage if hasattr(HOST_PROVIDER, "offline_shared_files") else None,
             destination_registration=migration_registration_service().transfer if hasattr(HOST_PROVIDER, "stage_migration") else None,
             run_virsh_command=lambda command: str(getattr(HOST_PROVIDER, "_run_virsh")(*command)),
             service_name="beagle-control-plane",
