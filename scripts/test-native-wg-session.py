@@ -135,11 +135,17 @@ def exercise(assets, work, cleanup):
         if ns == server:
             os.chown(home, account.pw_uid, account.pw_gid)
         env = environment[ns] = dict(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'), XDG_RUNTIME_DIR=str(home),
-                                     DISPLAY=':'+display, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1')
+                                     DISPLAY='127.0.0.1:'+display, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1')
         if Path('/tmp/.X11-unix/X'+display).exists():
             raise RuntimeError('Test X display in use')
-        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-nolisten', 'tcp'], env, user if ns == server else None)
-        until(lambda: Path('/tmp/.X11-unix/X'+display).exists(), 'test display')
+        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-listen', 'tcp'], env, user if ns == server else None)
+        def display_ready():
+            try:
+                net(ns, 'xdpyinfo', '-display', env['DISPLAY'])
+                return True
+            except subprocess.CalledProcessError:
+                return False
+        until(display_ready, 'X display in the test network namespace')
     home = Path(environment[server]['HOME'])
     config = home / '.config/beagle-stream-server'
     config.mkdir(parents=True)
