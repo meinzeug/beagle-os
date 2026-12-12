@@ -249,7 +249,7 @@ export function loadAuditReport() {
   renderAudit();
   const params = buildQueryFromFilters(filters);
   return runSingleFlight('audit-report-load:' + JSON.stringify(filters), () =>
-    request('/audit/report?' + params.toString())
+    request('/audit/report?' + params.toString(), { __timeoutMs: 60000 })
   ).then((payload) => {
     if (requestId !== currentReportRequest) return payload;
     state.auditLoading = false;

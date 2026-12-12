@@ -419,11 +419,16 @@ export function bindEvents() {
     });
   }
 
+  function refreshAuditFromControl() {
+    // The audit panel shows its error and retry control before rejecting.
+    Promise.resolve(eventHooks.loadAuditReport()).catch(() => {});
+  }
+
   if (qs('refresh-all')) {
     qs('refresh-all').addEventListener('click', () => {
       markSessionActivity();
       if (state.activePanel === 'audit') {
-        eventHooks.loadAuditReport();
+        refreshAuditFromControl();
         return;
       }
       loadDashboard();
@@ -432,7 +437,7 @@ export function bindEvents() {
   if (qs('audit-refresh')) {
     qs('audit-refresh').addEventListener('click', () => {
       markSessionActivity();
-      eventHooks.loadAuditReport();
+      refreshAuditFromControl();
     });
   }
   if (qs('audit-table-body')) {
@@ -445,13 +450,13 @@ export function bindEvents() {
         return;
       }
       markSessionActivity();
-      eventHooks.loadAuditReport();
+      refreshAuditFromControl();
     });
   }
   if (qs('audit-reset')) {
     qs('audit-reset').addEventListener('click', () => {
       eventHooks.resetAuditFilters();
-      eventHooks.loadAuditReport();
+      refreshAuditFromControl();
     });
   }
   if (qs('audit-export-csv')) {
@@ -463,7 +468,7 @@ export function bindEvents() {
   if (qs('audit-apply')) {
     qs('audit-apply').addEventListener('click', () => {
       markSessionActivity();
-      eventHooks.loadAuditReport();
+      refreshAuditFromControl();
     });
   }
   if (qs('audit-filter-range')) {
