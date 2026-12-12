@@ -760,17 +760,6 @@ jobs:
           name: release-package-dist
           path: dist/
 
-      - name: Setup SSH
-        env:
-          BEAGLE_PUBLIC_DEPLOY_SSH_KEY: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_SSH_KEY }}
-          BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -d -m 0700 ~/.ssh
-          printf '%s\n' "$BEAGLE_PUBLIC_DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 0600 ~/.ssh/id_ed25519
-          printf '%s\n' "$BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 0644 ~/.ssh/known_hosts
-
       - name: Install rsync
         run: |
           sudo apt-get update -qq
@@ -778,6 +767,8 @@ jobs:
 
       - name: Publish public artifacts
         env:
+          BEAGLE_PUBLISH_SCOPE: all
+          BEAGLE_PUBLISH_TOKEN: ${{ secrets.BEAGLE_PUBLIC_HTTPS_KEY }}
           BEAGLE_PUBLIC_UPDATE_TARGET: ${{ secrets.BEAGLE_PUBLIC_UPDATE_TARGET }}
         run: bash scripts/publish-public-update-artifacts.sh
 

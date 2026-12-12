@@ -15,15 +15,13 @@ jobs:
     steps:
       - name: Check Hetzner HTTPS
         run: curl --fail --silent --show-error --connect-timeout 12 --max-time 25 --resolve beagle-os.com:443:91.99.217.84 https://beagle-os.com/contact/ -o /dev/null
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.https_only }}
+        with:
+          sparse-checkout: scripts
       - name: Verify the active Hetzner update generation
         if: ${{ !inputs.https_only }}
         env:
-          SSH_KEY: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS }}
-          TARGET: ${{ secrets.BEAGLE_PUBLIC_UPDATE_TARGET }}
-        run: |
-          set -euo pipefail
-          install -d -m 700 ~/.ssh
-          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519)
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "${TARGET%%:*}" beagle-verify-updates
+          BEAGLE_PUBLISH_SCOPE: all
+          BEAGLE_PUBLISH_TOKEN: ${{ secrets.BEAGLE_PUBLIC_HTTPS_KEY }}
+        run: python3 scripts/public_https.py verify-updates

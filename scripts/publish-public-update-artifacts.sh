@@ -90,7 +90,7 @@ copy_publish_root_file() {
 
 checksum_for() {
   local filename="$1"
-  awk -v target="$filename" '$2 == target { print $1; exit }' "$DIST_DIR/SHA256SUMS"
+  awk -v target="$filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == target { print $1; exit }' "$DIST_DIR/SHA256SUMS"
 }
 
 write_public_status_json() {
@@ -252,11 +252,11 @@ require_file "$DIST_DIR/kiosk-release-hash.txt"
   echo "Set BEAGLE_PUBLIC_UPDATE_TARGET to an SSH rsync target." >&2
   exit 1
 }
-[[ -r "$SSH_KEY_FILE" ]] || {
+[[ -n "${BEAGLE_PUBLISH_TOKEN:-}" || -r "$SSH_KEY_FILE" ]] || {
   echo "SSH key not readable: $SSH_KEY_FILE" >&2
   exit 1
 }
-[[ -r "$SSH_KNOWN_HOSTS_FILE" ]] || {
+[[ -n "${BEAGLE_PUBLISH_TOKEN:-}" || -r "$SSH_KNOWN_HOSTS_FILE" ]] || {
   echo "SSH known_hosts not readable: $SSH_KNOWN_HOSTS_FILE" >&2
   exit 1
 }

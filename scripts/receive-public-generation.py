@@ -77,9 +77,15 @@ def import_index(current):
     return result
 
 
-def receive_files(target, incoming, available, missing):
+def plan_response(missing, source):
+    if os.environ.get("BEAGLE_PUBLISH_HTTP") == "1":
+        return {"generation": source.parent.name, "missing": list(missing)}
+    return list(missing)
+
+
+def receive_files(target, incoming, available, missing, kind, current, previous):
     # The client transmits exactly one raw byte stream for every requested digest.
-    sys.stdout.write(json.dumps(list(missing)) + "\n")
+    sys.stdout.write(json.dumps(plan_response(missing, current)) + "\n")
     sys.stdout.flush()
     for sha, (name, size) in missing.items():
         path = target / name
@@ -96,12 +102,28 @@ def receive_files(target, incoming, available, missing):
             out.flush()
             os.fsync(out.fileno())
         require(sha == measured.hexdigest(), "uploaded data failed SHA-256 verification")
+        if kind == "updates" and path.suffix == ".sh":
+            path.chmod(0o755)
         available[(sha, size)] = path
     for name, (sha, size) in incoming.items():
         path = target / name
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            os.link(available[(sha, size)], path)
+            source = ((current / name).resolve(strict=True) if previous.get(name) == [sha, size]
+                      else available[(sha, size)])
+            if kind == "updates" and bool(source.stat().st_mode & 0o111) != (path.suffix == ".sh"):
+                shutil.copyfile(source, path)
+                path.chmod(0o755 if path.suffix == ".sh" else 0o644)
+            else:
+                os.link(source, path)
+    if kind == "updates":
+        for name, info in incoming.items():
+            path = target / name
+            if path.name == BOOT:
+                payload = str((path.parent / PAYLOAD).relative_to(target))
+                require(incoming.get(payload) == info, "bootstrap alias differs from the payload")
+                path.unlink()
+                path.symlink_to(PAYLOAD)
     require(not sys.stdin.buffer.read(1), "unexpected trailing data")
 
 
@@ -125,13 +147,14 @@ def verify(kind, version, root, active_records):
     for line in (files / "SHA256SUMS").read_text().splitlines():
         sha, name = line.split(maxsplit=1)
         name = name.lstrip("*")
+        name = name.removeprefix("dist/")
         require(PurePosixPath(name).name == name and re.fullmatch(r"[0-9a-f]{64}", sha), "invalid SHA256SUMS")
         key = str((files / name).relative_to(root))
         if key in active_records:
             require(active_records[key][0] == sha, "SHA256SUMS mismatch")
 
 
-def publish(folder, kind):
+def publish(folder, kind, plan_only=False):
     version, incoming = read_manifest(kind)
     current_link = folder / "current"
     require(current_link.is_symlink(), "initial generation not installed")
@@ -152,11 +175,14 @@ def publish(folder, kind):
         else:
             keep = {n: v for n, v in previous.items() if n.startswith("prereleases/") or n == PRE}
     active_records = {**keep, **incoming}
-    available = {(sha, size): current / n for n, (sha, size) in previous.items()}
+    available = {(sha, size): (current / n).resolve(strict=True) for n, (sha, size) in previous.items()}
     missing = {sha: (n, size) for n, (sha, size) in incoming.items() if (sha, size) not in available}
     required = sum(size for _, size in missing.values()) + 1024**3
     free = shutil.disk_usage(folder).free
     require(free >= required, f"need {required} bytes including a 1 GiB operating reserve, {free} available; increase disk capacity and retry")
+    if plan_only:
+        print(json.dumps(plan_response(missing, current)), flush=True)
+        return
     generation = Path(tempfile.mkdtemp(prefix="generation-", dir=folder))
     switched = False
     try:
@@ -166,8 +192,11 @@ def publish(folder, kind):
         for name in keep:
             dest = files / name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            os.link(current / name, dest)
-        receive_files(files, incoming, available, missing)
+            if (current / name).is_symlink():
+                dest.symlink_to(os.readlink(current / name))
+            else:
+                os.link(current / name, dest)
+        receive_files(files, incoming, available, missing, kind, current, previous)
         verify(kind, version, files, active_records)
         (generation / "index.json").write_text(json.dumps(active_records))
         (generation / "version").write_text(version + "\n")
@@ -208,12 +237,16 @@ def main():
             verify("updates", version, current, index)
             print(f"Verified {len(index)} active update files and stable channel {version}")
         return
-    kind = {"beagle-publish-site": "site", "beagle-publish-updates": "updates"}.get(command)
+    kind = {"beagle-publish-site": "site", "beagle-publish-updates": "updates",
+            "beagle-plan-site": "site", "beagle-plan-updates": "updates"}.get(command)
     require(kind and (kind == "site" or scope == "all"), "command not allowed")
     folder = BASE / kind
-    with (folder / ".lock").open("a") as lock:
+    plan_only = command.startswith("beagle-plan-")
+    # Serialize both channels' disk reservations, including local SSH publishers.
+    with (BASE / ".publish.lock").open("a") as storage, (folder / ".lock").open("a") as lock:
+        fcntl.flock(storage, fcntl.LOCK_EX)
         fcntl.flock(lock, fcntl.LOCK_EX)
-        publish(folder, kind)
+        publish(folder, kind, plan_only)
 
 
 if __name__ == "__main__":

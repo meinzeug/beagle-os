@@ -40,11 +40,18 @@ def main():
             sha = hashlib.file_digest(stream, "sha256").hexdigest()
         by_hash[sha] = path
         files.append([str(name), sha, path.stat().st_size])
+    if os.environ.get("BEAGLE_PUBLISH_TOKEN"):
+        from public_https import publish
+        print(publish(args.kind, args.version, files, by_hash))
+        return
     with subprocess.Popen(ssh, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             proc.stdin.write((json.dumps({"version": args.version, "files": files}) + "\n").encode())
             proc.stdin.flush()
-            requested = json.loads(proc.stdout.readline(2_000_000))
+            reply = proc.stdout.readline(2_000_000)
+            if not reply:
+                raise SystemExit("SSH receiver did not return an upload plan")
+            requested = json.loads(reply)
             for sha in requested:
                 with by_hash[sha].open("rb") as stream:
                     shutil.copyfileobj(stream, proc.stdin, 1024 * 1024)

@@ -59,17 +59,6 @@ jobs:
           path: beagle-os.com
           ssh-key: ${{ secrets.BEAGLE_PUBLIC_WEBSITE_READ_KEY }}
 
-      - name: Setup SSH
-        env:
-          BEAGLE_PUBLIC_DEPLOY_SSH_KEY: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_SSH_KEY }}
-          BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -d -m 0700 ~/.ssh
-          printf '%s\n' "$BEAGLE_PUBLIC_DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 0600 ~/.ssh/id_ed25519
-          printf '%s\n' "$BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 0644 ~/.ssh/known_hosts
-
       - name: Install rsync
         run: |
           sudo apt-get update -qq
@@ -78,6 +67,8 @@ jobs:
       - name: Publish website
         env:
           BEAGLE_PUBLIC_SITE_DIR: ${{ github.workspace }}/beagle-os.com
+          BEAGLE_PUBLISH_SCOPE: all
+          BEAGLE_PUBLISH_TOKEN: ${{ secrets.BEAGLE_PUBLIC_HTTPS_KEY }}
           BEAGLE_PUBLIC_SITE_TARGET: ${{ secrets.BEAGLE_PUBLIC_SITE_TARGET }}
         run: bash scripts/deploy-public-website.sh
 

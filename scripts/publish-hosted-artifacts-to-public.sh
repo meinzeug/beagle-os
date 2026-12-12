@@ -88,16 +88,16 @@ curl -fsSL "$hosted_base_url/$kiosk_appimage_filename" -o "$tmp_dir/$kiosk_appim
 curl -fsSL "$hosted_base_url/$kiosk_manifest_filename" -o "$tmp_dir/$kiosk_manifest_filename"
 curl -fsSL "$hosted_base_url/$kiosk_hash_filename" -o "$tmp_dir/$kiosk_hash_filename"
 
-expected_source_tarball="$(awk -v name="$source_tarball_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_usb_installer_sh="$(awk -v name="$usb_installer_sh_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_usb_installer_ps1="$(awk -v name="$usb_installer_ps1_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_live_usb_sh="$(awk -v name="$live_usb_sh_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_live_usb_ps1="$(awk -v name="$live_usb_ps1_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_payload="$(awk -v name="$payload_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_iso="$(awk -v name="$installer_iso_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_server_iso="$(awk -v name="$server_installer_iso_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_server_installimage="$(awk -v name="$server_installimage_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
-expected_kiosk="$(awk -v name="$kiosk_appimage_filename" '$2 == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_source_tarball="$(awk -v name="$source_tarball_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_usb_installer_sh="$(awk -v name="$usb_installer_sh_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_usb_installer_ps1="$(awk -v name="$usb_installer_ps1_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_live_usb_sh="$(awk -v name="$live_usb_sh_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_live_usb_ps1="$(awk -v name="$live_usb_ps1_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_payload="$(awk -v name="$payload_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_iso="$(awk -v name="$installer_iso_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_server_iso="$(awk -v name="$server_installer_iso_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_server_installimage="$(awk -v name="$server_installimage_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
+expected_kiosk="$(awk -v name="$kiosk_appimage_filename" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == name { print $1; exit }' "$tmp_dir/SHA256SUMS")"
 actual_source_tarball="$(sha256sum "$tmp_dir/$source_tarball_filename" | awk '{print $1}')"
 actual_usb_installer_sh="$(sha256sum "$tmp_dir/$usb_installer_sh_filename" | awk '{print $1}')"
 actual_usb_installer_ps1="$(sha256sum "$tmp_dir/$usb_installer_ps1_filename" | awk '{print $1}')"
@@ -160,7 +160,7 @@ mv -f "$tmp_dir/$kiosk_hash_filename" "$kiosk_hash_filename"
 
 
 extension="beagle-extension-v${version}.zip"
-if awk -v file="$extension" '$2 == file {found=1} END {exit !found}' SHA256SUMS; then
+if awk -v file="$extension" '{ f=$2; sub(/^\*/, "", f); sub(/^dist\//, "", f) } f == file {found=1} END {exit !found}' SHA256SUMS; then
   curl -fsSL "$hosted_base_url/$extension" -o "$extension"
 fi
 )
