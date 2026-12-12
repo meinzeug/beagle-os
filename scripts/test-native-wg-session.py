@@ -148,6 +148,13 @@ def exercise(assets, work, cleanup):
             except subprocess.CalledProcessError:
                 return False
         until(display_ready, 'X display in the test network namespace')
+    spawn(client, 'window-manager', ['openbox'], environment[client])
+    def window_manager_ready():
+        try:
+            return 'Openbox' in net(client, 'wmctrl', '-m', env={**os.environ, **environment[client]})
+        except subprocess.CalledProcessError:
+            return False
+    until(window_manager_ready, 'window manager')
     home = Path(environment[server]['HOME'])
     config = home / '.config/beagle-stream-server'
     config.mkdir(parents=True)
@@ -219,7 +226,13 @@ def exercise(assets, work, cleanup):
     until(lambda: 'Reinit context to' in (work/'decoder.log').read_text(errors='replace'), 'decoded video', 45)
     until(lambda: int(net(client,'wg','show','wg-beagle','transfer').split()[1]) > 50000, 'WireGuard stream traffic')
     env = {**os.environ, **environment[client]}
-    net(client,'xdotool','key','ctrl+alt+shift+q',env=env)
+    windows = net(client, 'wmctrl', '-l', env=env).splitlines()
+    streaming_windows = [line.split()[0] for line in windows if line.rstrip().endswith(' - BeagleStream')]
+    if len(streaming_windows) != 1:
+        raise RuntimeError(f'Expected one native streaming window, found {len(streaming_windows)}')
+    # The managed client disables the legacy quit shortcut. Close its real SDL
+    # window through the window manager so its normal session teardown runs.
+    net(client, 'wmctrl', '-ic', streaming_windows[0], env=env)
     if process.wait(timeout=18):
         raise RuntimeError('Client returned an error on normal session exit')
     until(lambda: not peer_active(), 'native peer removal')
