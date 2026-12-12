@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import tarfile
 import tempfile
 import unittest
@@ -82,6 +84,36 @@ class BackupServiceTests(unittest.TestCase):
             self.assertEqual(result["job"]["status"], "success")
             self.assertTrue(str(result["job"].get("archive", "")).endswith("ok.tar.gz"))
             self.assertRegex(str(result["job"].get("archive_sha256", "")), r"^[0-9a-f]{64}$")
+
+    def test_parallel_backups_preserve_jobs_and_concurrent_policy_edit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            service = BackupService(state_file=root / "state.json", utcnow=lambda: "2026-12-12T12:00:00Z")
+            started, release = Event(), Event()
+
+            def create_archive(*, scope_id, **kwargs):
+                if scope_id == "101":
+                    started.set()
+                    if not release.wait(5):
+                        raise RuntimeError("Backup worker timed out")
+                archive = root / (scope_id + ".tar.gz")
+                _make_tar(archive, {"guest": scope_id.encode()})
+                return str(archive)
+
+            service._run_backup_archive = create_archive
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                slow = pool.submit(service.run_backup_now, scope_type="vm", scope_id="101")
+                try:
+                    self.assertTrue(started.wait(5))
+                    self.assertTrue(service.run_backup_now(scope_type="vm", scope_id="102")["ok"])
+                    service.update_vm_policy(101, {"retention_days": 40})
+                finally:
+                    release.set()
+                result = slow.result(timeout=5)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["policy"]["retention_days"], 40)
+            self.assertEqual({job["scope_id"]: job["status"] for job in service.list_jobs()},
+                             {"101": "success", "102": "success"})
 
     def test_build_backup_manifest_includes_vm_disk_and_xml(self):
         with tempfile.TemporaryDirectory() as tmp:

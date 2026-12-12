@@ -66,18 +66,23 @@ class BackupService:
         }
 
     def _load(self) -> dict[str, Any]:
-        raw = self._store.load()
-        if not isinstance(raw, dict):
-            raw = {}
-        if not isinstance(raw.get("pool_policies"), dict):
-            raw["pool_policies"] = {}
-        if not isinstance(raw.get("vm_policies"), dict):
-            raw["vm_policies"] = {}
-        if not isinstance(raw.get("jobs"), list):
-            raw["jobs"] = []
-        if not isinstance(raw.get("replication"), dict):
-            raw["replication"] = {}
-        return raw
+        return self._normalize_state(self._store.load())
+
+    @staticmethod
+    def _normalize_state(raw: dict[str, Any]) -> dict[str, Any]:
+        state = raw if isinstance(raw, dict) else {}
+        for field in ("pool_policies", "vm_policies", "replication"):
+            if not isinstance(state.get(field), dict):
+                state[field] = {}
+        if not isinstance(state.get("jobs"), list):
+            state["jobs"] = []
+        return state
+
+    def _update(self, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        def apply(state):
+            change(self._normalize_state(state))
+
+        return self._store.update(apply)
 
     def _save(self, state: dict[str, Any]) -> None:
         self._store.save(state)
@@ -152,16 +157,21 @@ class BackupService:
         return {"pool_id": key, **self._sanitize_policy(policy, self._default_policy())}
 
     def update_pool_policy(self, pool_id: str, payload: dict[str, Any] | None) -> dict[str, Any]:
-        state = self._load()
         key = str(pool_id or "").strip()
         if not key:
             raise ValueError("pool_id is required")
-        current = state["pool_policies"].get(key)
-        if not isinstance(current, dict):
-            current = self._default_policy()
-        state["pool_policies"][key] = self._sanitize_policy(payload, current)
-        self._save(state)
+        self._update_policy("pool_policies", key, payload)
         return self.get_pool_policy(key)
+
+    def _update_policy(self, field: str, key: str, payload: dict[str, Any] | None) -> None:
+        def update(state):
+            policies = state[field]
+            current = policies.get(key)
+            if not isinstance(current, dict):
+                current = self._default_policy()
+            policies[key] = self._sanitize_policy(payload, current)
+
+        self._update(update)
 
     def get_vm_policy(self, vmid: int) -> dict[str, Any]:
         state = self._load()
@@ -172,14 +182,8 @@ class BackupService:
         return {"vmid": int(vmid), **self._sanitize_policy(policy, self._default_policy())}
 
     def update_vm_policy(self, vmid: int, payload: dict[str, Any] | None) -> dict[str, Any]:
-        state = self._load()
-        key = str(int(vmid))
-        current = state["vm_policies"].get(key)
-        if not isinstance(current, dict):
-            current = self._default_policy()
-        state["vm_policies"][key] = self._sanitize_policy(payload, current)
-        self._save(state)
-        return self.get_vm_policy(int(vmid))
+        self._update_policy("vm_policies", str(int(vmid)), payload)
+        return self.get_vm_policy(vmid)
 
     def list_jobs(self, *, scope_type: str = "", scope_id: str = "") -> list[dict[str, Any]]:
         state = self._load()
@@ -452,13 +456,7 @@ class BackupService:
         if not identifier or identifier in {".", ".."} or Path(identifier).name != identifier or "\x00" in identifier:
             raise ValueError("scope_id must be a nonempty identifier")
 
-        state = self._load()
-        policy_map = state["pool_policies"] if kind == "pool" else state["vm_policies"]
-        current = policy_map.get(identifier)
-        if not isinstance(current, dict):
-            current = self._default_policy()
-            policy_map[identifier] = current
-
+        policy_field = "pool_policies" if kind == "pool" else "vm_policies"
         job: dict[str, Any] = {
             "job_id": str(uuid4()),
             "scope_type": kind,
@@ -467,9 +465,14 @@ class BackupService:
             "created_at": self._utcnow(),
             "started_at": self._utcnow(),
         }
-        state["jobs"].append(job)
-        self._save(state)
 
+        def start(state):
+            state["jobs"].append(job)
+            if not isinstance(state[policy_field].get(identifier), dict):
+                state[policy_field][identifier] = self._default_policy()
+
+        initial = self._update(start)
+        current = initial[policy_field][identifier]
         try:
             target_type = self._normalize_target_type(current.get("target_type"))
             use_incremental = bool(current.get("incremental", False)) and target_type == "local"
@@ -497,19 +500,24 @@ class BackupService:
             job["status"] = "success"
             job["archive"] = archive_ref
             job["archive_sha256"] = archive_sha256
-            policy_map[identifier]["last_backup"] = self._utcnow()
-            current["last_backup"] = policy_map[identifier]["last_backup"]
         except Exception as exc:
             job["status"] = "error"
             job["error"] = str(exc)
-        finally:
-            job["finished_at"] = self._utcnow()
-            self._save(state)
+        job["finished_at"] = self._utcnow()
 
+        def finish(state):
+            for item in state["jobs"]:
+                if isinstance(item, dict) and item.get("job_id") == job["job_id"]:
+                    item.update(job)
+                    break
+            if job["status"] == "success":
+                state[policy_field][identifier]["last_backup"] = job["finished_at"]
+
+        final = self._update(finish)
         return {
             "ok": job.get("status") == "success",
             "job": job,
-            "policy": self._sanitize_policy(current, self._default_policy()),
+            "policy": self._sanitize_policy(final[policy_field][identifier], self._default_policy()),
         }
 
     def run_scheduled_backups(self) -> list[dict[str, Any]]:
@@ -715,8 +723,7 @@ class BackupService:
     def update_replication_config(self, payload: dict[str, Any] | None) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("Payload must be a JSON object")
-        state = self._load()
-        cfg = dict(state.get("replication") or {})
+        cfg = {}
         if "enabled" in payload:
             cfg["enabled"] = bool(payload["enabled"])
         if "remote_url" in payload:
@@ -728,8 +735,7 @@ class BackupService:
             cfg["api_token"] = str(payload["api_token"] or "").strip()[:4096]
         if "auto_replicate" in payload:
             cfg["auto_replicate"] = bool(payload["auto_replicate"])
-        state["replication"] = cfg
-        self._save(state)
+        self._update(lambda state: state["replication"].update(cfg))
         return self.get_replication_config()
 
     def replicate_to_remote(self, job_id: str) -> dict[str, Any]:
@@ -801,7 +807,6 @@ class BackupService:
         dest_file = dest_dir / archive_name
         dest_file.write_bytes(archive_bytes)
 
-        state = self._load()
         job: dict[str, Any] = {
             "job_id": str(uuid4()),
             "scope_type": str(meta.get("scope_type") or ""),
@@ -814,8 +819,7 @@ class BackupService:
             "started_at": self._utcnow(),
             "finished_at": self._utcnow(),
         }
-        state["jobs"].append(job)
-        self._save(state)
+        self._update(lambda state: state["jobs"].append(job))
         return {"ok": True, "job_id": job["job_id"]}
 
     # ------------------------------------------------------------------
@@ -842,7 +846,6 @@ class BackupService:
         now_iso = self._utcnow()
         now_date_str = now_iso[:10]  # YYYY-MM-DD
 
-        jobs_to_keep: list[dict[str, Any]] = []
         pruned: list[dict[str, Any]] = []
 
         for job in state.get("jobs", []):
@@ -853,15 +856,12 @@ class BackupService:
 
             # Filter to requested scope
             if scope_type and jtype != scope_type:
-                jobs_to_keep.append(job)
                 continue
             if scope_id and jid != scope_id:
-                jobs_to_keep.append(job)
                 continue
 
             # Only prune completed (success) jobs; keep errors/running
             if job.get("status") != "success":
-                jobs_to_keep.append(job)
                 continue
 
             # Determine retention_days from matching policy
@@ -871,27 +871,22 @@ class BackupService:
                 elif jid.isdigit():
                     policy = self.get_vm_policy(int(jid))
                 else:
-                    jobs_to_keep.append(job)
                     continue
             except Exception:  # noqa: BLE001
-                jobs_to_keep.append(job)
                 continue
 
             retention_days = int(policy.get("retention_days") or 7)
             created_at = str(job.get("created_at") or "")[:10]
 
             if not created_at:
-                jobs_to_keep.append(job)
                 continue
 
             try:
                 age_days = (_date.fromisoformat(now_date_str) - _date.fromisoformat(created_at)).days
             except ValueError:
-                jobs_to_keep.append(job)
                 continue
 
             if age_days < retention_days:
-                jobs_to_keep.append(job)
                 continue
 
             # Job has exceeded retention — delete archive and mark pruned
@@ -905,7 +900,11 @@ class BackupService:
             pruned.append(dict(job))
 
         if pruned:
-            state["jobs"] = jobs_to_keep
-            self._save(state)
+            removed_ids = {job["job_id"] for job in pruned}
+
+            def forget_removed(current):
+                current["jobs"] = [job for job in current["jobs"] if not isinstance(job, dict) or job.get("job_id") not in removed_ids]
+
+            self._update(forget_removed)
 
         return pruned
