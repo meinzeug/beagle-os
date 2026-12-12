@@ -4,7 +4,7 @@ set -euo pipefail
 
 root="$(cd "$1" && pwd)"
 archive="$(realpath -m "$2")"
-files=(beagle-kiosk beagle-host beagle-os core docs extension providers scripts
+files=(beagle-kiosk beagle-host beagle-os core docs extension providers scripts third_party
        server-installer thin-client-assistant website README.md LICENSE CHANGELOG.md VERSION .gitignore)
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT

@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -14,6 +15,8 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
     for name in ("beagle-kiosk", "beagle-host", "beagle-os", "core", "docs", "extension",
                  "providers", "scripts", "server-installer", "thin-client-assistant", "website"):
         (repo / name).mkdir()
+    third_party = Path("third_party/usbip-extender")
+    shutil.copytree(ROOT / third_party, repo / third_party)
     for name in ("README.md", "LICENSE", "CHANGELOG.md", "VERSION", ".gitignore"):
         (repo / name).write_text("baseline\n")
 
@@ -29,6 +32,8 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
     archive = tmp_path / "source.tar.gz"
     subprocess.run([BUILDER, repo, archive], check=True)
     with tarfile.open(archive) as bundle:
+        for name in ("0001-preserve-active-configuration.patch", "LICENSE-APACHE", "LICENSE-MIT"):
+            assert bundle.extractfile(str(third_party / name)).read() == (ROOT / third_party / name).read_bytes()
         assert bundle.extractfile("VERSION").read() == b"8.3.21\n"
         assert bundle.extractfile(".beagle-source-commit").read().decode().strip() == revision
 
