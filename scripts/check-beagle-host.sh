@@ -376,6 +376,27 @@ if status.get("installer_iso_url") != f"{hosted if local_iso else public}/{iso.n
     errors.append("installer_iso_url mismatch")
 if local_iso and (not iso.is_file() or not iso.stat().st_size or checksums.get(iso.name) != sha256(iso)):
     errors.append("installer ISO missing or checksum mismatch")
+if local_iso:
+    # The ISO marker and the loose manifest may both still be from a good
+    # build after a failed copy. Verify the actual payload of the next USB.
+    live = dist / "pve-thin-client-installer" / "live"
+    live_files = {"vmlinuz", "initrd.img", "filesystem.squashfs"}
+    try:
+        lines = (live / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+        entries = [line.split() for line in lines]
+        if len(entries) != len(live_files) or any(len(pair) != 2 for pair in entries):
+            raise ValueError
+        expected = {name: digest for digest, name in entries}
+        if set(expected) != live_files:
+            raise ValueError
+        for name in sorted(live_files):
+            path = live / name
+            if (path.is_symlink() or not path.is_file() or not path.stat().st_size
+                    or sha256(path) != expected[name]):
+                errors.append(f"live {name} missing or checksum mismatch")
+    except (OSError, ValueError):
+        errors.append("invalid or unreadable live SHA256SUMS or files")
+
 if status.get("bootstrap_size") != payload_file.stat().st_size:
     errors.append("bootstrap_size mismatch")
 if status.get("payload_size") != payload_file.stat().st_size:

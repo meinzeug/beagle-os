@@ -51,8 +51,12 @@ exit "$FAILURES"
     dist = tmp_path / "dist"
     live = dist / "pve-thin-client-installer" / "live"
     live.mkdir(parents=True)
-    (live / "SHA256SUMS").write_bytes(b"live")
-    (dist / (ISO + ".live.sha256")).write_bytes(b"live")
+    manifest = ""
+    for name in ("vmlinuz", "initrd.img", "filesystem.squashfs"):
+        (live / name).write_bytes(name.encode())
+        manifest += f"{digest(name.encode())}  {name}\n"
+    (live / "SHA256SUMS").write_text(manifest)
+    (dist / (ISO + ".live.sha256")).write_text(manifest)
     (tmp_path / "VERSION").write_text("1.2.3\n")
     state = {
         "server_name": "desk.test", "version": "1.2.3", "listen_port": 443,
@@ -128,3 +132,32 @@ def test_inconsistent_iso_identity_fails_even_when_the_file_is_present(host):
     assert "ISO and live manifest disagree" in result.stdout
     assert "WARN standby" not in result.stdout
 
+
+
+@pytest.mark.parametrize("filename", ["vmlinuz", "initrd.img", "filesystem.squashfs"])
+def test_corrupt_live_file_fails_even_with_unchanged_manifest_and_iso(host, filename):
+    dist, probe = host
+    (dist / "pve-thin-client-installer/live" / filename).write_bytes(b"!" * len(filename))
+    result = probe()
+    assert result.returncode == 1
+    assert f"live {filename} missing or checksum mismatch" in result.stderr
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "omitted", "path", "invalid-bytes"])
+def test_live_manifest_rejects_unexpected_or_ambiguous_names(host, defect):
+    dist, probe = host
+    live = dist / "pve-thin-client-installer/live/SHA256SUMS"
+    lines = live.read_bytes().splitlines(keepends=True)
+    if defect == "duplicate":
+        lines[-1] = lines[0]
+    elif defect == "omitted":
+        lines.pop()
+    elif defect == "path":
+        lines[0] = lines[0].replace(b"vmlinuz", b"../vmlinuz")
+    else:
+        lines[0] = b"\xff\n"
+    for path in (live, dist / (ISO + ".live.sha256")):
+        path.write_bytes(b"".join(lines))
+    result = probe()
+    assert result.returncode == 1
+    assert "invalid or unreadable live SHA256SUMS" in result.stderr

@@ -33,8 +33,9 @@ Abarbeitung dieser Schritte mit allen Default-Diensten erreichbar und passiert
 7. Nach Abschluss der Medienerstellung `scripts/check-beagle-host.sh` lokal
    ausführen. Die Prüfung kontrolliert die vom Dashboard angebotenen
    Downloads, die vier USB-Skripte, deren Größen und die Prüfsummen aus
-   `SHA256SUMS`. Bei einem lokalen ISO müssen auch die Manifeste der
-   Live-Dateien übereinstimmen.
+   `SHA256SUMS`. Bei einer lokalen ISO vergleicht der Check beide
+   Live-Manifeste und liest Kernel, Initramfs und SquashFS einzeln zurück.
+   Fehlende, mehrfache oder unerwartete Einträge verhindern die Freigabe.
 
 Bei lokaler Bereitstellung meldet der Host eine nicht erreichbare
 Ersatzquelle als `WARN standby mirror unavailable`. Für die Freigabe
