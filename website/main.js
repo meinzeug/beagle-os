@@ -41,6 +41,7 @@ import {
   configureInventory,
   humanStatusLabel,
   provisioningFailure,
+  provisioningProgress,
   vmStatusTone,
   openInventoryWithNodeFilter,
   profileOf,
@@ -573,6 +574,12 @@ function loadDetail(vmid) {
     statusChipEl.className = 'chip ' + vmStatusTone(status);
   }
 
+  const progressEl = document.getElementById('detail-provisioning-progress');
+  if (progressEl) {
+    const progress = provisioningProgress(vmEntry);
+    progressEl.textContent = progress;
+    progressEl.classList.toggle('hidden', !progress);
+  }
   const failureEl = document.getElementById('detail-provisioning-failure');
   if (failureEl) {
     const failure = provisioningFailure(vmEntry);

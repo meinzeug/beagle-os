@@ -1,5 +1,5 @@
 import { escapeHtml, formatDate, qs, text } from './dom.js';
-import { humanStatusLabel, isBeagleVm, profileOf, provisioningFailure, vmStatusTone } from './inventory.js';
+import { humanStatusLabel, isBeagleVm, profileOf, provisioningFailure, provisioningProgress, vmStatusTone } from './inventory.js';
 import { state } from './state.js';
 
 const number = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
@@ -40,7 +40,7 @@ function renderMachines(profiles) {
       const href = '#panel=inventory&amp;vmid=' + id;
       const name = escapeHtml(vm.name || 'VM ' + id);
       const failure = provisioningFailure(vm);
-      const detail = escapeHtml(failure?.title || vm.desktop_label || vm.beagle_role || '');
+      const detail = escapeHtml(failure?.title || provisioningProgress(vm) || vm.desktop_label || vm.beagle_role || '');
       const tone = vmStatusTone(vm.status);
       return '<tr><td><a class="machine-name" href="' + href + '"><span class="machine-icon"><svg aria-hidden="true"><use href="#i-endpoint"/></svg></span>'
         + '<span><strong>' + name + '</strong>' + (detail ? '<small' + (failure ? ' class="machine-failure"' : '') + '>' + detail + '</small>' : '') + '</span></a></td>'

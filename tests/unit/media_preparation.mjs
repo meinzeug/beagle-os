@@ -63,7 +63,7 @@ test('does not retry a rejected status request or a failed job', async () => {
   assert.equal(calls.length, 2);
 });
 
-const { provisioningFailure } = await import('../../website/ui/inventory.js');
+const { provisioningFailure, provisioningProgress } = await import('../../website/ui/inventory.js');
 
 test('a running recovery console still shows installation failure without raw logs', () => {
   const vm = {
@@ -82,4 +82,18 @@ test('a running recovery console still shows installation failure without raw lo
   assert.equal(provisioningFailure({ profile: { vmid: 299 }, provisioning: {
     vmid: 299, phase: 'firstboot', status: 'failed'
   }}).title, 'Ersteinrichtung fehlgeschlagen');
+});
+
+test('firstboot displays the current trusted stage until the guest completes', () => {
+  const job = { vmid: 299, status: 'installing', phase: 'firstboot', stage: 'desktop', message: 'do not echo' };
+  const entry = { profile: { vmid: 299 }, provisioning: job };
+  assert.equal(provisioningProgress(entry), 'Desktop einrichten');
+  assert.equal(provisioningProgress({ vmid: 300, provisioning: job }), '');
+  assert.equal(provisioningProgress({ vmid: 299, provisioning: { ...job, phase: 'autoinstall' } }), 'Ubuntu installieren');
+  for (const stage of [null, 'toString', 'test', '__proto__']) {
+    assert.equal(provisioningProgress({ ...entry, provisioning: { ...job, stage } }), 'Ersteinrichtung');
+  }
+  for (const status of ['completed', 'failed', 'created']) {
+    assert.equal(provisioningProgress({ ...entry, provisioning: { ...job, status } }), '');
+  }
 });

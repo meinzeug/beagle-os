@@ -38,6 +38,26 @@ export function profileOf(vm) {
   return vm && vm.profile ? vm.profile : vm || {};
 }
 
+// Keep guest-controlled strings out of the dashboard, even on older hosts.
+const firstbootSteps = new Map([
+  ['indexes', 'Paketlisten aktualisieren'],
+  ['system', 'Kernel und Treiber installieren'],
+  ['desktop', 'Desktop einrichten'],
+  ['apps', 'Anwendungen installieren'],
+  ['stream', 'Streaming und USB einrichten'],
+  ['ready-check', 'Streaming prüfen'],
+]);
+
+export function provisioningProgress(vm) {
+  const profile = profileOf(vm);
+  const job = profile.provisioning || vm?.provisioning;
+  if (!job || job.status !== 'installing') return '';
+  if (job.vmid && Number(job.vmid) !== Number(profile.vmid)) return '';
+  if (job.phase === 'autoinstall') return 'Ubuntu installieren';
+  if (job.phase !== 'firstboot') return '';
+  return firstbootSteps.get(job.stage) || 'Ersteinrichtung';
+}
+
 // A failed installer can still be running in its recovery console. Keep
 // power controls tied to the hypervisor state and show the failure separately.
 export function provisioningFailure(vm) {
@@ -429,6 +449,7 @@ export function renderInventory() {
     const normalizedStatus = String(profile.status || '').trim().toLowerCase();
     const isRunning = normalizedStatus === 'running';
     const failure = provisioningFailure(vm);
+    const step = provisioningProgress(vm);
     const isInstalling = normalizedStatus === 'installing';
     const statusTone = vmStatusTone(normalizedStatus);
     const canStart = !isRunning && !isInstalling;
@@ -466,7 +487,8 @@ export function renderInventory() {
       '  </div>' +
       '  <div class="vm-card-badges">' +
         chip(humanStatusLabel(profile.status), statusTone) +
-        (failure ? chip(failure.title, 'danger') : chip(humanRoleLabel(role), role === 'desktop' ? 'info' : 'muted')) +
+        (failure ? chip(failure.title, 'danger') : step ? chip(step, 'info') :
+          chip(humanRoleLabel(role), role === 'desktop' ? 'info' : 'muted')) +
       '  </div>' +
       '  <div class="vm-card-actions">' +
         '    <button type="button" class="vm-card-btn inv-action-start" data-vm-power="start" data-vmid="' + escapeHtml(vmid) + '" title="Starten" aria-label="Starten"' + (canStart ? '' : ' disabled') + '>' + iconPlay + '</button>' +
