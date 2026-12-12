@@ -486,6 +486,7 @@ EOF
     ssh.service \
     getty@tty1.service
 
+  ensure_rootfs_wants_link beagle-netbridge-agent.service multi-user.target
   ensure_rootfs_wants_link beagle-thin-client-prepare.service multi-user.target
   ensure_rootfs_wants_link pve-thin-client-runtime.service multi-user.target
   ensure_rootfs_wants_link pve-thin-client-installer-menu.service multi-user.target

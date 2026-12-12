@@ -1,6 +1,11 @@
 [Unit]
 ConditionKernelCommandLine=!pve_thin_client.mode=installer
 Description=Reconnect an explicitly configured wireless Android phone
+# Keep the timer active so a newly configured phone is picked up on its next tick.
+ConditionPathExists=|/etc/beagle-os/adb-wireless-endpoint
+ConditionPathExists=|/run/beagle-live-medium/pve-thin-client/state/adb-wireless-endpoint
+ConditionPathExists=|/run/live/medium/pve-thin-client/state/adb-wireless-endpoint
+ConditionPathExists=|/lib/live/mount/medium/pve-thin-client/state/adb-wireless-endpoint
 After=beagle-adb-local.service
 Requisite=beagle-adb-local.service
 

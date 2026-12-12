@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import fcntl
 import glob
+import ipaddress
 import json
 import os
 import pwd
@@ -826,34 +827,20 @@ class Proxy:
 # --------------------------------------------------------------------------- #
 # Agent orchestration
 # --------------------------------------------------------------------------- #
-def detect_bind_host() -> str:
+def detect_bind_host() -> str | None:
+    """Wait for the tunnel address even when DHCP finishes before enrollment."""
     override = os.environ.get("BEAGLE_NETBRIDGE_BIND", "").strip()
     if override:
-        return override
+        address = ipaddress.IPv4Address(override)
+        if address.is_unspecified:
+            raise ValueError("NetBridge requires a specific address")
+        return str(address)
     iface = os.environ.get("BEAGLE_NETBRIDGE_WG_IFACE", "wg-beagle")
-    try:
-        with open("/proc/net/fib_trie", "r", encoding="utf-8") as handle:
-            text = handle.read()
-        for block in text.split("\n"):
-            block = block.strip()
-            if block.startswith("|--") and "10.88." in block:
-                candidate = block.split("|--")[-1].strip()
-                if candidate.startswith("10.88.") and not candidate.endswith(".0"):
-                    return candidate
-    except OSError:
-        pass
-    # Fall back to asking the kernel which source address reaches the mesh.
-    try:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        probe.connect(("10.88.0.1", 9))
-        host = probe.getsockname()[0]
-        probe.close()
-        if host.startswith("10.88."):
-            return host
-    except OSError:
-        pass
-    _ = iface
-    return "0.0.0.0"
+    if not re.fullmatch(r"[a-zA-Z0-9._-]{1,15}", iface):
+        raise ValueError("Invalid NetBridge tunnel interface")
+    # The LAN can use the same subnet as the mesh. Only trust the interface.
+    address = _iface_ipv4(iface)
+    return address if address and address != "0.0.0.0" else None
 
 
 def parse_static_printers() -> list[dict]:
@@ -1150,11 +1137,17 @@ class Agent:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((self.bind_host, CONTROL_PORT))
         listener.listen(16)
+        listener.settimeout(5)
         log(f"catalog listening on {self.bind_host}:{CONTROL_PORT}")
         while True:
             try:
                 client, _addr = listener.accept()
-            except OSError:
+            except socket.timeout:
+                if detect_bind_host() != self.bind_host:
+                    # systemd restarts the entire agent, including device proxies.
+                    log("tunnel address changed; restarting NetBridge")
+                    listener.close()
+                    return
                 continue
             threading.Thread(target=self._handle_catalog, args=(client,), daemon=True).start()
 
@@ -1240,9 +1233,14 @@ class Agent:
             self._rescan.wait(DISCOVERY_INTERVAL)
 
     def run(self) -> None:
+        if not self.bind_host:
+            log("waiting for the WireGuard interface before starting NetBridge")
+        while not self.bind_host:
+            time.sleep(3)
+            self.bind_host = detect_bind_host()
         log(f"starting; bind host {self.bind_host}")
-        threading.Thread(target=self.serve_catalog, daemon=True).start()
-        self.discovery_loop()
+        threading.Thread(target=self.discovery_loop, daemon=True).start()
+        self.serve_catalog()
 
 
 def main() -> int:

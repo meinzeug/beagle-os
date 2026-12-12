@@ -6,7 +6,6 @@ from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import ModuleType
 
-
 ROOT = Path(__file__).resolve().parents[2]
 NETBRIDGE_DIR = ROOT / "beagle-host" / "netbridge"
 AGENT = NETBRIDGE_DIR / "beagle-netbridge-agent"
@@ -567,3 +566,38 @@ def test_printer_can_reply_after_client_finishes_sending() -> None:
         finally:
             proxy.shutdown()
             proxy.thread.join(3)
+
+
+def test_agent_waits_for_configured_tunnel_before_serving(monkeypatch) -> None:
+    assert TC_AGENT.read_bytes() == AGENT.read_bytes()
+    module = _load(TC_AGENT, "netbridge_wait_for_tunnel")
+    seen = []
+    addresses = iter([None, None, "10.88.1.1"])
+    monkeypatch.delenv("BEAGLE_NETBRIDGE_BIND", raising=False)
+    monkeypatch.setenv("BEAGLE_NETBRIDGE_WG_IFACE", "wg-test0")
+
+    def get_address(name):
+        assert name == "wg-test0"
+        return next(addresses)
+
+    monkeypatch.setattr(module, "_iface_ipv4", get_address)
+    monkeypatch.setattr(module, "STATE_DIR", "/does-not-exist")
+    monkeypatch.setattr(module.Agent, "_load_static_devices", lambda self: [])
+    monkeypatch.setattr(module.time, "sleep", lambda delay: seen.append("wait"))
+    monkeypatch.setattr(module.threading.Thread, "start", lambda self: seen.append("discover"))
+    monkeypatch.setattr(module.Agent, "serve_catalog", lambda self: seen.append(self.bind_host))
+    module.Agent().run()
+    assert seen == ["wait", "wait", "discover", "10.88.1.1"]
+
+
+def test_agent_explicit_test_address_and_no_wildcard(monkeypatch) -> None:
+    module = _load(TC_AGENT, "netbridge_explicit_address")
+    monkeypatch.setenv("BEAGLE_NETBRIDGE_BIND", "127.0.0.1")
+    assert module.detect_bind_host() == "127.0.0.1"
+    monkeypatch.setenv("BEAGLE_NETBRIDGE_BIND", "0.0.0.0")
+    try:
+        module.detect_bind_host()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("wildcard listener accepted")

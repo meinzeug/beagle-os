@@ -256,6 +256,12 @@ populate_live_rootfs_stage_from_repo() {
   do
     install -D -m 0644 "$unit_path" "$rootfs_stage/etc/systemd/system/$(basename "$unit_path")"
   done
+  install -D -m 0755 \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/bin/beagle-netbridge-agent" \
+    "$rootfs_stage/usr/local/bin/beagle-netbridge-agent"
+  install -d -m 0755 "$rootfs_stage/etc/systemd/system/multi-user.target.wants"
+  ln -sfn /etc/systemd/system/beagle-netbridge-agent.service \
+    "$rootfs_stage/etc/systemd/system/multi-user.target.wants/beagle-netbridge-agent.service"
   for script_path in \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-endpoint-report" \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-endpoint-dispatch" \
@@ -296,6 +302,8 @@ etc/systemd/system/beagle-adb-reconnect.service
 etc/systemd/system/beagle-android-usb-exporter.service
 etc/systemd/system/beagle-android-usb-monitor.service
 etc/systemd/system/beagle-usbip-mux.service
+usr/local/bin/beagle-netbridge-agent
+etc/systemd/system/multi-user.target.wants/beagle-netbridge-agent.service
 etc/systemd/system/multi-user.target.wants/beagle-adb-local.service
 etc/systemd/system/multi-user.target.wants/beagle-android-usb-exporter.service
 etc/systemd/system/multi-user.target.wants/beagle-android-usb-monitor.service

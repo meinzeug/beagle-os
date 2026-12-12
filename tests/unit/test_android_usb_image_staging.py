@@ -1,7 +1,7 @@
 """Verify live-image overlay stages the Android USB runtime and its units."""
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,6 +38,16 @@ bash() {
                  'beagle-usbip-mux.service', 'beagle-adb-local.service'):
         assert (units / name).is_file()
         assert (units / 'multi-user.target.wants' / name).is_symlink()
+    bridge = 'beagle-netbridge-agent.service'
+    assert (stage / 'usr/local/bin/beagle-netbridge-agent').read_bytes() == (
+        ROOT / 'beagle-host/netbridge/beagle-netbridge-agent'
+    ).read_bytes()
+    assert (units / 'multi-user.target.wants' / bridge).readlink() == Path('/etc/systemd/system') / bridge
+    assert (units / bridge).is_file()
+    reconnect = (units / 'beagle-adb-reconnect.service').read_text()
+    for base in ('/run/beagle-live-medium', '/run/live/medium', '/lib/live/mount/medium'):
+        assert f'ConditionPathExists=|{base}/pve-thin-client/state/adb-wireless-endpoint' in reconnect
+    assert 'ConditionPathExists=|/etc/beagle-os/adb-wireless-endpoint' in reconnect
     local = (units / 'beagle-adb-local.service').read_text()
     assert 'PrivateDevices=yes' in local and 'Environment=ADB_USB=0' in local
     assert 'Wants=beagle-adb-reconnect.timer' in local
