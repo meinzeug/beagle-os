@@ -1,11 +1,10 @@
 # Execution Order
 
-Stand: 2026-05-29
-
-Hinweis: Welle 0 enthaelt historische gruene Nachweise aus dem 8.0.9-Zeitpunkt.
-Der aktuelle Repo-Stand ist 8.3.4; je Release-Lauf muessen Version, Artefakte,
-`srv1`-Runtime und Pflichtdienste erneut gegen `docs/lasthope/04-validation-matrix.md`
-geprueft werden.
+Prüfstand vom 12. Dezember 2026. Die historischen Nachweise in Welle 0
+gehören zur Version 8.0.9. Im aktuellen Durchlauf wurden das Repository
+8.3.20 und das öffentliche Stable-Release 8.3.19 getrennt geprüft.
+Die Nachweise für einzelne Artefakte und Betriebsabläufe stehen in der
+[Validierungsmatrix](04-validation-matrix.md).
 
 Diese Reihenfolge priorisiert Verkaufbarkeit. Features, die keinen Firmenpilot
 freischalten, kommen nach Stabilitaet, Installation, Stream und Betrieb.
@@ -36,7 +35,7 @@ Ziel: ein einzelner frischer Host kann ohne Entwickler-Hotfix produktiv starten.
 - [ ] `scripts/check-beagle-host.sh` nach Install gruen.
   - Nachweis standardisiert mit `scripts/ops/collect-r1-clean-install-evidence.sh <host>` und Ablage unter `docs/runbooks/evidence/r1-clean-install/`.
 - [ ] Neue VM ueber WebUI erstellen und Firstboot/Reboot/Desktop abschliessen.
-- [ ] Löschen und Wiederanlegen nach dem R1-Clean-Install wiederholen. Auf dem bestehenden `srv1` wurde der Ablauf mit VM198 geprüft. [R1-Checkliste](../checklists/05-release-operations.md)
+- [x] Nach Installation des Testhosts VM 298 in Chrome gelöscht und unter derselben ID neu angelegt. HTTP 201, neue Libvirt-UUID und beide Installationsmedien geprüft. [Installationsprotokoll](../runbooks/server-iso-abnahme-2026-12-12.md)
 
 Akzeptanz:
 

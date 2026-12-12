@@ -1,7 +1,6 @@
 # Beagle OS LastHope Enterprise Plan
 
-Stand: 2026-05-29
-Version: 8.3.4
+Prüfstand vom 12. Dezember 2026. Das Repository führt Version 8.3.20. Der zuletzt geprüfte öffentliche Stable-Stand ist 8.3.19.
 
 Dieses Verzeichnis ist der endgueltige Enterprise-GA-Plan fuer Beagle OS.
 Es ersetzt nicht die operativen Detail-Checklisten unter `docs/checklists/`.
@@ -37,12 +36,23 @@ sind implementiert und teils auf `srv1`/`srv2` live validiert:
 - Update-/Release-Automation, Artefakt-Builds und Public-Mirror-Pfad
 - Observability, Health-Checks, strukturierte Logs und CI-Gates
 
+Am 12. Dezember bootete eine auf einem zweiten Host wiederhergestellte VM mit
+identischer Disk-Prüfsumme. Ein separater Test stellte nach einem Upgrade
+den ursprünglichen Host, das Administratorkonto und den gelöschten Gast
+gemeinsam wieder her. [Backup und Restore](../runbooks/backup-restore.md) ·
+[Host-Rollback](../runbooks/rollback.md)
+
+Zwei Cloud-Hosts übernahmen dieselbe VM im laufenden Betrieb mit lokaler
+Platte und im ausgeschalteten Zustand mit geprüftem NFS-Speicher. Beide
+Control Planes führten den Eigentümer nach dem Umzug korrekt. Der
+Wartungsmodus mit Neustart auf dem Ziel wurde ebenfalls geprüft.
+[Mehrhost-Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md)
+
 Noch nicht Enterprise-GA:
 
 - frischer Clean-Install aus Release-Artefakten ist noch kein gruenes R1-Gate
 - `vm100` ist als Live-Pfad wiederholt validiert; neue VMs muessen Firstboot, Reboot, Desktop und Stream noch reproduzierbar ohne Hotfix abschliessen
 - BeagleStream ist auf TC/VM100 live nachgewiesen; der noch offene Gate-Beweis ist der Cold-Boot-/Fresh-Payload-Pfad ohne manuelle Hotpatches
-- Backup/Restore muss mit echter VM-Disk auf einem frischen bzw. zweiten Host nachgewiesen werden
 - HA/Fencing/Storage/GPU brauchen weitere Hardware-Gates
 - externer Security-Review/Pentest fehlt
 - Runbooks sind vorhanden, aber noch nicht fuer alle kritischen Betriebsablaeufe live validiert
