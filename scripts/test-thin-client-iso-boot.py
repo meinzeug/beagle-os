@@ -5,9 +5,11 @@ No host disks or physical USB devices are passed to QEMU. The Windows test
 uses a temporary FAT image with the same partition layout as DiskPart.
 """
 import argparse
+import json
 import os
 import selectors
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -86,12 +88,38 @@ try {
     return raw
 
 
-def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int) -> None:
+def save_boot_screen(monitor: Path, destination: Path) -> None:
+    """Capture the generic installer console if firmware produced no serial log."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with socket.socket(socket.AF_UNIX) as control:
+        control.settimeout(4)
+        control.connect(str(monitor))
+        with control.makefile("rb") as messages:
+            if "QMP" not in json.loads(messages.readline()):
+                raise ValueError("Missing QMP greeting")
+            for command in (
+                {"execute": "qmp_capabilities"},
+                {"execute": "screendump", "arguments": {"filename": str(destination.resolve()), "format": "png"}},
+            ):
+                control.sendall(json.dumps(command).encode() + b"\n")
+                while True:
+                    reply = json.loads(messages.readline())
+                    if "event" not in reply:
+                        if "return" not in reply:
+                            raise ValueError(f"QMP {command['execute']} failed")
+                        break
+    print(f"Boot console saved to {destination}", file=sys.stderr)
+
+
+def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int, diagnostics: Path | None = None) -> None:
     windows = medium == "winusb"
     name = f"{firmware}/{medium}"
     args = ["qemu-system-x86_64", "-m", "384" if windows else "1536", "-smp", "2",
             "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot",
             "-nic", "none" if medium != "dvd" else "user,model=virtio-net-pci,restrict=on"]
+    monitor = work / f"{firmware}-{medium}.sock"
+    if diagnostics:
+        args.extend(["-qmp", f"unix:{str(monitor).replace(',', ',,')},server=on,wait=off"])
     if os.access("/dev/kvm", os.R_OK | os.W_OK):
         args.extend(["-accel", "kvm", "-cpu", "host"])
     else:
@@ -137,6 +165,11 @@ def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int) -> N
                     print(f"{name} passed", flush=True)
                     return
             sys.stderr.buffer.write(output[-3500:])
+            if diagnostics and proc.poll() is None:
+                try:
+                    save_boot_screen(monitor, diagnostics / f"{firmware}-{medium}.png")
+                except (OSError, ValueError) as exc:
+                    print(f"Cannot save boot console: {exc}", file=sys.stderr)
             raise RuntimeError(f"{name} failed to reach the expected boot milestone")
         finally:
             proc.kill()
@@ -147,6 +180,7 @@ def main() -> None:
     parser.add_argument("iso", type=Path)
     parser.add_argument("--timeout", type=int, default=540, help="seconds allowed per boot")
     parser.add_argument("--medium", choices=["all", "dvd", "usb", "winusb"], default="all")
+    parser.add_argument("--diagnostics-dir", type=Path, help="save a PNG of the test console on boot failure")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file():
@@ -157,7 +191,7 @@ def main() -> None:
         for medium in media:
             image = windows_boot_disk(iso, work) if medium == "winusb" else iso
             for firmware in ("bios", "uefi"):
-                boot(image, firmware, medium, work, args.timeout)
+                boot(image, firmware, medium, work, args.timeout, args.diagnostics_dir)
 
 
 if __name__ == "__main__":
