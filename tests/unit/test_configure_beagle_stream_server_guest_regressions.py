@@ -155,6 +155,27 @@ def test_configure_beagle_stream_server_guest_installs_thinclient_microphone_bri
     assert 'WantedBy=multi-user.target' not in service_template
 
 
+def test_stream_server_can_start_while_firstboot_is_still_running() -> None:
+    firstboot = ROOT_DIR / "beagle-host" / "templates" / "ubuntu-beagle" / "firstboot-provision.sh.tpl"
+    for path in (firstboot, SCRIPT):
+        body = path.read_text(encoding="utf-8")
+        definition = body.split("cat > /etc/systemd/system/beagle-stream-server.service <<", 1)[1]
+        end, content = definition.split("\n", 1)
+        unit = content.split(f"\n{end}\n", 1)[0]
+        after = {
+            dependency
+            for line in unit.splitlines()
+            if line.startswith("After=")
+            for dependency in line.removeprefix("After=").split()
+        }
+        # A firstboot retry runs as part of multi-user.target and starts
+        # this service synchronously, before graphical.target can complete.
+        assert after.isdisjoint({"multi-user.target", "graphical.target"}), path
+        assert {"network-online.target", "display-manager.service", "sound.target"} <= after
+        assert "WantedBy=graphical.target" in unit
+        assert "xrandr --query" in unit and "pulse/native" in unit
+
+
 def test_virtual_display_units_do_not_order_after_multi_user() -> None:
     firstboot = (ROOT_DIR / "beagle-host" / "templates" / "ubuntu-beagle" / "firstboot-provision.sh.tpl").read_text(encoding="utf-8")
     setup = (ROOT_DIR / "beagle-host" / "templates" / "ubuntu-beagle" / "virtual-display-setup.sh.tpl").read_text(encoding="utf-8")

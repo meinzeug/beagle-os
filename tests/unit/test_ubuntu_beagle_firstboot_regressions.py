@@ -202,6 +202,30 @@ def test_user_data_template_embeds_wallpaper_asset_via_write_files() -> None:
     assert "write_files:" in template
 
 
+def test_stream_readiness_survives_slow_service_and_closed_ports(tmp_path) -> None:
+    import subprocess
+
+    template = FIRSTBOOT_TEMPLATE.read_text(encoding="utf-8")
+    start = template.index("wait_for_beagle_stream_server_ready() {")
+    check = template[start:template.index("\n}", start) + 2]
+    script = r"""
+set -euo pipefail
+BEAGLE_STREAM_SERVER_PORT=50100
+probes=0
+systemctl() { probes=$((probes + 1)); (( probes > 2 )); }
+sleep() { :; }
+repair() { echo "repair $probes" >> events; }
+ss() {
+  if (( probes > 30 )) && [[ "$*" == *":50101 "* ]]; then
+    echo LISTEN
+  fi
+}
+""" + check.replace("/usr/local/bin/beagle-stream-server-healthcheck", "repair")
+    script += '\nwait_for_beagle_stream_server_ready\necho "ready $probes" >> events\n'
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True, timeout=8)
+    assert (tmp_path / "events").read_text().splitlines() == ["repair 30", "ready 31"]
+
+
 def test_callback_outage_retries_without_a_second_reboot(tmp_path) -> None:
     import subprocess
 

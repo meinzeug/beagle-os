@@ -1902,6 +1902,7 @@ post_completion_callback() {
 
 wait_for_beagle_stream_server_ready() {
   local -a expected_ports=()
+  local attempt port
 
   if [[ -n "$BEAGLE_STREAM_SERVER_PORT" ]]; then
     expected_ports=("$BEAGLE_STREAM_SERVER_PORT" "$((BEAGLE_STREAM_SERVER_PORT + 1))")
@@ -1909,7 +1910,7 @@ wait_for_beagle_stream_server_ready() {
     expected_ports=("47984" "47990")
   fi
 
-  for _ in {1..180}; do
+  for attempt in {1..180}; do
     if systemctl is-active --quiet beagle-stream-server.service; then
       for port in "${expected_ports[@]}"; do
         if ss -H -ltn "( sport = :${port} )" 2>/dev/null | grep -q LISTEN; then
@@ -1917,7 +1918,7 @@ wait_for_beagle_stream_server_ready() {
         fi
       done
     fi
-    if (( _ % 30 == 0 )); then
+    if (( attempt % 30 == 0 )); then
       /usr/local/bin/beagle-stream-server-healthcheck --repair-only >/dev/null 2>&1 || true
     fi
     sleep 2
@@ -2261,8 +2262,10 @@ EOF
 
   cat > /etc/systemd/system/beagle-stream-server.service <<EOF
 [Unit]
-Description=Beagle Beagle Stream Server
-After=network-online.target display-manager.service graphical.target sound.target
+Description=Beagle Stream Server
+# Firstboot waits for us before multi-user.target can finish. ExecStartPre
+# checks the actual X11 and audio session while graphical.target is pending.
+After=network-online.target display-manager.service sound.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 
@@ -2549,7 +2552,7 @@ EOF
 
   cat > /etc/systemd/system/beagle-stream-server-healthcheck.service <<'EOF'
 [Unit]
-Description=Beagle Beagle Stream Server Healthcheck and Repair
+Description=Beagle Stream Server Healthcheck and Repair
 After=network-online.target beagle-stream-server.service
 Wants=network-online.target
 
@@ -2560,7 +2563,7 @@ EOF
 
   cat > /etc/systemd/system/beagle-stream-server-healthcheck.timer <<EOF
 [Unit]
-Description=Run Beagle Beagle Stream Server healthcheck periodically
+Description=Run Beagle Stream Server healthcheck periodically
 
 [Timer]
 OnBootSec=30s

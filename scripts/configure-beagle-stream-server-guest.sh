@@ -1126,8 +1126,10 @@ configure_default_browser
 
 cat > /etc/systemd/system/beagle-stream-server.service <<BEAGLE_STREAM_SERVERSVC
 [Unit]
-Description=Beagle Beagle Stream Server
-After=network-online.target display-manager.service graphical.target sound.target
+Description=Beagle Stream Server
+# Firstboot waits for us before multi-user.target can finish. ExecStartPre
+# checks the actual X11 and audio session while graphical.target is pending.
+After=network-online.target display-manager.service sound.target
 Wants=network-online.target
 StartLimitIntervalSec=0
 OnFailure=beagle-stream-server-healthcheck.service
@@ -1415,7 +1417,7 @@ chmod 0755 /usr/local/bin/beagle-stream-server-healthcheck
 
 cat > /etc/systemd/system/beagle-stream-server-healthcheck.service <<'HEALTHSVC'
 [Unit]
-Description=Beagle Beagle Stream Server Healthcheck and Repair
+Description=Beagle Stream Server Healthcheck and Repair
 After=network-online.target beagle-stream-server.service
 Wants=network-online.target
 
@@ -1426,7 +1428,7 @@ HEALTHSVC
 
 cat > /etc/systemd/system/beagle-stream-server-healthcheck.timer <<HEALTHTIMER
 [Unit]
-Description=Run Beagle Beagle Stream Server healthcheck periodically
+Description=Run Beagle Stream Server healthcheck periodically
 
 [Timer]
 OnBootSec=\${BEAGLE_STREAM_SERVER_HEALTHCHECK_BOOT_DELAY_SEC}s
