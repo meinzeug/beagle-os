@@ -28,7 +28,7 @@ jobs:
           ./client.AppImage --appimage-extract >/dev/null
           dpkg-deb -x server.deb server
           sudo apt-get -qq update
-          sudo apt-get -qq install --no-install-recommends xvfb xdotool x11-utils pulseaudio wireguard-tools ffmpeg
+          sudo apt-get -qq install --no-install-recommends xvfb xdotool x11-utils pulseaudio wireguard-tools ffmpeg libegl1 libgl1 libxkbcommon-x11-0 libpulse0 libxcb-xinerama0 libxcb-cursor0 libgl1-mesa-dri
           sudo apt-get -y satisfy "$(dpkg-deb -f server.deb Depends)"
       - name: Exercise endpoint recovery with a preshared key
         run: sudo scripts/test-thin-client-wireguard-peer.sh

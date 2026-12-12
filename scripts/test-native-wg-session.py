@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import secrets
 import signal
 import ssl
@@ -131,12 +132,13 @@ def exercise(assets, work, cleanup):
     for ns, display in ((client, '193'), (server, '194')):
         home = work / ns
         home.mkdir(mode=0o700)
-        os.chown(home, account.pw_uid, account.pw_gid)
+        if ns == server:
+            os.chown(home, account.pw_uid, account.pw_gid)
         env = environment[ns] = dict(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'), XDG_RUNTIME_DIR=str(home),
                                      DISPLAY=':'+display, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1')
         if Path('/tmp/.X11-unix/X'+display).exists():
             raise RuntimeError('Test X display in use')
-        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-nolisten', 'tcp'], env, user)
+        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-nolisten', 'tcp'], env, user if ns == server else None)
         until(lambda: Path('/tmp/.X11-unix/X'+display).exists(), 'test display')
     home = Path(environment[server]['HOME'])
     config = home / '.config/beagle-stream-server'
@@ -162,8 +164,15 @@ def exercise(assets, work, cleanup):
     until(setup, 'stream server credentials', 35)
     app = assets / 'squashfs-root/AppRun'
     pair = spawn(client, 'pair', [app, 'pair', '192.0.2.2', '--pin', pin], environment[client])
-    time.sleep(4)
-    api('pin', {'pin':pin,'name':'acceptance'}, 'test:'+password)
+    def approve():
+        if pair.poll() is not None:
+            raise RuntimeError(f'Native pairing exited before approval ({pair.returncode})')
+        try:
+            api('pin', {'pin':pin,'name':'acceptance'}, 'test:'+password)
+            return True
+        except subprocess.CalledProcessError:
+            return False
+    until(approve, 'pending native pairing request', 25)
     if pair.wait(timeout=30):
         raise RuntimeError('Native pairing failed')
     enrollment.write_text(f'control_plane=http://192.0.2.2:18651\npool_id=test\ndevice_id=acceptance\nenrollment_token={token}\n')
@@ -208,6 +217,12 @@ def main():
                     messages = log.read_text(errors='replace').lower()
                     markers = [m for m in ('permission denied','connection refused','not paired','failed','error','reinit context','no such file','unknown option','missing','segmentation') if m in messages]
                     print(label, ', '.join(markers) or 'no diagnostic markers', flush=True)
+                    for line in log.read_text(errors='replace').splitlines()[-35:]:
+                        if not re.search(r'failed|error|unable|not found|no such file|could not|unknown option', line, re.I):
+                            continue
+                        if re.search(r'pin|token|key|password|credential|authorization|certificate|pair code', line, re.I):
+                            continue
+                        print(label, re.sub(r'[A-Za-z0-9_+/=-]{22,}', '[omitted]', line)[:220], flush=True)
             raise
 
 if __name__ == '__main__':
