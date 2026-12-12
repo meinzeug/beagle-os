@@ -64,6 +64,17 @@ require_file() {
   }
 }
 
+stage_file() {
+  local source=$1 destination=$2 mode=$3
+  install -d "$(dirname "$destination")"
+  # The release artifact and staging tree normally share a filesystem. Avoid
+  # allocating another ISO-sized file on the build runner when modes match.
+  if [[ "$(stat -c '%a' "$source")" == "${mode#0}" ]] && ln -- "$source" "$destination" 2>/dev/null; then
+    return
+  fi
+  install -m "$mode" "$source" "$destination"
+}
+
 copy_publish_file() {
   local source="$1"
   local dest_name="$2"
@@ -73,7 +84,7 @@ copy_publish_file() {
       mode="0755"
       ;;
   esac
-  install -D -m "$mode" "$source" "$PUBLISH_STAGE_DIR/$dest_name"
+  stage_file "$source" "$PUBLISH_STAGE_DIR/$dest_name" "$mode"
 }
 
 copy_publish_root_file() {
@@ -85,7 +96,7 @@ copy_publish_root_file() {
       mode="0755"
       ;;
   esac
-  install -D -m "$mode" "$source" "$PUBLISH_STAGE_ROOT/$dest_name"
+  stage_file "$source" "$PUBLISH_STAGE_ROOT/$dest_name" "$mode"
 }
 
 checksum_for() {
