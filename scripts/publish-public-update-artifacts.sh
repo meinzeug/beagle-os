@@ -201,7 +201,7 @@ prepare_publish_stage() {
   rm -rf "$PUBLISH_STAGE_ROOT"
   install -d -m 0755 "$PUBLISH_STAGE_ROOT"
 
-  copy_publish_root_file "$DIST_DIR/SHA256SUMS" "SHA256SUMS"
+  copy_publish_file "$DIST_DIR/SHA256SUMS" "SHA256SUMS"
   copy_publish_root_file "$DIST_DIR/$STATUS_JSON_NAME" "$STATUS_JSON_NAME"
 
   copy_publish_file "$DIST_DIR/beagle-os-v${VERSION}.tar.gz" "beagle-os-v${VERSION}.tar.gz"
@@ -258,19 +258,17 @@ if [[ "$RELEASE_CLASS" == "prerelease" ]]; then
     --exclude '.htaccess' \
     "$PUBLISH_STAGE_DIR/" \
     "$REMOTE_TARGET_TRIMMED/prereleases/$VERSION/"
-
-  rsync -av --progress --inplace \
-    --exclude '.htaccess' \
-    "$PUBLISH_STAGE_ROOT/$STATUS_JSON_NAME" \
-    "$REMOTE_TARGET_TRIMMED/$STATUS_JSON_NAME"
-
-  echo "Published prerelease artifacts to $REMOTE_TARGET_TRIMMED/prereleases/$VERSION and updated $STATUS_JSON_NAME"
 else
   ensure_remote_directory ""
   rsync -av --progress --delete-before --inplace \
     --exclude '.htaccess' \
+    --exclude '/prereleases/' \
+    --exclude '/beagle-downloads-prerelease-status.json' \
+    --exclude '/beagle-downloads-status.json' \
     "$PUBLISH_STAGE_DIR/" \
     "$REMOTE_TARGET_TRIMMED/"
-
-  echo "Published stable public update artifacts to $REMOTE_TARGET_TRIMMED"
 fi
+
+# Expose the new channel manifest only after its artifacts were transferred.
+rsync -av --ignore-times "$PUBLISH_STAGE_ROOT/$STATUS_JSON_NAME" "$REMOTE_TARGET_TRIMMED/$STATUS_JSON_NAME"
+echo "Published $RELEASE_CLASS $VERSION to $REMOTE_TARGET_TRIMMED and updated $STATUS_JSON_NAME"

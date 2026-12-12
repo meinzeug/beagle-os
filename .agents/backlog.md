@@ -29,7 +29,9 @@ Stand: 2026-08-02
 	- [x] Public stable deployment fuer prereleases explizit unterbinden.
 	- [x] `scripts/sync-release-version.py` fuer Extension `version`/`version_name` bei prerelease erweitern.
 	- [x] Zusatztests fuer Workflow-Gating und Sync-Logik.
-	- [ ] CI-Livebeobachtung eines echten prerelease Tags inklusive Mirror- und Release-Verhalten dokumentieren.
+	- [x] Reales Tag `v8.3.11-alpha.3` geprüft. GitHub veröffentlichte es als Prerelease. Der Mirror-Job schlug fehl. Am 12.12.2026 lieferte das öffentliche Prerelease-Manifest HTTP 404. [Actions-Lauf](https://github.com/meinzeug/beagle-os/actions/runs/26776081883)
+	- [x] Publizierer korrigiert und Stable → Prerelease → Stable mit echtem rsync gegen ein lokales Ziel geprüft. Die Prüfsummen liegen im Versionsverzeichnis, das nächste Stable-Update erhält Vorschau-Dateien und Manifest.
+	- [ ] Erfolgreichen öffentlichen Prerelease-Lauf mit dem korrigierten Publizierer und einem weiterhin erreichbaren Stable-Kanal nachweisen.
 	- [x] Thin-client live-build Apt-Retries und `--fix-missing` fuer Paketdownloads gehärtet.
 	- [x] Neuen Alpha-Tag auf den gefixten Commit setzen und Release-Run erneut beobachten.
 	- [x] Prerelease-Mirror auf separatem Pfad und Download-Seite mit Stable/Prerelease-Kanälen veröffentlicht.

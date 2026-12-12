@@ -19,4 +19,4 @@ def test_publish_public_update_script_preserves_stable_when_prerelease_syncs() -
 
     assert '"$REMOTE_TARGET_TRIMMED/prereleases/$VERSION/"' in script
     assert '"$PUBLISH_STAGE_ROOT/$STATUS_JSON_NAME"' in script
-    assert 'Published prerelease artifacts to $REMOTE_TARGET_TRIMMED/prereleases/$VERSION and updated $STATUS_JSON_NAME' in script
+    assert script.index('rsync -av --ignore-times') > script.index('"$REMOTE_TARGET_TRIMMED/prereleases/$VERSION/"')

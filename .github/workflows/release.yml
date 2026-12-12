@@ -778,14 +778,15 @@ jobs:
           STATUS_FILE="beagle-downloads-status.json"
           EXPECTED_BASE_URL="https://beagle-os.com/beagle-updates"
           if [[ "$RELEASE_CLASS" == "prerelease" ]]; then
-          STATUS_FILE="beagle-downloads-prerelease-status.json"
-          EXPECTED_BASE_URL="https://beagle-os.com/beagle-updates/prereleases/${VERSION}"
+            STATUS_FILE="beagle-downloads-prerelease-status.json"
+            EXPECTED_BASE_URL="https://beagle-os.com/beagle-updates/prereleases/${VERSION}"
           fi
           curl -fsSL "https://beagle-os.com/beagle-updates/${STATUS_FILE}" >/tmp/beagle-downloads-status.json
           python3 - "$VERSION" "$RELEASE_CLASS" "$EXPECTED_BASE_URL" <<'PY'
           import json
           import sys
           from pathlib import Path
+          from urllib.parse import urlsplit
 
           expected_version = sys.argv[1]
           expected_release_class = sys.argv[2]
@@ -797,21 +798,15 @@ jobs:
             raise SystemExit(
               f"expected release class {expected_release_class}, got {data.get('release_class')!r}/{data.get('channel')!r}"
             )
-          for key in ('payload_url', 'bootstrap_url'):
-            value = str(data.get(key) or '')
-            if not value.startswith(expected_base_url + '/'):
-              raise SystemExit(
-                f"expected {key} to stay in {expected_base_url}/ mirror, got {value!r}"
-              )
-          urls = [
-              str(data.get('payload_url') or ''),
-              str(data.get('bootstrap_url') or ''),
-              str(data.get('installer_iso_url') or ''),
-              str(data.get('server_installer_iso_url') or ''),
-              str(data.get('server_installimage_url') or ''),
-              str(data.get('sha256sums_url') or ''),
-          ]
-          Path('/tmp/public-artifact-urls.txt').write_text("\n".join([u for u in urls if u]) + "\n", encoding='utf-8')
+          urls = []
+          for key in ('payload_url', 'bootstrap_url', 'installer_iso_url', 'server_installer_iso_url',
+                      'server_installimage_url', 'sha256sums_url'):
+              value = str(data.get(key) or '')
+              filename = urlsplit(value).path.rsplit('/', 1)[-1]
+              if not filename or filename in ('.', '..') or value != f'{expected_base_url}/{filename}':
+                  raise SystemExit(f'{key} is missing or outside {expected_base_url}: {value!r}')
+              urls.append(value)
+          Path('/tmp/public-artifact-urls.txt').write_text("\n".join(urls) + "\n", encoding='utf-8')
           PY
           while IFS= read -r url; do
             [[ -n "$url" ]] || continue
