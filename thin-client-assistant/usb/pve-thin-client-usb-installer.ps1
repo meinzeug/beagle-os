@@ -195,6 +195,23 @@ function Resolve-WorkingDirectory {
     return $path
 }
 
+function Get-BeagleSha256 {
+    param([string]$Path)
+    # Windows PowerShell may lack the Get-FileHash module function. Read the
+    # whole file as a stream and release the handle before moving or mounting it.
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace("-", "")
+        } finally {
+            $algorithm.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 function Download-Iso {
     param([string]$Url, [string]$TargetPath)
     $script:BeagleInstallerStage = "iso_download"
@@ -211,7 +228,7 @@ function Download-Iso {
     if ($entries.Count -ne 1) { throw "Eindeutige SHA256-Pruefsumme fuer das ISO fehlt." }
     $expected = $entries[0].Groups[1].Value
     if ((Test-Path -LiteralPath $TargetPath -PathType Leaf) -and
-        (Get-FileHash -LiteralPath $TargetPath -Algorithm SHA256).Hash -eq $expected) {
+        (Get-BeagleSha256 $TargetPath) -eq $expected) {
         Write-Step "Verwende bereits geprueftes ISO."
         Send-InstallerLog -Event "iso_download_cached" -Stage $script:BeagleInstallerStage -Status "ok"
         return
@@ -222,7 +239,7 @@ function Download-Iso {
     Send-InstallerLog -Event "iso_download_started" -Stage $script:BeagleInstallerStage -Status "running"
     try {
         Invoke-WebRequest -Uri $uri -OutFile $partial -UseBasicParsing
-        if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $expected) {
+        if ((Get-BeagleSha256 $partial) -ne $expected) {
             throw "ISO-Pruefsumme stimmt nicht. Bitte Download erneut starten."
         }
         Move-Item -LiteralPath $partial -Destination $TargetPath -Force
@@ -266,7 +283,7 @@ function Get-VerifiedHashes {
         $path = Join-Path $Directory $name
         $file = Get-Item -LiteralPath $path -ErrorAction Stop
         if ($file.Length -le 0 -or $file.Length -ge 4GB -or
-            (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $hashes[$name]) {
+            (Get-BeagleSha256 $path) -ne $hashes[$name]) {
             throw "Fehlerhafte oder fuer FAT32 ungeeignete Datei $name."
         }
     }
@@ -825,7 +842,7 @@ function Assert-UsbContents {
         if ($hashes[$name] -ne $Expected.Live[$name]) { throw "USB-Pruefsumme stimmt nicht fuer $name." }
     }
     $efi = Join-Path $TargetDrive "EFI\BOOT\BOOTX64.EFI"
-    if ((Get-FileHash -LiteralPath $efi -Algorithm SHA256).Hash -ne $Expected.Boot["bootx64.efi"]) {
+    if ((Get-BeagleSha256 $efi) -ne $Expected.Boot["bootx64.efi"]) {
         throw "EFI-Pruefsumme stimmt nicht."
     }
     if ($PresetBase64Value) {

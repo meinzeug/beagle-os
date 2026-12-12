@@ -108,7 +108,8 @@ if ($commandsUsed -notcontains 'create partition primary offset=1024 size=32000'
 
 def test_windows_writer_validates_download_and_replaces_partial_cache(tmp_path: Path) -> None:
     run_writer_functions(tmp_path, r"""
-$target = Join-Path $Root "download.iso"
+function Get-FileHash { throw 'Unavailable in this Windows PowerShell session.' }
+$target = Join-Path $Root "download [1].iso"
 [IO.File]::WriteAllText($target, 'partial')
 $url = 'https://example.invalid/files/beagle-os-installer-amd64.iso'
 $script:hits = 0
