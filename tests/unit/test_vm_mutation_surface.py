@@ -247,6 +247,29 @@ def _service_with_enqueue() -> tuple[VmMutationSurfaceService, list[tuple], list
     return service, migrate_calls, enqueue_calls
 
 
+def test_snapshot_route_reads_the_optional_name_before_choosing_an_idempotency_key() -> None:
+    service, _, calls = _service_with_enqueue()
+    path = "/api/v1/vms/100/snapshot"
+    assert service.handles_path(path)
+    assert not service.requires_json_body(path)
+    assert service.accepts_optional_json_body(path)
+    for label in ("before", "after"):
+        response = service.route_post(path, json_payload={"name": label}, requester_identity="admin")
+        assert response["payload"]["name"] == label
+    assert [call[2] for call in calls] == ["vm.snapshot.100.before", "vm.snapshot.100.after"]
+    assert not service.accepts_optional_json_body("/api/v1/vms/100/snapshot/revert")
+
+
+def test_snapshot_rejects_unsafe_names_before_scheduling() -> None:
+    service, _, calls = _service_with_enqueue()
+    for label in ("--disk-only", ".", "..", "snap/b", "invalid\\path", "line\nbreak", 17):
+        response = service.route_post(
+            "/api/v1/vms/100/snapshot", json_payload={"name": label}, requester_identity="admin",
+        )
+        assert int(response["status"]) == 400
+    assert not calls
+
+
 def test_snapshot_enqueues_job_and_returns_202() -> None:
     service, _, enqueue_calls = _service_with_enqueue()
 
@@ -412,6 +435,18 @@ def test_snapshot_revert_vm_not_found_returns_404() -> None:
 
     assert int(response["status"]) == 404
     assert response["payload"]["ok"] is False
+
+
+def test_snapshot_delete_and_revert_reject_option_names() -> None:
+    service, _ = _service()
+    path = "/api/v1/vms/100/snapshot"
+    for label in ("--metadata", "../second", "snap\nsecond"):
+        response = service.route_delete(path, query={"name": [label]}, requester_identity="admin")
+        assert int(response["status"]) == 400
+        response = service.route_post(
+            path + "/revert", json_payload={"snapshot_name": label}, requester_identity="admin",
+        )
+        assert int(response["status"]) == 400
 
 
 def test_snapshot_delete_returns_200() -> None:

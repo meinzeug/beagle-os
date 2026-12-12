@@ -7,6 +7,11 @@ from typing import Any, Callable
 from core.virtualization.errors import VmLocationConflict
 
 
+def _valid_snapshot_name(name: str) -> bool:
+    # Libvirt can use the name as a disk suffix and a virsh argument.
+    return bool(name) and not (name in {".", ".."} or name.startswith("-") or re.search(r"[/\\\x00-\x1f\x7f]", name))
+
+
 class VmMutationSurfaceService:
     def __init__(
         self,
@@ -131,7 +136,10 @@ class VmMutationSurfaceService:
 
     @staticmethod
     def accepts_optional_json_body(path: str) -> bool:
-        return VmMutationSurfaceService._update_match(path) is not None
+        return (
+            VmMutationSurfaceService._update_match(path) is not None
+            or re.fullmatch(r"/api/v1/vms/\d+/snapshot", path) is not None
+        )
 
     def route_put(
         self,
@@ -232,7 +240,12 @@ class VmMutationSurfaceService:
                 status = HTTPStatus.BAD_REQUEST if error == "invalid vmid" else HTTPStatus.NOT_FOUND
                 return self._json_response(status, {"ok": False, "error": error})
             payload = json_payload if isinstance(json_payload, dict) else {}
-            snap_name = str(payload.get("name") or "").strip() or f"snap-{self._utcnow()[:10]}"
+            value = payload.get("name")
+            if value is not None and not isinstance(value, str):
+                return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid snapshot name"})
+            snap_name = (value or "").strip() or f"snap-{self._utcnow()[:10]}"
+            if not _valid_snapshot_name(snap_name):
+                return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid snapshot name"})
             if self._enqueue_job is not None:
                 ikey = client_idempotency_key or f"vm.snapshot.{vm.vmid}.{snap_name}"
                 try:
@@ -274,10 +287,10 @@ class VmMutationSurfaceService:
                 )
             payload = json_payload if isinstance(json_payload, dict) else {}
             snap_name = str(payload.get("snapshot_name") or payload.get("name") or "").strip()
-            if not snap_name:
+            if not _valid_snapshot_name(snap_name):
                 return self._json_response(
                     HTTPStatus.BAD_REQUEST,
-                    {"ok": False, "error": "invalid payload: missing snapshot_name"},
+                    {"ok": False, "error": "invalid payload: missing snapshot_name" if not snap_name else "invalid snapshot name"},
                 )
             try:
                 provider_result = self._reset_vm_to_snapshot(int(vm.vmid), snap_name)
@@ -726,10 +739,10 @@ class VmMutationSurfaceService:
                 )
             q = query or {}
             snap_name = str(q.get("name", [""])[0] or q.get("snapshot_name", [""])[0] or "").strip()
-            if not snap_name:
+            if not _valid_snapshot_name(snap_name):
                 return self._json_response(
                     HTTPStatus.BAD_REQUEST,
-                    {"ok": False, "error": "invalid payload: missing snapshot_name"},
+                    {"ok": False, "error": "invalid payload: missing snapshot_name" if not snap_name else "invalid snapshot name"},
                 )
             try:
                 provider_result = self._delete_vm_snapshot(int(vm.vmid), snap_name)

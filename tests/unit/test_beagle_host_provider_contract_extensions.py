@@ -119,6 +119,74 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
         self.assertTrue(isinstance(snapshots, list) and len(snapshots) >= 1)
         self.assertEqual(snapshots[-1]["name"], "pre-update")
 
+    def _use_mock_libvirt(self, *, exists=True):
+        for method, result in (
+            ("_libvirt_enabled", True),
+            ("_libvirt_domain_running", True),
+            ("_libvirt_domain_exists", exists),
+        ):
+            patch = mock.patch.object(self.provider, method, return_value=result)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_failed_libvirt_snapshot_never_records_a_restore_point(self):
+        self._use_mock_libvirt()
+        for errors in ([RuntimeError("busy")], [RuntimeError("pflash"), RuntimeError("no space")]):
+            with self.subTest(failure=str(errors[-1])), mock.patch.object(self.provider, "_run_virsh", side_effect=errors):
+                with self.assertRaisesRegex(RuntimeError, str(errors[-1])):
+                    self.provider.snapshot_vm(101, "failed")
+                self.assertFalse(self.provider.get_vm_config("beagle-0", 101).get("_snapshots"))
+
+    def test_snapshot_rejects_missing_libvirt_domain(self):
+        self._use_mock_libvirt(exists=False)
+        with self.assertRaisesRegex(RuntimeError, "domain"):
+            self.provider.snapshot_vm(101, "missing")
+        self.assertFalse(self.provider.get_vm_config("beagle-0", 101).get("_snapshots"))
+
+    def test_disk_snapshot_recorded_only_after_a_successful_fallback(self):
+        self._use_mock_libvirt()
+
+        def create(*args):
+            self.assertFalse(self.provider._read_vm_config("beagle-0", 101).get("_snapshots"))
+            if "--disk-only" not in args:
+                raise RuntimeError("pflash")
+            self.assertIn("offline", args)
+
+        with mock.patch.object(self.provider, "_run_virsh", side_effect=create) as run:
+            self.provider.snapshot_vm(101, "offline")
+        self.assertEqual(run.call_count, 2)
+        snapshots = self.provider.get_vm_config("beagle-0", 101)["_snapshots"]
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0]["name"], "offline")
+        self.assertEqual(snapshots[0]["snapshot_type"], "disk-only")
+
+    def test_snapshot_delete_removes_disk_snapshot_and_keeps_metadata_on_failure(self):
+        self._use_mock_libvirt()
+        with mock.patch.object(self.provider, "_run_virsh", return_value=""):
+            self.provider.snapshot_vm(101, "daily")
+        with mock.patch.object(self.provider, "_run_virsh", side_effect=RuntimeError("busy")):
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                self.provider.delete_vm_snapshot(101, "daily")
+        self.assertEqual(self.provider._read_vm_config("beagle-0", 101)["_snapshots"][0]["name"], "daily")
+        with mock.patch.object(self.provider, "_run_virsh", return_value="") as run:
+            self.provider.delete_vm_snapshot(101, "daily")
+        run.assert_called_once_with("snapshot-delete", "beagle-101", "daily")
+        self.assertEqual(self.provider._read_vm_config("beagle-0", 101)["_snapshots"], [])
+
+    def test_rental_with_unavailable_libvirt_keeps_inventory_and_restore_points(self):
+        self.provider.set_vm_options(101, {"beagle-rental-disk-id": "d" * 32, "_snapshots": [{"name": "daily"}]})
+        with mock.patch.object(self.provider, "_libvirt_enabled", return_value=False):
+            for method, args in (
+                (self.provider.snapshot_vm, (101, "unwritten")),
+                (self.provider.delete_vm_snapshot, (101, "daily")),
+                (self.provider.reset_vm_to_snapshot, (101, "daily")),
+                (self.provider.delete_vm, (101,)),
+            ):
+                with self.subTest(method=method.__name__), self.assertRaisesRegex(RuntimeError, "libvirt"):
+                    method(*args)
+        self.assertIsNotNone(self.provider._find_vm(101))
+        self.assertEqual(self.provider._read_vm_config("beagle-0", 101)["_snapshots"], [{"name": "daily"}])
+
     def test_reset_vm_to_snapshot_uses_recorded_metadata_without_libvirt(self):
         self.provider.snapshot_vm(101, "sealed")
         msg = self.provider.reset_vm_to_snapshot(101, "sealed")
@@ -178,6 +246,24 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
         self.assertIsNone(self.provider._find_vm(101))
         self.assertFalse((Path(self._tmp.name) / "vm-configs" / "beagle-0" / "101.json").exists())
 
+    def test_failed_undefine_keeps_vm_and_disk_registered_for_retry(self):
+        self.provider.set_vm_options(101, {"beagle-rental-disk-id": "d" * 32})
+        self._use_mock_libvirt()
+
+        def virsh(*args):
+            if args[0] == "undefine":
+                raise RuntimeError("domain still has a checkpoint")
+            return ""
+
+        with mock.patch.object(self.provider, "_run_virsh", side_effect=virsh) as commands:
+            with self.assertRaisesRegex(RuntimeError, "checkpoint"):
+                self.provider.delete_vm(101)
+        self.assertIsNotNone(self.provider._find_vm(101))
+        self.assertEqual(
+            [c for c in commands.mock_calls if c.args[0] in {"undefine", "vol-delete"}],
+            [mock.call("undefine", "beagle-101", "--nvram", "--snapshots-metadata")],
+        )
+
     def test_rental_volume_delete_can_be_retried_without_touching_shared_media(self):
         allocation = "a" * 32
         self.provider.set_vm_options(101, {"beagle-rental-disk-id": allocation})
@@ -206,7 +292,7 @@ class BeagleHostProviderContractExtensionsTests(unittest.TestCase):
                 self.provider.delete_vm(101)
             self.assertIsNotNone(self.provider._find_vm(101))
             self.provider.delete_vm(101)
-        self.assertIn(mock.call("undefine", "beagle-101", "--nvram"), commands.mock_calls)
+        self.assertIn(mock.call("undefine", "beagle-101", "--nvram", "--snapshots-metadata"), commands.mock_calls)
         self.assertFalse(any("--remove-all-storage" in call.args for call in commands.mock_calls))
         self.assertEqual(volumes, ["ubuntu.iso", "beagle-101-disk.qcow2"])
         self.assertIsNone(self.provider._find_vm(101))

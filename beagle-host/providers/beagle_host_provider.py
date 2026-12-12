@@ -1644,7 +1644,8 @@ class BeagleHostProvider:
         node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
         config = self.get_vm_config(node, target_vmid)
         rental = bool(config.get("beagle-rental-disk-id"))
-        if self._libvirt_enabled():
+        active = self._storage_backend_active(config)
+        if active:
             domain_name = self._libvirt_domain_name(target_vmid)
             if self._libvirt_domain_exists(target_vmid):
                 try:
@@ -1652,12 +1653,16 @@ class BeagleHostProvider:
                 except RuntimeError:
                     if rental and self._libvirt_domain_running(target_vmid) is not False:
                         raise
-                options = ("--nvram",) if rental else ("--nvram", "--remove-all-storage")
+                # Inactive libvirt domains with snapshots cannot be undefined
+                # until their metadata is removed. Keep shared CDs intact.
+                options = ("--nvram", "--snapshots-metadata")
+                if not rental:
+                    options += ("--remove-all-storage",)
                 try:
                     self._run_virsh("undefine", domain_name, *options)
                 except RuntimeError:
                     if self._libvirt_domain_exists(target_vmid):
-                        self._run_virsh("undefine", domain_name)
+                        raise
             if rental:
                 # The installation CD may be shared. Remove only this allocation's volume.
                 pool, _ = self._parse_storage_spec(str(config.get("scsi0") or "local:32"))
@@ -1667,7 +1672,7 @@ class BeagleHostProvider:
                 if any(row.split(maxsplit=1)[:1] == [volume] for row in listing.splitlines()):
                     self._run_virsh("vol-delete", "--pool", pool, volume)
 
-        if self._libvirt_enabled() and config.get("beagle-rental-ip"):
+        if active and config.get("beagle-rental-ip"):
             network = ET.fromstring(self._run_virsh("net-dumpxml", "beagle"))
             mac = self._beagle_network_mac(target_vmid, config)
             for entry in network.findall("ip/dhcp/host"):
@@ -2054,6 +2059,19 @@ class BeagleHostProvider:
         )
         return pid
 
+    def _storage_backend_active(self, config: dict[str, Any]) -> bool:
+        active = self._libvirt_enabled()
+        if not active and config.get("beagle-rental-disk-id"):
+            raise RuntimeError("libvirt is unavailable for this VM allocation")
+        return active
+
+    def _snapshot_domain_available(self, vmid: int, config: dict[str, Any]) -> bool:
+        if not self._storage_backend_active(config):
+            return False
+        if not self._libvirt_domain_exists(vmid):
+            raise RuntimeError(f"libvirt domain for VM {vmid} not found")
+        return True
+
     @_local_vm_operation
     def snapshot_vm(
         self,
@@ -2071,21 +2089,13 @@ class BeagleHostProvider:
         snap_name = str(snapshot_name or "").strip() or f"snap-{int(time.time())}"
         node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
         config = self.get_vm_config(node, target_vmid)
-        snapshots = config.get("_snapshots")
-        if not isinstance(snapshots, list):
-            snapshots = []
-        snapshots.append(
-            {
-                "name": snap_name,
-                "description": str(description or ""),
-                "created_at": int(time.time()),
-                "provider": "beagle",
-            }
-        )
-        config["_snapshots"] = snapshots
-        self._write_vm_config(node, target_vmid, config)
-
-        if self._libvirt_enabled() and self._libvirt_domain_exists(target_vmid):
+        snapshot = {
+            "name": snap_name,
+            "description": str(description or ""),
+            "created_at": int(time.time()),
+            "provider": "beagle",
+        }
+        if self._snapshot_domain_available(target_vmid, config):
             args = ["snapshot-create-as", self._libvirt_domain_name(target_vmid), snap_name]
             desc = str(description or "").strip()
             if desc:
@@ -2107,15 +2117,14 @@ class BeagleHostProvider:
                     if desc:
                         disk_args.extend(["--description", desc])
                     self._run_virsh(*disk_args)
-                    # Update snapshot record to indicate it is disk-only
-                    for s in snapshots:
-                        if s.get("name") == snap_name:
-                            s["snapshot_type"] = "disk-only"
-                    config["_snapshots"] = snapshots
-                    self._write_vm_config(node, target_vmid, config)
+                    snapshot["snapshot_type"] = "disk-only"
                 else:
                     raise
 
+        # Never publish a restore point before libvirt has committed it.
+        snapshots = config.get("_snapshots")
+        config["_snapshots"] = [*snapshots, snapshot] if isinstance(snapshots, list) else [snapshot]
+        self._write_vm_config(node, target_vmid, config)
         return f"created snapshot {snap_name} for beagle vm {target_vmid}"
 
     @_local_vm_operation
@@ -2150,15 +2159,10 @@ class BeagleHostProvider:
                     continue
                 updated_snapshots.append(dict(item))
 
-        if self._libvirt_enabled() and self._libvirt_domain_exists(target_vmid):
-            try:
-                self._run_virsh("snapshot-delete", self._libvirt_domain_name(target_vmid), snap_name, "--metadata")
-            except Exception:
-                try:
-                    self._run_virsh("snapshot-delete", self._libvirt_domain_name(target_vmid), snap_name)
-                except Exception:
-                    if not found:
-                        raise RuntimeError(f"snapshot {snap_name!r} not found for VM {target_vmid}")
+        if self._snapshot_domain_available(target_vmid, config):
+            # --metadata would forget a snapshot while leaving it in qcow2.
+            # Keep our record until the hypervisor confirms deletion.
+            self._run_virsh("snapshot-delete", self._libvirt_domain_name(target_vmid), snap_name)
         elif not found:
             raise RuntimeError(f"snapshot {snap_name!r} not found for VM {target_vmid}")
 
@@ -2193,7 +2197,7 @@ class BeagleHostProvider:
             if isinstance(item, dict)
         }
 
-        if self._libvirt_enabled() and self._libvirt_domain_exists(target_vmid):
+        if self._snapshot_domain_available(target_vmid, config):
             if str(record.get("status") or "").strip().lower() == "running":
                 try:
                     self._run_virsh("destroy", self._libvirt_domain_name(target_vmid))
