@@ -47,7 +47,7 @@ def test_live_usb_boot_entries_include_ryzen_usb_compatibility_guards() -> None:
     assert 'installer_boot_media_args="live-media=removable live-media-path=pve-thin-client/live live-media-timeout=5 ignore_uuid' in writer
     assert "rootdelay=15 rootwait usb-storage.delay_use=5" in writer
     assert "module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi" in writer
-    assert writer.count(" toram ") == 4
+    assert writer.count(" toram ") == 2
     assert "usbcore.autosuspend=-1 idle=nomwait processor.max_cstate=1" in local_installer
     assert "copy to RAM compatibility mode" in local_installer
     assert 'live_args="live-media-timeout=30 ignore_uuid ${ryzen_usb_args}"' in local_installer
@@ -60,7 +60,14 @@ def test_live_usb_boot_entries_include_ryzen_usb_compatibility_guards() -> None:
     assert '$installerBootMediaArgs = "live-media=removable live-media-path=pve-thin-client/live live-media-timeout=5 ignore_uuid' in windows_installer
     assert "rootdelay=15 rootwait usb-storage.delay_use=5" in windows_installer
     assert "module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi" in windows_installer
-    assert windows_installer.count(" toram ") == 4
+    assert windows_installer.count(" toram ") == 2
+    for script in (writer, windows_installer):
+        for entry in script.split("menuentry '")[1:]:
+            title = entry.split("'", 1)[0]
+            assert (" toram " in entry.split("initrd ", 1)[0]) == ("copy to RAM" in title)
+    assert "ram_media_args=" in writer and "live-media=/dev/disk/by-uuid/$VolumeUuid" in windows_installer
+    service = SSH_HOSTKEY_PREPARE.parents[3] / "etc/systemd/system/beagle-live-medium.service"
+    assert "ConditionKernelCommandLine=!pve_thin_client.mode=installer" in service.read_text()
     assert "live-media-timeout=10 ignore_uuid ip=dhcp usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5" in BUILD_SCRIPT.read_text(encoding="utf-8")
     assert "Beagle OS Installer (copy to RAM compatibility mode)" in BUILD_SCRIPT.read_text(encoding="utf-8")
 

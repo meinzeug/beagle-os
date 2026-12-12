@@ -182,6 +182,14 @@ $disk[510] = 0x55
 $disk[511] = 0xaa
 $disk[1MB] = 71
 $stream = [IO.MemoryStream]::new($disk)
+Expect-Failure { Get-FatVolumeUuid $stream 1MB }
+[BitConverter]::GetBytes([UInt16]512).CopyTo($disk, 1MB + 11)
+[BitConverter]::GetBytes([UInt32]0x2a11b033).CopyTo($disk, 1MB + 67)
+[Text.Encoding]::ASCII.GetBytes('FAT32   ').CopyTo($disk, 1MB + 82)
+$disk[1MB + 510] = 0x55
+$disk[1MB + 511] = 0xaa
+$uuid = Get-FatVolumeUuid $stream 1MB
+if ($uuid -cne '2A11-B033') { throw 'Incorrect FAT volume serial' }
 $boot = Join-Path $Root "winusb"
 Expect-Failure { Write-BiosBootCode $stream $boot 512 }
 $disk[446] = 0
@@ -201,7 +209,7 @@ Expect-Failure { Get-LiveBootNetwork $values 'beagle-test' }
 foreach ($variant in @('installer', 'live')) {
     $target = Join-Path $Root "writer-$variant"
     Assert-UsbProfile $variant $profile
-    Build-InstallerUsb $Root $target $variant $profile
+    Build-InstallerUsb $Root $target $variant $profile $uuid
     Assert-UsbContents $target $variant $profile $expected
     [IO.File]::WriteAllText((Join-Path $target 'EFI/BOOT/BOOTX64.EFI'), 'broken')
     Expect-Failure { Assert-UsbContents $target $variant $profile $expected }
@@ -222,10 +230,17 @@ Expect-Failure { Test-InstallerIso $Root }
         assert grub.startswith(b"if ") and b"\r" not in grub
         assert f"linux /{path}/vmlinuz".encode() in grub
         if variant == "live":
+            assert b"live-media=/dev/disk/by-uuid/2A11-B033" in grub
+            assert b"pve_thin_client.network_tui=1" in grub
             assert b"ip=192.0.2.2::192.0.2.1:255.255.255.128:beagle-test:ens3:none" in grub
     state = tmp_path / "writer-live/pve-thin-client/state"
     assert 'PVE_THIN_CLIENT_CONNECTION_METHOD="broker"' in (state / "thinclient.conf").read_text()
+    canonical = (ROOT / "thin-client-assistant/installer/write-config.sh").read_text()
     for path in state.iterdir():
+        expected = canonical.split(f'/{path.name}"', 1)[1].split("\nEOF", 1)[0]
+        names = {line.split("=")[0] for line in expected.splitlines() if line.startswith("PVE_THIN_CLIENT_")}
+        actual = {line.split("=")[0] for line in path.read_text().splitlines() if line.startswith("PVE_THIN_CLIENT_")}
+        assert names and actual == names
         assert not path.read_bytes().startswith(b"\xef\xbb\xbf")
     if shutil.which("bash"):
         assert subprocess.check_output(

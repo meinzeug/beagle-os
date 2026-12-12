@@ -4,6 +4,7 @@ DefaultDependencies=no
 After=local-fs.target
 Before=beagle-netbridge-agent.service beagle-update-scan.service beagle-update-confirm.service beagle-ssh-hostkeys.service
 ConditionKernelCommandLine=toram
+ConditionKernelCommandLine=!pve_thin_client.mode=installer
 
 [Service]
 Type=oneshot

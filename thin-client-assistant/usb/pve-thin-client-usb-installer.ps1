@@ -406,6 +406,19 @@ function Write-BiosBootCode {
     }
 }
 
+function Get-FatVolumeUuid {
+    param([IO.Stream]$Disk, [UInt64]$PartitionOffset)
+    $vbr = [byte[]]::new(512)
+    $Disk.Position = $PartitionOffset
+    if ($Disk.Read($vbr, 0, 512) -ne 512 -or $vbr[510] -ne 0x55 -or $vbr[511] -ne 0xaa -or
+        [BitConverter]::ToUInt16($vbr, 11) -ne 512 -or
+        [Text.Encoding]::ASCII.GetString($vbr, 82, 8) -ne "FAT32   ") {
+        throw "Die FAT32-Startpartition konnte nicht gelesen werden."
+    }
+    # Linux blkid renders the FAT32 volume serial as XXXX-XXXX.
+    return ("{0:X4}-{1:X4}" -f [BitConverter]::ToUInt16($vbr, 69), [BitConverter]::ToUInt16($vbr, 67))
+}
+
 function Install-UsbBootCode {
     param($Partition, [string]$Expected, [string]$BootFolder)
     $number = [int]$Partition.DiskNumber
@@ -413,7 +426,9 @@ function Install-UsbBootCode {
     $drive = [IO.File]::Open("\\.\PhysicalDrive$number", [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
     try {
         Assert-UsbDiskIdentity $number $Expected
+        $uuid = Get-FatVolumeUuid $drive $Partition.Offset
         Write-BiosBootCode $drive $BootFolder $Partition.Offset
+        return $uuid
     } finally {
         $drive.Dispose()
     }
@@ -591,6 +606,15 @@ function Write-LiveRuntimeState {
         ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_BITRATE" "auto"))
         ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VIDEO_CODEC="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_VIDEO_CODEC" "H.264"))
         ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VIDEO_DECODER="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_VIDEO_DECODER" "auto"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_CLIENT_HOST="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_CLIENT_HOST"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PACKET_SIZE="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_PACKET_SIZE" "auto"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUTO_QUALITY="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_AUTO_QUALITY" "1"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_DISPLAY_MODE="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_DISPLAY_MODE" "windowed"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_FRAME_PACING="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_FRAME_PACING" "auto"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_VSYNC="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_VSYNC" "auto"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_DISABLE_VULKAN="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_DISABLE_VULKAN" "1"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_RENDER_DRIVER="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_RENDER_DRIVER" "opengl"))
+        ('PVE_THIN_CLIENT_BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_SERVER_API_URL="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_SERVER_API_URL"))
         ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_AUDIO_CONFIG="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_AUDIO_CONFIG" "stereo"))
         ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_ABSOLUTE_MOUSE="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_ABSOLUTE_MOUSE" "1"))
         ('PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_QUIT_AFTER="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_CLIENT_QUIT_AFTER" "0"))
@@ -632,6 +656,7 @@ function Write-LiveRuntimeState {
         ('PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_PORT="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_USB_TUNNEL_PORT"))
         ('PVE_THIN_CLIENT_BEAGLE_AUDIO_INPUT_PORT="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_AUDIO_INPUT_PORT"))
         ('PVE_THIN_CLIENT_BEAGLE_CAMERA_STREAM_PORT="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_CAMERA_STREAM_PORT"))
+        ('PVE_THIN_CLIENT_BEAGLE_USB_EXTRA_REVERSE_FORWARDS="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_USB_EXTRA_REVERSE_FORWARDS"))
         ('PVE_THIN_CLIENT_BEAGLE_USB_ATTACH_HOST="{0}"' -f (Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_BEAGLE_USB_ATTACH_HOST"))
         ('PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_PRIVATE_KEY_FILE=""')
         ('PVE_THIN_CLIENT_BEAGLE_USB_TUNNEL_KNOWN_HOSTS_FILE=""')
@@ -677,7 +702,8 @@ function Write-GrubConfig {
     param(
         [string]$TargetDrive,
         [string]$Variant,
-        [string]$PresetBase64Value
+        [string]$PresetBase64Value,
+        [string]$VolumeUuid
     )
 
     $grubDir = Join-Path $TargetDrive "boot\grub"
@@ -688,6 +714,8 @@ function Write-GrubConfig {
         $hostname = Get-PresetValue $preset "PVE_THIN_CLIENT_PRESET_HOSTNAME_VALUE" "beagle-live"
         $network = Get-LiveBootNetwork $preset $hostname
         $runtimeBootMediaArgs = "live-media=removable live-media-path=live live-media-timeout=5 ignore_uuid $network usbcore.autosuspend=-1 rootdelay=15 rootwait usb-storage.delay_use=5 idle=nomwait processor.max_cstate=1 mmc_core.use_spi_crc=N"
+        if ($VolumeUuid -notmatch '\A[0-9A-F]{4}-[0-9A-F]{4}\z') { throw "Ungueltige FAT32-UUID." }
+        $ramMediaArgs = $runtimeBootMediaArgs.Replace("live-media=removable", "live-media=/dev/disk/by-uuid/$VolumeUuid")
         $runtimeVisibleArgs = "loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=1 consoleblank=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0"
         $runtimeSafeArgs = "loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 nomodeset irqpoll pci=nomsi noapic amd_iommu=off module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi"
         $runtimeLegacyArgs = "loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 nomodeset irqpoll noapic nolapic amd_iommu=off idle=poll module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi"
@@ -703,22 +731,22 @@ set timeout=5
 set gfxpayload=text
 
 menuentry 'Beagle OS Live' {
-    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeVisibleArgs toram pve_thin_client.mode=runtime
+    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeVisibleArgs pve_thin_client.mode=runtime pve_thin_client.network_tui=1
   initrd /live/initrd.img
 }
 
 menuentry 'Beagle OS Live (safe mode)' {
-    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeSafeArgs pve_thin_client.mode=runtime
+    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeSafeArgs pve_thin_client.mode=runtime pve_thin_client.network_tui=1
   initrd /live/initrd.img
 }
 
 menuentry 'Beagle OS Live (legacy IRQ mode)' {
-    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeLegacyArgs pve_thin_client.mode=runtime
+    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeLegacyArgs pve_thin_client.mode=runtime pve_thin_client.network_tui=1
     initrd /live/initrd.img
 }
 
 menuentry 'Beagle OS Live (copy to RAM compatibility mode)' {
-    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $runtimeBootMediaArgs $runtimeSafeArgs toram pve_thin_client.mode=runtime
+    linux /live/vmlinuz boot=live components username=thinclient hostname=$hostname $ramMediaArgs $runtimeSafeArgs toram pve_thin_client.mode=runtime pve_thin_client.network_tui=1
   initrd /live/initrd.img
 }
 "@
@@ -740,7 +768,7 @@ set timeout=$timeout
 set gfxpayload=text
 
 menuentry 'Beagle OS Installer' {
-    linux /pve-thin-client/live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $installerBootMediaArgs $installerVisibleArgs toram systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
+    linux /pve-thin-client/live/vmlinuz boot=live components username=thinclient hostname=beagle-installer $installerBootMediaArgs $installerVisibleArgs systemd.unit=multi-user.target systemd.mask=pve-thin-client-installer-gui.service systemd.mask=pve-thin-client-runtime.service pve_thin_client.mode=installer pve_thin_client.installer_ui=text pve_thin_client.no_x11=1
   initrd /pve-thin-client/live/initrd.img
 }
 
@@ -769,7 +797,7 @@ menuentry 'Boot from local disk' {
 }
 
 function Build-InstallerUsb {
-    param([string]$SourceDrive, [string]$TargetDrive, [string]$Variant, [string]$PresetBase64Value)
+    param([string]$SourceDrive, [string]$TargetDrive, [string]$Variant, [string]$PresetBase64Value, [string]$VolumeUuid)
     $script:BeagleInstallerStage = "usb_write"
     Write-Step ("Erstelle {0}-USB-Inhalte auf {1} ..." -f $Variant, $TargetDrive)
     Send-InstallerLog -Event "usb_write_started" -Stage $script:BeagleInstallerStage -Status "running" -Message ("target={0}" -f $TargetDrive)
@@ -783,7 +811,7 @@ function Build-InstallerUsb {
     }
     Write-PresetFiles $TargetDrive $PresetBase64Value $Variant
     if ($Variant -eq "live") { Write-LiveRuntimeState $TargetDrive $PresetBase64Value }
-    Write-GrubConfig $TargetDrive $Variant $PresetBase64Value
+    Write-GrubConfig $TargetDrive $Variant $PresetBase64Value $VolumeUuid
     Write-Manifest $TargetDrive $ReleaseIsoUrl $PresetName $Variant
 }
 
@@ -879,9 +907,9 @@ try {
     $expectedMedia = Test-InstallerIso $mountedIso.DriveLetter
     $partition = Prepare-UsbDisk $DiskNumber $UsbLabel $expectedDisk
     $usbDrive = "{0}:\" -f $partition.DriveLetter
-    Install-UsbBootCode $partition $expectedDisk (Join-Path $mountedIso.DriveLetter "winusb")
+    $volumeUuid = Install-UsbBootCode $partition $expectedDisk (Join-Path $mountedIso.DriveLetter "winusb")
     Assert-UsbDiskIdentity $DiskNumber $expectedDisk
-    Build-InstallerUsb $mountedIso.DriveLetter $usbDrive $WriterVariant $PresetBase64
+    Build-InstallerUsb $mountedIso.DriveLetter $usbDrive $WriterVariant $PresetBase64 $volumeUuid
     if (Get-Command Write-VolumeCache -ErrorAction SilentlyContinue) {
         Write-VolumeCache -DriveLetter $partition.DriveLetter -ErrorAction Stop | Out-Null
     }
