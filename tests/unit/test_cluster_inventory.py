@@ -70,6 +70,24 @@ class ClusterInventoryServiceTests(unittest.TestCase):
         self.assertEqual(payload["nodes"][0]["status"], "unreachable")
         self.assertEqual(payload["nodes"][0]["vm_count"], 1)
 
+    def test_migrated_guest_is_counted_once_and_removed_when_owner_deletes_it(self):
+        remote = {"local_member_name": "destination", "nodes": [{"name": "beagle-0"}],
+                  "vms": [{"vmid": 297, "node": "beagle-0"}]}
+        snapshots = [remote]
+        service = ClusterInventoryService(
+            build_vm_inventory=lambda: {"vms": [{"vmid": 297, "node": "destination"}]},
+            list_cluster_members=lambda: [{"name": "source", "local": True}, {"name": "destination"}],
+            list_remote_inventories=lambda: snapshots,
+            list_nodes_inventory=lambda: [{"name": "beagle-0"}], host_provider_kind="beagle",
+            service_name="test", utcnow=lambda: "now", version="test",
+        )
+        self.assertEqual(service.build_inventory()["vm_count"], 1)
+        snapshots.clear()
+        self.assertEqual(service.build_inventory()["vm_count"], 1)
+        remote["vms"].clear()
+        snapshots.append(remote)
+        self.assertEqual(service.build_inventory()["vm_count"], 0)
+
     def test_build_inventory_merges_remote_cluster_snapshots(self):
         service = ClusterInventoryService(
             build_vm_inventory=lambda: {

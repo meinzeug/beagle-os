@@ -103,6 +103,8 @@ class AuthzPolicyService:
                 return "provisioning:write"
             if route == "/api/v1/policies" or route.startswith("/api/v1/policies/"):
                 return "policy:write"
+            if re.fullmatch(r"/api/v1/vms/\d+/migration-registration", route):
+                return "cluster:write"
             if route.startswith("/api/v1/vms/") and (
                 route.endswith("/installer-prep")
                 or route.endswith("/actions")

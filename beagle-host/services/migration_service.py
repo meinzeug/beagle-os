@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Callable
 
 
@@ -19,7 +20,9 @@ class MigrationService:
         service_name: str,
         utcnow: Callable[[], str],
         version: str,
+        destination_registration: Callable[[int, str, str], AbstractContextManager] | None = None,
     ) -> None:
+        self._destination_registration = destination_registration or (lambda vmid, source, target: nullcontext())
         self._build_migration_uri = build_migration_uri
         self._find_vm = find_vm
         self._invalidate_vm_cache = invalidate_vm_cache
@@ -51,29 +54,18 @@ class MigrationService:
     @staticmethod
     def _supports_incremental_storage_copy_error(message: str) -> bool:
         text = str(message or "").lower()
-        return (
-            "unknown option" in text
-            or "unsupported" in text
-            or "copy-storage-inc" in text and "invalid" in text
-        )
+        detail = text.partition("): ")[2] or text
+        unsupported = any(reason in detail for reason in ("not supported", "unsupported", "unknown option", "invalid option"))
+        return unsupported and ("copy-storage-inc" in detail or "incremental storage migration" in detail)
 
     @staticmethod
     def _looks_like_qemu_ssh_deadlock_error(message: str) -> bool:
         text = str(message or "").lower()
-        indicators = (
-            "qemu+ssh",
-            "timed out",
-            "timeout",
-            "end of file",
-            "connection reset",
-            "connection closed",
-            "failed to connect",
-            "unable to read from monitor",
-            "migrate",
+        transport_errors = (
+            "timed out", "timeout", "end of file", "connection reset", "connection closed",
+            "failed to connect", "unable to read from monitor",
         )
-        hit_count = sum(1 for token in indicators if token in text)
-        # Require multiple weak indicators so normal provider errors are not mislabeled.
-        return hit_count >= 2 and ("qemu+ssh" in text or "migrate" in text)
+        return ("qemu+ssh" in text or "migrate" in text) and any(error in text for error in transport_errors)
 
     @staticmethod
     def _deadlock_guidance(*, source_node: str, target_node: str, copy_storage: bool) -> str:
@@ -116,7 +108,7 @@ class MigrationService:
             if not isinstance(item, dict):
                 continue
             normalized = self._normalize_node(item)
-            if not normalized["name"] or normalized["name"] == source_node:
+            if not normalized["name"] or normalized["name"] == source_node or item.get("local"):
                 continue
             if normalized["status"] != "online":
                 continue
@@ -160,6 +152,33 @@ class MigrationService:
 
         domain_name = self._libvirt_domain_name(int(vmid))
         destination_uri = self._build_migration_uri(source_node, normalized_target, int(vmid))
+        with self._destination_registration(int(vmid), source_node, normalized_target):
+            provider_result, storage_copy_mode = self._move_domain(
+                domain_name, destination_uri, source_node, normalized_target, live, copy_storage
+            )
+            self._persist_vm_node(int(vmid), source_node, normalized_target)
+        self._invalidate_vm_cache(int(vmid), source_node)
+        self._invalidate_vm_cache(int(vmid), normalized_target)
+
+        return self._envelope(
+            migration={
+                "vmid": int(vmid),
+                "source_node": source_node,
+                "target_node": normalized_target,
+                "live": bool(live),
+                "copy_storage": bool(copy_storage),
+                "copy_storage_mode": storage_copy_mode,
+                "domain_name": domain_name,
+                "destination_uri": destination_uri,
+                "requested_by": str(requester_identity or ""),
+                "provider_result": str(provider_result or ""),
+            }
+        )
+
+    def _move_domain(
+        self, domain_name: str, destination_uri: str, source_node: str,
+        normalized_target: str, live: bool, copy_storage: bool,
+    ) -> tuple[str, str]:
         command = ["migrate", "--persistent", "--undefinesource", "--verbose"]
         if live:
             command.append("--live")
@@ -199,21 +218,4 @@ class MigrationService:
                 target_node=normalized_target,
                 copy_storage=False,
             )
-        self._persist_vm_node(int(vmid), source_node, normalized_target)
-        self._invalidate_vm_cache(int(vmid), source_node)
-        self._invalidate_vm_cache(int(vmid), normalized_target)
-
-        return self._envelope(
-            migration={
-                "vmid": int(vmid),
-                "source_node": source_node,
-                "target_node": normalized_target,
-                "live": bool(live),
-                "copy_storage": bool(copy_storage),
-                "copy_storage_mode": storage_copy_mode,
-                "domain_name": domain_name,
-                "destination_uri": destination_uri,
-                "requested_by": str(requester_identity or ""),
-                "provider_result": str(provider_result or ""),
-            }
-        )
+        return provider_result, storage_copy_mode

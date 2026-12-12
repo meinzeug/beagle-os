@@ -509,3 +509,26 @@ def test_power_route_rejects_invalid_action() -> None:
 
     assert int(response["status"]) == 400
     assert response["payload"]["ok"] is False
+
+
+def test_migration_registration_route_and_former_owner_power_conflict():
+    from core.virtualization.errors import VmLocationConflict
+    from authz_policy import AuthzPolicyService
+
+    service, _ = _service()
+    path = "/api/v1/vms/100/migration-registration"
+    assert service.handles_path(path)
+    assert AuthzPolicyService.required_permission("POST", path) == "cluster:write"
+    calls = []
+    service._repair_migration = lambda *args: calls.append(args) or {"registered": True}
+    response = service.route_post(path, json_payload={"target_node": "b", "domain_uuid": "test"},
+                                  requester_identity="admin")
+    assert int(response["status"]) == 200 and calls == [(100, "b", "test")]
+
+    def former_owner(_vmid):
+        raise VmLocationConflict("VM is managed by b")
+
+    service._start_vm = former_owner
+    response = service.route_post("/api/v1/virtualization/vms/100/power", json_payload={"action": "start"},
+                                  requester_identity="admin")
+    assert int(response["status"]) == 409

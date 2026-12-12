@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import fcntl
+import inspect
 import json
 import os
 import re
@@ -10,11 +12,28 @@ import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from core.persistence.json_state_store import JsonStateStore
 from core.repository.vm_repository import VmRepository
+from core.virtualization.errors import VmLocationConflict
+
+
+def _local_vm_operation(method):
+    vmid_parameter = list(inspect.signature(method).parameters)[1]
+
+    @wraps(method)
+    def locked(provider, *args, **kwargs):
+        vmid = args[0] if args else kwargs[vmid_parameter]
+        # Migrations take this lock exclusively before collecting configuration
+        # and retain it until ownership has been persisted.
+        with provider.registration_lock(vmid, outgoing=True, shared=True):
+            return method(provider, *args, **kwargs)
+
+    return locked
 
 
 class BeagleHostProvider:
@@ -557,6 +576,202 @@ class BeagleHostProvider:
     def _write_vm_config(self, node: str, vmid: int, payload: dict[str, Any]) -> dict[str, Any]:
         return self._write_json_file(self._vm_config_path(node, vmid), payload)
 
+    def _incoming_path(self, vmid: int) -> Path:
+        return self._state_dir / "incoming-migrations" / f"{int(vmid)}.json"
+
+    def has_incoming_migration(self, vmid: int) -> bool:
+        return self._incoming_path(vmid).exists()
+
+    def _departure_path(self, vmid: int) -> Path:
+        return self._state_dir / "outgoing-migrations" / f"{int(vmid)}.json"
+
+    def _find_local_vm(self, vmid: int) -> dict[str, Any] | None:
+        departure = self.departure(vmid)
+        if departure:
+            raise VmLocationConflict(f"VM {vmid} is migrating or managed by {departure['target']}")
+        return self._find_vm(vmid)
+
+    def departure(self, vmid: int) -> dict[str, Any]:
+        try:
+            return JsonStateStore(self._departure_path(vmid), default_factory=dict).load()
+        except FileNotFoundError:
+            return {}  # Completed concurrently with the inventory read.
+
+    def record_departure(self, identity: dict[str, Any], source: str, *, repair: bool = False) -> None:
+        vmid = identity["vmid"]
+        with self.registration_lock(vmid):
+            if self.departure(vmid):
+                raise RuntimeError(f"VM {vmid} already has an outgoing migration")
+            JsonStateStore(self._departure_path(vmid), default_factory=dict).save(
+                {**identity, "source": source, "forwarded": False, "repair": repair}
+            )
+
+    def settle_departure(self, vmid: int, migration_id: str, *, forwarded: bool) -> None:
+        with self.registration_lock(vmid):
+            departure = self.departure(vmid)
+            if departure.get("migration_id") != migration_id:
+                return
+            if forwarded:
+                JsonStateStore(self._departure_path(vmid), default_factory=dict).save({**departure, "forwarded": True})
+            else:
+                self._departure_path(vmid).unlink()
+
+    def pending_departures(self):
+        for path in (self._state_dir / "outgoing-migrations").glob("*.json"):
+            offer = self.departure(int(path.stem))
+            if offer and not offer["forwarded"]:
+                yield offer
+
+    def migration_source_state(self, vmid: int, domain_uuid: str) -> str:
+        # Distinguish a missing domain from an unavailable libvirt daemon.
+        if self._libvirt_domain_name(vmid) not in self._run_virsh("list", "--all", "--name").splitlines():
+            return "absent"
+        if self._run_virsh("domuuid", self._libvirt_domain_name(vmid)).strip() != domain_uuid:
+            return "conflict"
+        if domain_uuid in self._run_virsh("list", "--inactive", "--uuid").splitlines():
+            return "idle"
+        job = self._run_virsh("domjobinfo", self._libvirt_domain_name(vmid))
+        return "idle" if re.search(r"^Job type:\s+None\s*$", job, re.I | re.M) else "busy"
+
+    @contextmanager
+    def registration_lock(self, vmid: int, *, outgoing: bool = False, blocking: bool = True, shared: bool = False):
+        # Locks are separate from atomically replaced JSON files.
+        directory = self._state_dir / "registration-locks"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        suffix = "-outgoing" if outgoing else ""
+        with (directory / f"{int(vmid)}{suffix}.lock").open("a") as lock:
+            mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+            fcntl.flock(lock, mode if blocking else mode | fcntl.LOCK_NB)
+            yield
+
+    def _migration_metadata(self, vmid: int, record: dict[str, Any], domain_uuid: str) -> dict[str, Any]:
+        config = JsonStateStore(self._vm_config_path(record["node"], vmid), default_factory=dict).load()
+        if not isinstance(config, dict) or not config:
+            raise RuntimeError(f"VM {vmid} is missing its provider configuration")
+        return {"vmid": vmid, "domain_uuid": domain_uuid, "record": record, "config": config}
+
+    def migration_registration(self, vmid: int) -> dict[str, Any]:
+        record = self._find_local_vm(vmid)
+        if record is None:
+            raise RuntimeError(f"VM {vmid} is missing from the source inventory")
+        domain_uuid = str(uuid.UUID(self._run_virsh("domuuid", self._libvirt_domain_name(vmid)).strip()))
+        return self._migration_metadata(vmid, record, domain_uuid)
+
+    def prior_migration_registration(self, vmid: int, target: str, domain_uuid: str) -> dict[str, Any]:
+        record = self._find_vm(vmid)
+        if record is None or record["node"] != target:
+            raise ValueError(f"VM {vmid} has no recorded migration to {target}")
+        if self.migration_source_state(vmid, domain_uuid) != "absent":
+            raise ValueError(f"VM {vmid} still has a source domain")
+        return self._migration_metadata(vmid, record, domain_uuid)
+
+    def _can_replace_location(self, record, source: str, target: str, domain_uuid: str) -> bool:
+        if record is None:
+            return True
+        departure = self.departure(record["vmid"])
+        if departure:
+            # The guest can return via a third cluster member. Its UUID still
+            # has to match the guest which originally left this host.
+            return record["node"] == departure["target"] and departure["domain_uuid"] == domain_uuid
+        return record["node"] == source and record["node"] not in {target, self._default_node_name}
+
+    def _require_persistent_domain(self, vmid: int, domain_uuid: str) -> None:
+        if self._libvirt_domain_uuid(vmid) != domain_uuid:
+            raise RuntimeError("The destination domain does not match the confirmed migration UUID")
+        if domain_uuid not in self._run_virsh("list", "--all", "--persistent", "--uuid").splitlines():
+            raise RuntimeError("The destination domain is not persistent")
+
+    def inspect_migration_repair(self, vmid: int, source: str, target: str, domain_uuid: str) -> str:
+        with self.registration_lock(vmid):
+            self._require_persistent_domain(vmid, domain_uuid)
+            record = self._find_vm(vmid)
+            if self._can_replace_location(record, source, target, domain_uuid):
+                return ""
+            receipt = self._read_vm_config(target, vmid).get("beagle-migration-registration", {})
+            if record["node"] == target and receipt.get("source") == source and receipt.get("uuid") == domain_uuid:
+                return receipt["migration_id"]
+            raise RuntimeError("Destination already has a separately managed VM")
+
+    def stage_migration(self, source: str, target: str, transfer: dict[str, Any], *, repair: bool = False) -> None:
+        vmid = int(transfer["vmid"])
+        domain_uuid = str(uuid.UUID(transfer["domain_uuid"]))
+        migration_id = str(uuid.UUID(transfer["migration_id"]))
+        if not target or target in {".", ".."} or Path(target).name != target:
+            raise ValueError("Invalid destination node")
+        if not isinstance(transfer.get("record"), dict):
+            raise ValueError("Invalid incoming VM inventory record")
+        if vmid < 1 or not isinstance(transfer.get("config"), dict) or not transfer["config"]:
+            raise ValueError("Invalid incoming VM configuration")
+        record = self._normalize_vm_record(transfer["record"])
+        if record["vmid"] != vmid or int(transfer["config"].get("vmid", vmid)) != vmid:
+            raise ValueError("Incoming VM identity does not match its configuration")
+        record["node"] = target
+        config = {**transfer["config"], "node": target, "vmid": vmid}
+        with self.registration_lock(vmid):
+            store = JsonStateStore(self._incoming_path(vmid), default_factory=dict)
+            pending = store.load()
+            if pending and (pending["source"], pending["domain_uuid"], pending["target"]) != (source, domain_uuid, target):
+                raise RuntimeError(f"VM {vmid} is reserved for another migration")
+            existing = self._find_vm(vmid)
+            if not self._can_replace_location(existing, source, target, domain_uuid):
+                raise RuntimeError(f"VM {vmid} already exists in the destination inventory")
+            names = self._run_virsh("list", "--all", "--name").splitlines()
+            if repair:
+                self._require_persistent_domain(vmid, domain_uuid)
+            elif self._libvirt_domain_name(vmid) in names:
+                raise RuntimeError(f"VM {vmid} already has a destination domain")
+            store.save({"source": source, "target": target, "domain_uuid": domain_uuid, "migration_id": migration_id,
+                        "record": record, "config": config})
+
+    def finish_migration(self, vmid: int, *, source: str, domain_uuid: str, migration_id: str, cancel: bool = False) -> bool:
+        with self.registration_lock(vmid):
+            path = self._incoming_path(vmid)
+            if not path.exists():
+                existing = self._find_vm(vmid)
+                if existing and self._libvirt_domain_uuid(vmid) == domain_uuid:
+                    config = self._read_vm_config(existing["node"], vmid)
+                    return config.get("beagle-migration-registration") == {"source": source, "uuid": domain_uuid, "migration_id": migration_id}
+                return False
+            offer = JsonStateStore(path, default_factory=dict).load()
+            if (source, domain_uuid, migration_id) != (offer["source"], offer["domain_uuid"], offer["migration_id"]):
+                raise RuntimeError("Incoming migration belongs to a different source or domain")
+            # A transient domain can exist during a migration which later fails.
+            persistent = self._run_virsh("list", "--all", "--persistent", "--uuid").splitlines()
+            if domain_uuid not in persistent:
+                if cancel and self._libvirt_domain_name(vmid) not in self._run_virsh("list", "--all", "--name").splitlines():
+                    path.unlink()
+                return False
+            if self._libvirt_domain_uuid(vmid) != domain_uuid:
+                raise RuntimeError("Destination domain name and UUID do not match")
+            existing = self._find_vm(vmid)
+            receipt = {"source": source, "uuid": domain_uuid, "migration_id": migration_id}
+            config_path = self._vm_config_path(offer["target"], vmid)
+            retry = (existing and existing["node"] == offer["target"] and
+                     self._read_vm_config(offer["target"], vmid).get("beagle-migration-registration") == receipt)
+            if not retry and not self._can_replace_location(existing, source, offer["target"], domain_uuid):
+                raise RuntimeError(f"VM {vmid} already belongs to another node")
+            config = {**offer["config"], "beagle-migration-registration": receipt}
+            # Write configuration before making the VM visible in the registry.
+            JsonStateStore(config_path, default_factory=dict).save(config)
+            record = offer["record"]
+            running = self._libvirt_domain_running(vmid)
+            if running is not None:
+                record["status"] = "running" if running else "stopped"
+            self._replace_vm(record, create=existing is None)
+            # A VM which has returned is locally managed again.
+            self._departure_path(vmid).unlink(missing_ok=True)
+            path.unlink()
+            return True
+
+    def pending_migrations(self):
+        for path in (self._state_dir / "incoming-migrations").glob("*.json"):
+            try:
+                offer = JsonStateStore(path, default_factory=dict).load()
+            except FileNotFoundError:
+                continue
+            if offer:
+                yield int(path.stem), offer["source"], offer["domain_uuid"], offer["migration_id"]
+
     def _read_guest_interfaces(self, vmid: int) -> list[dict[str, Any]]:
         payload = self._read_json_file(self._guest_interfaces_path(vmid), [])
         return payload if isinstance(payload, list) else []
@@ -603,6 +818,7 @@ class BeagleHostProvider:
             capture_output=True,
             text=True,
             input=input_data,
+            env={**os.environ, "LC_ALL": "C"},
             timeout=120,
         )
         if result.returncode != 0:
@@ -1139,7 +1355,8 @@ class BeagleHostProvider:
 
     def next_vmid(self) -> int:
         existing = [int(item.get("vmid", 0) or 0) for item in self._load_vms()]
-        return max([99, *existing]) + 1
+        reserved = [offer[0] for offer in self.pending_migrations()]
+        return max([99, *existing, *reserved]) + 1
 
     def list_storage_inventory(self) -> list[dict[str, Any]]:
         return self._load_storage()
@@ -1226,7 +1443,12 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> str:
         del timeout
-        normalized = self._option_dict(options)
+        with self.registration_lock(vmid):
+            if self._incoming_path(vmid).exists():
+                raise RuntimeError(f"VM {vmid} is reserved for an incoming migration")
+            return self._create_vm_record(vmid, self._option_dict(options))
+
+    def _create_vm_record(self, vmid: int, normalized: dict[str, Any]) -> str:
         if self._find_vm(vmid) is not None:
             raise RuntimeError(f"VM {int(vmid)} already exists in beagle provider state")
         node = str(normalized.get("node") or self._default_node_name).strip() or self._default_node_name
@@ -1259,6 +1481,7 @@ class BeagleHostProvider:
         )
         return f"created beagle skeleton vm {int(vmid)} on {node}"
 
+    @_local_vm_operation
     def set_vm_options(
         self,
         vmid: int,
@@ -1267,7 +1490,7 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> str:
         del timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         normalized = self._option_dict(options)
@@ -1287,6 +1510,7 @@ class BeagleHostProvider:
         self._replace_vm(record)
         return f"updated beagle skeleton vm {int(vmid)} options"
 
+    @_local_vm_operation
     def delete_vm_options(
         self,
         vmid: int,
@@ -1295,7 +1519,7 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> None:
         del timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
@@ -1308,6 +1532,7 @@ class BeagleHostProvider:
             config.pop(normalized_name.replace("-", "_"), None)
         self._write_vm_config(node, vmid, config)
 
+    @_local_vm_operation
     def delete_vm(
         self,
         vmid: int,
@@ -1316,7 +1541,7 @@ class BeagleHostProvider:
     ) -> str:
         del timeout
         target_vmid = int(vmid)
-        record = self._find_vm(target_vmid)
+        record = self._find_local_vm(target_vmid)
         if record is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
         node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
@@ -1363,6 +1588,7 @@ class BeagleHostProvider:
 
         return f"deleted beagle vm {target_vmid}"
 
+    @_local_vm_operation
     def set_vm_description(
         self,
         vmid: int,
@@ -1371,7 +1597,7 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> str:
         del timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
@@ -1434,7 +1660,7 @@ class BeagleHostProvider:
         if not self._libvirt_network_exists("beagle"):
             return ""
         config: dict[str, Any] = {}
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is not None:
             node = str(record.get("node") or self._default_node_name).strip() or self._default_node_name
             try:
@@ -1477,6 +1703,7 @@ class BeagleHostProvider:
                 continue
         return ip
 
+    @_local_vm_operation
     def start_vm(
         self,
         vmid: int,
@@ -1484,7 +1711,7 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> str:
         del timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         if self._libvirt_enabled():
@@ -1521,6 +1748,7 @@ class BeagleHostProvider:
         self._replace_vm(record)
         return f"started beagle vm {int(vmid)}"
 
+    @_local_vm_operation
     def reboot_vm(
         self,
         vmid: int,
@@ -1528,7 +1756,7 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> str:
         del timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         if self._libvirt_enabled() and self._libvirt_domain_exists(vmid):
@@ -1541,6 +1769,7 @@ class BeagleHostProvider:
         self._write_vm_config(node, vmid, config)
         return f"rebooted beagle vm {int(vmid)}"
 
+    @_local_vm_operation
     def stop_vm(
         self,
         vmid: int,
@@ -1549,7 +1778,7 @@ class BeagleHostProvider:
         timeout: float | None | object = None,
     ) -> str:
         del skiplock, timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         if self._libvirt_enabled() and self._libvirt_domain_exists(vmid):
@@ -1561,6 +1790,7 @@ class BeagleHostProvider:
         self._replace_vm(record)
         return f"stopped beagle vm {int(vmid)}"
 
+    @_local_vm_operation
     def resume_vm(
         self,
         vmid: int,
@@ -1569,7 +1799,7 @@ class BeagleHostProvider:
     ) -> str:
         """Resume a paused/suspended VM. Handles the case where QEMU -S flag leaves VMs paused."""
         del timeout
-        record = self._find_vm(vmid)
+        record = self._find_local_vm(vmid)
         if record is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         if self._libvirt_enabled() and self._libvirt_domain_exists(vmid):
@@ -1584,6 +1814,7 @@ class BeagleHostProvider:
                 pass
         return f"resumed beagle vm {int(vmid)}"
 
+    @_local_vm_operation
     def guest_exec_bash(
         self,
         vmid: int,
@@ -1594,7 +1825,7 @@ class BeagleHostProvider:
     ) -> dict[str, Any]:
         del request_timeout
         target_vmid = int(vmid)
-        if self._find_vm(target_vmid) is None:
+        if self._find_local_vm(target_vmid) is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
 
         if self._libvirt_enabled():
@@ -1704,13 +1935,14 @@ class BeagleHostProvider:
 
         return exitcode, _decode(last_status.get("out-data")), _decode(last_status.get("err-data"))
 
+    @_local_vm_operation
     def schedule_vm_restart_after_stop(
         self,
         vmid: int,
         *,
         wait_timeout_seconds: int,
     ) -> int:
-        if self._find_vm(vmid) is None:
+        if self._find_local_vm(vmid) is None:
             raise RuntimeError(f"VM {int(vmid)} not found in beagle provider state")
         pid = self._next_counter(f"scheduled-restart-{int(vmid)}")
         self._write_json_file(
@@ -1725,6 +1957,7 @@ class BeagleHostProvider:
         )
         return pid
 
+    @_local_vm_operation
     def snapshot_vm(
         self,
         vmid: int,
@@ -1735,7 +1968,7 @@ class BeagleHostProvider:
     ) -> str:
         del timeout
         target_vmid = int(vmid)
-        record = self._find_vm(target_vmid)
+        record = self._find_local_vm(target_vmid)
         if record is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
         snap_name = str(snapshot_name or "").strip() or f"snap-{int(time.time())}"
@@ -1788,6 +2021,7 @@ class BeagleHostProvider:
 
         return f"created snapshot {snap_name} for beagle vm {target_vmid}"
 
+    @_local_vm_operation
     def delete_vm_snapshot(
         self,
         vmid: int,
@@ -1797,7 +2031,7 @@ class BeagleHostProvider:
     ) -> str:
         del timeout
         target_vmid = int(vmid)
-        record = self._find_vm(target_vmid)
+        record = self._find_local_vm(target_vmid)
         if record is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
 
@@ -1835,6 +2069,7 @@ class BeagleHostProvider:
         self._write_vm_config(node, target_vmid, config)
         return f"deleted snapshot {snap_name} for beagle vm {target_vmid}"
 
+    @_local_vm_operation
     def reset_vm_to_snapshot(
         self,
         vmid: int,
@@ -1844,7 +2079,7 @@ class BeagleHostProvider:
     ) -> str:
         del timeout
         target_vmid = int(vmid)
-        record = self._find_vm(target_vmid)
+        record = self._find_local_vm(target_vmid)
         if record is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
 
@@ -1880,6 +2115,7 @@ class BeagleHostProvider:
         self._replace_vm(record)
         return f"reset beagle vm {target_vmid} to snapshot {snap_name}"
 
+    @_local_vm_operation
     def clone_vm(
         self,
         source_vmid: int,
@@ -1891,7 +2127,7 @@ class BeagleHostProvider:
         del timeout
         src_vmid = int(source_vmid)
         dst_vmid = int(target_vmid)
-        source_record = self._find_vm(src_vmid)
+        source_record = self._find_local_vm(src_vmid)
         if source_record is None:
             raise RuntimeError(f"VM {src_vmid} not found in beagle provider state")
         if self._find_vm(dst_vmid) is not None:
@@ -1936,7 +2172,7 @@ class BeagleHostProvider:
     ) -> dict[str, Any]:
         del timeout
         target_vmid = int(vmid)
-        if self._find_vm(target_vmid) is None:
+        if self._find_local_vm(target_vmid) is None:
             raise RuntimeError(f"VM {target_vmid} not found in beagle provider state")
 
         response: dict[str, Any] = {

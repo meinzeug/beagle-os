@@ -46,3 +46,55 @@ Für jeden Messpunkt schickte der Client einen Farbwechsel an ein Fenster auf B.
 Der Ping-Test umfasste pro Richtung und Pfad 100 Antworten. A → B ergab direkt 0,334 ms Median und im Tunnel 0,506 ms. B → A ergab direkt 0,272 ms und im Tunnel 0,464 ms. Der zusätzliche Median verfehlte in beiden Richtungen das Ziel von 0,01 ms. Die Streuung der Desktopmessung lässt keine Aussage auf 0,1 ms Genauigkeit zu.
 
 Beide Testserver, beide primären IPv4-Adressen, die Lab-Firewall und der Lab-SSH-Schlüssel wurden gelöscht. Eine Einzelabfrage jeder Ressourcen-ID ergab anschließend HTTP 404. Der Hardwaretest nutzte den bestehenden Dedicated Server. Für diesen Durchlauf wurde kein Börsenserver bestellt.
+
+## Nachtest des Zielinventars und Reparatur älterer Migrationen
+
+Zwei weitere CPX22 in Helsinki führten dieselbe CirrOS-Test-VM 297 mit libvirt
+und QEMU aus. Beide Control Planes nutzten aktuelle Programmdateien auf einer
+Installation mit den veröffentlichten 8.3.19-Artefakten. Die Gast-CPU lief auf
+diesen Cloud-Hosts mit Softwareemulation. Die Abnahme erfasste die normalen
+VM- und Cluster-Endpunkte über den authentifizierten Dashboard-Zugang.
+
+Beim Umzug auf eine leere Zielablage beantwortete libvirt die inkrementelle
+Kopie mit `pre-creation of storage target for incremental storage migration
+... is not supported`. Der Operatorpfad wechselte anschließend auf
+`--copy-storage-all`. Bei der Wiederholung fiel außerdem eine Besonderheit
+des Labors auf. Der Release-Updater hatte die Kandidatenprogramme durch die
+installierte Version ersetzt. Der Gast lief bereits auf A, während nur B den
+Standort gespeichert hatte. Für die weiteren Versuche blieben beide Testhosts
+auf dem Kandidatenstand. Die Prüfsummen der geladenen Programmdateien wurden
+vor dem Start der Dienste verglichen.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Bestehende Fehlmigration | Alte Standortangabe auf B, laufende persistente Domäne auf A. Nach zweimaligem Aufruf der Registrierungsreparatur enthielt A genau einen lokalen Eintrag. Der Gast lief weiter. |
+| Rückmigration A → B und erneuter Umzug B → A | Die Dashboard-API bestätigte die Live-Migrationen. Die Domänen-UUID blieb erhalten. Nur der jeweilige Zielhost hatte eine definierte Domäne. |
+| Cluster-Inventar | Beide Hosts zählten nach jedem Umzug genau eine VM auf dem Ziel und null auf dem bisherigen Host. |
+| Ressourcen und Bedienung | Name, 2048 MiB konfigurierte RAM-Zuteilung, zwei konfigurierte vCPUs und die Desktop-/Miet-Tags blieben erhalten. Der Zielhost bestätigte den Start für den laufenden Gast. Ein Startversuch am früheren Host endete mit HTTP 409. Dort entstand keine zweite Domäne. |
+
+Bei einer Migration reserviert der Zielhost die VM-ID vor dem Aufruf von
+libvirt. Die Registrierung wird erst sichtbar, wenn eine persistente Domäne mit
+genau dem erwarteten Namen und der erwarteten UUID existiert. Die beiden Hosts
+speichern ihre Übergabe auf Disk. Nach einem Dienstneustart kann der Abgleich
+fortgesetzt werden. Der frühere Host behält die Standortangabe für das
+Dashboard und sperrt lokale Änderungen für diesen Gast.
+
+### Bereits migrierten Gast im Zielinventar wiederherstellen
+
+Auf dem Zielhost mit `virsh domuuid beagle-<VMID>` die UUID des laufenden
+oder ausgeschalteten persistenten Gastes ablesen. Der bisherige Host muss
+bereits den Zielknoten in seiner VM-Konfiguration führen. Auf dem bisherigen
+Host mit einer Dashboard-Sitzung mit `cluster:write` folgenden Endpunkt aufrufen.
+
+```http
+POST /api/v1/vms/<VMID>/migration-registration
+Content-Type: application/json
+
+{"target_node":"<Clustername des Ziels>","domain_uuid":"<auf dem Ziel abgelesene UUID>"}
+```
+
+Der Aufruf prüft die Anmeldung des Peers, die alte Standortangabe, das Fehlen
+der Domäne an der Quelle und die Identität am Ziel. Bei Erfolg liefert er
+`registration.registered=true`. Der Aufruf lässt sich mit derselben UUID
+wiederholen. Anschließend auf beiden Hosts das VM-Inventar und die Zähler pro
+Knoten prüfen.

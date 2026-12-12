@@ -1,0 +1,275 @@
+"""Two provider stores and libvirt ownership changes, with RPC delivery controlled by the test."""
+import sys
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "beagle-host" / subdir) for subdir in ("providers", "services")]
+from beagle_host_provider import BeagleHostProvider
+from cluster_rpc import ClusterRpcError
+from migration_registration import MigrationRegistrationService
+from core.persistence.sqlite_db import BeagleDb
+from core.repository.vm_repository import VmRepository
+
+VMID = 297
+UUID = str(uuid.UUID(int=297))
+
+
+class Host:
+    def __init__(self, path, name, peer_name):
+        self.name = name
+        self.guest = ""
+        self.persistent = True
+        self.available = True
+        self.drop_finish = False
+        path.mkdir()
+        db = BeagleDb(path / "state.db")
+        db.migrate(ROOT / "core/persistence/migrations")
+        self.repo = VmRepository(db)
+        self.provider = BeagleHostProvider(state_dir=str(path), vm_repository=self.repo)
+        self.provider._run_virsh = self.virsh
+        self.members = SimpleNamespace(local_member=lambda: {"name": name},
+                                       remote_members=lambda: [{"name": peer_name, "rpc_url": peer_name}])
+        self.service = self.new_service()
+        self.peer = None
+
+    def new_service(self):
+        service = MigrationRegistrationService(
+            provider=self.provider, membership=self.members, credentials=lambda: ("cert", "key", "ca"),
+            persist_location=self.persist, invalidate=Mock(), request=self.request,
+        )
+        service.schedule_recovery = Mock()
+        return service
+
+    def virsh(self, *args):
+        if args == ("list", "--all", "--name"):
+            return f"beagle-{VMID}" if self.guest else ""
+        if args == ("list", "--all", "--persistent", "--uuid"):
+            return self.guest if self.persistent else ""
+        if args == ("list", "--inactive", "--uuid"):
+            return ""
+        if args[:1] == ("domuuid",) and self.guest:
+            return self.guest
+        if args[:1] == ("domstate",) and self.guest:
+            return "running"
+        if args[:1] == ("domjobinfo",) and self.guest:
+            return "Job type:      None"
+        raise RuntimeError(f"No domain for {args}")
+
+    def persist(self, vmid, source, target):
+        record = self.provider._find_vm(vmid)
+        if record["node"] != target:
+            config = self.provider.get_vm_config(source, vmid)
+            self.provider._write_vm_config(target, vmid, {**config, "node": target})
+            self.provider._replace_vm({**record, "node": target})
+
+    def request(self, **args):
+        if not self.peer.available:
+            raise ClusterRpcError("Disconnected")
+        assert args["url"] == self.peer.name
+        assert args["method"] == "cluster.vm.migration-registration"
+        result = self.peer.service.receive(args["params"], SimpleNamespace(common_name=self.name))
+        if self.drop_finish and args["params"]["operation"] == "finish":
+            raise ClusterRpcError("Lost reply")
+        return {"result": result}
+
+    @contextmanager
+    def migration(self):
+        source_node = self.provider._find_vm(VMID)["node"]
+        with self.service.transfer(VMID, source_node, self.peer.name):
+            yield
+            self.guest, self.peer.guest = "", self.guest
+            self.persist(VMID, source_node, self.peer.name)
+
+
+@pytest.fixture
+def hosts(tmp_path):
+    a = Host(tmp_path / "source", "node-a", "node-b")
+    b = Host(tmp_path / "destination", "node-b", "node-a")
+    a.peer, b.peer = b, a
+    a.guest = UUID
+    a.provider.create_vm(VMID, {"node": "beagle-0", "name": "desktop", "tags": "pool-gold",
+                                "status": "running", "memory": 1792})
+    return a, b
+
+
+def test_transfer_preserves_config_reserves_id_and_allows_reverse_migration(hosts):
+    a, b = hosts
+    with a.migration():
+        assert b.provider.next_vmid() == VMID + 1
+        assert b.provider.list_vms() == []
+        with pytest.raises(RuntimeError, match="reserved"):
+            b.provider.create_vm(VMID, {})
+    assert b.repo.get(VMID)["node"] == "node-b"
+    assert b.provider.get_vm_config("node-b", VMID)["memory"] == 1792
+    assert b.provider.list_vms()[0]["tags"] == "pool-gold"
+    with pytest.raises(RuntimeError, match="node-b"):
+        a.provider.start_vm(VMID)
+    with pytest.raises(RuntimeError, match="node-b"):
+        a.provider.delete_vm(VMID)
+    with b.migration():
+        pass
+    assert a.provider.departure(VMID) == {}
+    assert a.repo.get(VMID)["node"] == "node-a"
+    assert a.provider.get_vm_config("node-a", VMID)["memory"] == 1792
+
+
+def test_lost_finish_reply_is_idempotent_after_restart(hosts):
+    a, b = hosts
+    a.drop_finish = True
+    with pytest.raises(RuntimeError, match="confirmation is pending"), a.migration():
+        pass
+    assert b.repo.get(VMID) is not None
+    a.drop_finish = False
+    a.new_service()._recover()
+    assert a.provider.departure(VMID)["forwarded"]
+    assert len(b.provider.list_vms()) == 1
+
+
+def test_recover_after_virsh_finished_before_source_metadata_write(hosts):
+    a, b = hosts
+    with a.service.transfer(VMID, "beagle-0", "node-b"):
+        a.guest, b.guest = "", UUID
+        # The destination listener restarts before the caller gets to persist ownership.
+        b.new_service()._recover()
+        assert b.repo.get(VMID)["node"] == "node-b"
+        a.persist(VMID, "beagle-0", "node-b")
+    assert a.provider.departure(VMID)["forwarded"]
+
+
+def test_both_listeners_recover_after_worker_termination(hosts):
+    a, b = hosts
+    data = a.provider.migration_registration(VMID)
+    identity = dict(vmid=VMID, target=b.name, domain_uuid=UUID, migration_id=str(uuid.uuid4()))
+    a.provider.record_departure(identity, "beagle-0")
+    b.provider.stage_migration(a.name, b.name, {**data, **identity})
+    a.guest, b.guest = "", UUID
+    a.new_service()._recover()
+    assert a.repo.get(VMID)["node"] == b.name
+    assert a.provider.departure(VMID)["forwarded"]
+    assert b.repo.get(VMID)["node"] == b.name
+    b.new_service()._recover()
+    assert not list(b.provider.pending_migrations())
+
+
+def test_failed_migration_releases_reservation_and_source(hosts):
+    a, b = hosts
+    with pytest.raises(RuntimeError, match="storage"), a.migration():
+        raise RuntimeError("storage unavailable")
+    assert a.provider.departure(VMID) == {}
+    assert not b.provider.has_incoming_migration(VMID)
+    assert a.guest == UUID
+
+
+def test_transient_or_unrelated_domain_is_never_imported(hosts):
+    a, b = hosts
+    with a.migration():
+        b.guest, b.persistent = UUID, False
+        b.service._recover()
+        assert b.repo.get(VMID) is None
+        b.guest, b.persistent = str(uuid.uuid4()), True
+        b.service._recover()
+        assert b.repo.get(VMID) is None
+        b.guest = ""
+
+
+def test_unreachable_or_conflicting_peer_prevents_virsh_move(hosts):
+    a, b = hosts
+    b.available = False
+    with pytest.raises(ClusterRpcError), a.migration():
+        pytest.fail("migration started without its destination")
+    b.available = True
+    b.provider.create_vm(VMID, {"node": b.name, "name": "existing-guest"})
+    with pytest.raises(RuntimeError, match="already exists"), a.migration():
+        pytest.fail("migration overwrote a local registration")
+    assert not a.provider.departure(VMID)
+    assert b.repo.get(VMID)["name"] == "existing-guest"
+
+
+def test_orphaned_offer_released_only_after_source_confirms_ownership(hosts):
+    a, b = hosts
+    data = a.provider.migration_registration(VMID)
+    b.provider.stage_migration(a.name, b.name, {**data, "migration_id": str(uuid.uuid4())})
+    a.available = False
+    b.service._recover()
+    assert b.provider.has_incoming_migration(VMID)
+    a.available = True
+    b.service._recover()
+    assert not b.provider.has_incoming_migration(VMID)
+
+
+def test_rpc_rejects_nonmember_and_wrong_recipient(hosts):
+    a, b = hosts
+    with pytest.raises(ValueError, match="current remote"):
+        b.service.receive({}, SimpleNamespace(common_name="other"))
+    with pytest.raises(ValueError, match="different cluster"):
+        b.service.receive({"target": "other"}, SimpleNamespace(common_name=a.name))
+
+
+def test_repair_legacy_migration_requires_both_hosts_and_exact_domain_identity(hosts):
+    a, b = hosts
+    a.guest, b.guest = "", UUID
+    a.persist(VMID, "beagle-0", b.name)
+    with pytest.raises(RuntimeError, match="confirmed migration UUID"):
+        a.service.repair(VMID, b.name, str(uuid.uuid4()))
+    assert not a.provider.departure(VMID)
+    assert b.repo.get(VMID) is None
+    b.available = False
+    with pytest.raises(ClusterRpcError):
+        a.service.repair(VMID, b.name, UUID)
+    assert not a.provider.departure(VMID)
+    b.available = True
+    assert a.service.repair(VMID, b.name, UUID)["registered"]
+    assert a.service.repair(VMID, b.name, UUID)["registered"]
+    assert b.repo.get(VMID)["node"] == b.name
+    assert b.provider.get_vm_config(b.name, VMID)["memory"] == 1792
+    assert a.provider.departure(VMID)["forwarded"]
+    assert b.guest == UUID
+
+
+def test_repair_rejects_an_independently_registered_destination(hosts):
+    a, b = hosts
+    a.guest, b.guest = "", UUID
+    a.persist(VMID, "beagle-0", b.name)
+    b.provider.create_vm(VMID, {"node": b.name, "name": "unrelated"})
+    with pytest.raises(RuntimeError, match="separately managed"):
+        a.service.repair(VMID, b.name, UUID)
+    assert b.repo.get(VMID)["name"] == "unrelated"
+
+
+def test_migration_waits_for_inflight_source_configuration_change(hosts, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    a, b = hosts
+    entered, finish = Event(), Event()
+    write = a.provider._write_vm_config
+
+    def slow_write(node, vmid, config):
+        entered.set()
+        assert finish.wait(5)
+        return write(node, vmid, config)
+
+    monkeypatch.setattr(a.provider, "_write_vm_config", slow_write)
+
+    def move():
+        with a.migration():
+            pass
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        edit = workers.submit(a.provider.set_vm_options, vmid=VMID, options={"memory": 3008})
+        assert entered.wait(5)
+        migrating = workers.submit(move)
+        try:
+            assert not migrating.done()
+            assert not b.provider.has_incoming_migration(VMID)
+        finally:
+            finish.set()
+        edit.result(5)
+        migrating.result(5)
+    assert b.provider.get_vm_config(b.name, VMID)["memory"] == 3008

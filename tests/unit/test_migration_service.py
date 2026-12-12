@@ -180,3 +180,29 @@ def test_migrate_vm_non_deadlock_error_is_preserved() -> None:
         assert text == "permission denied"
     else:
         raise AssertionError("expected provider error")
+
+
+def test_target_filter_handles_two_hosts_with_the_same_provider_alias():
+    service, _ = _service(vm=_Vm(101, "beagle-0", "running"), nodes=[
+        {"name": "node-a", "provider_node_name": "beagle-0", "status": "online", "local": True},
+        {"name": "node-b", "provider_node_name": "beagle-0", "status": "online"},
+    ])
+    assert service.list_target_nodes(101) == [{"name": "node-b", "status": "online"}]
+
+
+def test_empty_target_pool_falls_back_to_full_copy_without_a_transport_warning():
+    calls = []
+
+    def virsh(command):
+        calls.append(command)
+        if "--copy-storage-inc" in command:
+            raise RuntimeError("virsh migrate --copy-storage-inc beagle-101 qemu+ssh://node-b/system failed (rc=1): "
+                               "error: Operation not supported: pre-creation of storage target for incremental storage "
+                               "migration of disk 'vda' is not supported")
+        return "ok"
+
+    payload = _service_with_virsh_calls(virsh).migrate_vm(101, target_node="node-b", copy_storage=True)
+    assert "--copy-storage-all" in calls[1]
+    assert payload["migration"]["copy_storage_mode"] == "all"
+    assert not MigrationService._looks_like_qemu_ssh_deadlock_error(
+        "virsh migrate beagle-101 qemu+ssh://node-b/system failed (rc=1): permission denied")

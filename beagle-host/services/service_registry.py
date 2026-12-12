@@ -78,6 +78,7 @@ from maintenance_service import MaintenanceService
 from mdm_policy_service import MDMPolicyService
 from metadata_support import MetadataSupportService
 from migration_service import MigrationService
+from migration_registration import MigrationRegistrationService
 from oidc_service import OidcService
 from persistence_support import PersistenceSupportService
 from policy_normalization import PolicyNormalizationService
@@ -3285,6 +3286,19 @@ def _cluster_remote_snapshots() -> list[dict[str, Any]]:
     return snapshots
 
 
+MIGRATION_REGISTRATION: MigrationRegistrationService | None = None
+
+
+def migration_registration_service() -> MigrationRegistrationService:
+    global MIGRATION_REGISTRATION
+    if MIGRATION_REGISTRATION is None:
+        MIGRATION_REGISTRATION = MigrationRegistrationService(
+            provider=HOST_PROVIDER, membership=cluster_membership_service(),
+            credentials=_cluster_local_rpc_credentials, invalidate=invalidate_vm_cache, persist_location=persist_vm_node,
+        )
+    return MIGRATION_REGISTRATION
+
+
 def ensure_cluster_rpc_listener() -> None:
     global CLUSTER_RPC_SERVER, CLUSTER_RPC_THREAD
     if CLUSTER_RPC_SERVER is not None:
@@ -3294,6 +3308,10 @@ def ensure_cluster_rpc_listener() -> None:
         return
     cert_path, key_path, ca_cert_path = credentials
     rpc = ClusterRpcService(node_name=CLUSTER_NODE_NAME)
+    if hasattr(HOST_PROVIDER, "stage_migration"):
+        registration = migration_registration_service()
+        rpc.register_method("cluster.vm.migration-registration", registration.receive)
+        registration.schedule_recovery()
     rpc.register_method("cluster.ping", lambda params, peer: {"node": CLUSTER_NODE_NAME, "peer": peer.common_name})
     rpc.register_method("cluster.inventory.snapshot", lambda params, peer: build_cluster_inventory_snapshot())
     rpc.register_method(
@@ -3348,6 +3366,9 @@ def persist_vm_node(vmid: int, source_node: str, target_node: str) -> None:
     if not source or not target:
         raise RuntimeError("source and target node are required")
 
+    if vm.node == target:
+        return  # Already persisted before a lost destination acknowledgement.
+
     config = HOST_PROVIDER.get_vm_config(source, int(vmid))
     if not isinstance(config, dict):
         config = {}
@@ -3358,14 +3379,6 @@ def persist_vm_node(vmid: int, source_node: str, target_node: str) -> None:
     vm_config_path = getattr(HOST_PROVIDER, "_vm_config_path", None)
     if callable(write_vm_config):
         write_vm_config(target, int(vmid), config)
-    if callable(vm_config_path):
-        old_path = Path(vm_config_path(source, int(vmid)))
-        new_path = Path(vm_config_path(target, int(vmid)))
-        if old_path != new_path and old_path.exists():
-            try:
-                old_path.unlink()
-            except OSError:
-                pass
     if callable(replace_vm):
         replace_vm(
             {
@@ -3376,6 +3389,14 @@ def persist_vm_node(vmid: int, source_node: str, target_node: str) -> None:
                 "tags": str(getattr(vm, "tags", "") or ""),
             }
         )
+    if callable(vm_config_path):
+        old_path = Path(vm_config_path(source, int(vmid)))
+        new_path = Path(vm_config_path(target, int(vmid)))
+        if old_path != new_path and old_path.exists():
+            try:
+                old_path.unlink()
+            except OSError:
+                pass
 
 
 def _cluster_nodes_for_migration() -> list[dict[str, Any]]:
@@ -3388,8 +3409,9 @@ def _cluster_nodes_for_migration() -> list[dict[str, Any]]:
     knows about the local node.
     """
     inventory = build_cluster_inventory()
-    nodes = inventory.get("nodes") if isinstance(inventory, dict) else []
-    return nodes if isinstance(nodes, list) else []
+    nodes = inventory.get("nodes") or []
+    local = inventory.get("local_member_name")
+    return [{**item, "local": item["name"] == local} for item in nodes if isinstance(item, dict) and item.get("name")]
 
 
 def migration_service() -> MigrationService:
@@ -3416,6 +3438,7 @@ def migration_service() -> MigrationService:
             libvirt_enabled=lambda: bool(getattr(HOST_PROVIDER, "_libvirt_enabled", lambda: False)()),
             list_nodes=_cluster_nodes_for_migration,
             persist_vm_node=persist_vm_node,
+            destination_registration=migration_registration_service().transfer if hasattr(HOST_PROVIDER, "stage_migration") else None,
             run_virsh_command=lambda command: str(getattr(HOST_PROVIDER, "_run_virsh")(*command)),
             service_name="beagle-control-plane",
             utcnow=utcnow,
@@ -4047,6 +4070,7 @@ def vm_mutation_surface_service() -> VmMutationSurfaceService:
             invalidate_vm_cache=invalidate_vm_cache,
             issue_beagle_stream_server_access_token=issue_beagle_stream_server_access_token,
             rotate_beagle_stream_server_token=rotate_beagle_stream_server_token,
+            repair_migration=migration_registration_service().repair if hasattr(HOST_PROVIDER, "stage_migration") else None,
             migrate_vm=lambda vmid, target_node, live, copy_storage, requester_identity: migration_service().migrate_vm(
                 int(vmid),
                 target_node=str(target_node or "").strip(),

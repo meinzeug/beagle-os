@@ -4,6 +4,8 @@ import re
 from http import HTTPStatus
 from typing import Any, Callable
 
+from core.virtualization.errors import VmLocationConflict
+
 
 class VmMutationSurfaceService:
     def __init__(
@@ -33,6 +35,7 @@ class VmMutationSurfaceService:
         delete_vm_snapshot: Callable[[int, str], str] | None = None,
         reset_vm_to_snapshot: Callable[[int, str], str] | None = None,
         clone_vm: Callable[[int, int, str], str] | None = None,
+        repair_migration: Callable[[int, str, str], dict[str, Any]] | None = None,
         update_vm_config: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         self._attach_usb_to_guest = attach_usb_to_guest
@@ -41,6 +44,7 @@ class VmMutationSurfaceService:
         self._invalidate_vm_cache = invalidate_vm_cache
         self._issue_beagle_stream_server_access_token = issue_beagle_stream_server_access_token
         self._rotate_beagle_stream_server_token = rotate_beagle_stream_server_token
+        self._repair_migration = repair_migration
         self._migrate_vm = migrate_vm
         self._queue_vm_action = queue_vm_action
         self._reboot_vm = reboot_vm
@@ -91,6 +95,7 @@ class VmMutationSurfaceService:
             or (path.startswith("/api/v1/vms/") and path.endswith("/usb/refresh"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/usb/attach"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/usb/detach"))
+            or bool(re.fullmatch(r"/api/v1/vms/\d+/migration-registration", path))
             or (path.startswith("/api/v1/vms/") and path.endswith("/migrate"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/clone"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/snapshot"))
@@ -117,6 +122,7 @@ class VmMutationSurfaceService:
             (path.startswith("/api/v1/vms/") and path.endswith("/actions"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/usb/attach"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/usb/detach"))
+            or bool(re.fullmatch(r"/api/v1/vms/\d+/migration-registration", path))
             or (path.startswith("/api/v1/vms/") and path.endswith("/migrate"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/clone"))
             or (path.startswith("/api/v1/vms/") and path.endswith("/snapshot/revert"))
@@ -349,6 +355,22 @@ class VmMutationSurfaceService:
                 },
             )
 
+        repair = re.fullmatch(r"/api/v1/vms/(\d+)/migration-registration", path)
+        if repair:
+            if not self._repair_migration:
+                return self._json_response(HTTPStatus.NOT_IMPLEMENTED, {"ok": False, "error": "Provider does not support migration repair"})
+            vmid = int(repair[1])
+            payload = json_payload if isinstance(json_payload, dict) else {}
+            target = str(payload.get("target_node") or "").strip()
+            domain_uuid = str(payload.get("domain_uuid") or "").strip()
+            try:
+                registration = self._repair_migration(vmid, target, domain_uuid)
+            except ValueError as exc:
+                return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            except (OSError, RuntimeError) as exc:
+                return self._json_response(HTTPStatus.CONFLICT, {"ok": False, "error": str(exc)})
+            return self._json_response(HTTPStatus.OK, {"ok": True, "registration": registration})
+
         if path.startswith("/api/v1/vms/") and path.endswith("/migrate"):
             vm, error = self._vm_from_segment(path, -2)
             if vm is None:
@@ -411,7 +433,7 @@ class VmMutationSurfaceService:
                 self._invalidate_vm_cache(vm.vmid, vm.node)
             except Exception as exc:
                 return self._json_response(
-                    HTTPStatus.BAD_GATEWAY,
+                    HTTPStatus.CONFLICT if isinstance(exc, VmLocationConflict) else HTTPStatus.BAD_GATEWAY,
                     {
                         "ok": False,
                         "error": f"vm power action failed: {exc}",

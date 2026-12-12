@@ -61,16 +61,6 @@ class ClusterInventoryService:
         return {only_name: normalized_member}
 
     @staticmethod
-    def _canonicalize_vm_node(vm: dict[str, Any], alias_map: dict[str, str]) -> dict[str, Any]:
-        if not isinstance(vm, dict):
-            return {}
-        payload = dict(vm)
-        node_name = str(payload.get("node") or "").strip()
-        if node_name and node_name in alias_map:
-            payload["node"] = alias_map[node_name]
-        return payload
-
-    @staticmethod
     def _canonicalize_node_item(item: dict[str, Any], alias_map: dict[str, str]) -> dict[str, Any]:
         if not isinstance(item, dict):
             return {}
@@ -124,36 +114,32 @@ class ClusterInventoryService:
 
         local_nodes_raw = [item for item in self._list_nodes_inventory() if isinstance(item, dict)]
         local_alias_map = self._canonical_member_name(local_member_name, local_nodes_raw)
-        vm_list = [
-            self._canonicalize_vm_node(item, local_alias_map)
-            for item in vm_list
-            if isinstance(item, dict)
-        ]
-
+        # A previous owner retains a location record after migration. Count the
+        # destination's snapshot when available, including an empty snapshot
+        # after deletion. Keep a last-known location while a peer is offline.
+        reports = [(local_member_name, local_alias_map, vm_list)]
         for snapshot in remote_snapshots:
-            if not isinstance(snapshot, dict):
+            if not isinstance(snapshot, dict) or not isinstance(snapshot.get("vms"), list):
                 continue
-            remote_vms = snapshot.get("vms") if isinstance(snapshot.get("vms"), list) else []
-            remote_nodes = snapshot.get("nodes") if isinstance(snapshot.get("nodes"), list) else []
-            remote_member_name = self._member_name_from_snapshot(snapshot)
-            remote_alias_map = self._canonical_member_name(remote_member_name, remote_nodes)
-            for item in remote_vms:
-                if isinstance(item, dict):
-                    # Canonicalize node name per remote member's alias map
-                    canonicalized = self._canonicalize_vm_node(item, remote_alias_map)
-                    # Add source member name to uniquely identify which remote member this VM comes from
-                    if remote_member_name:
-                        canonicalized["source_member"] = remote_member_name
-                    vm_list.append(canonicalized)
-
+            member = self._member_name_from_snapshot(snapshot)
+            nodes = snapshot.get("nodes") or []
+            reports.append((member, self._canonical_member_name(member, nodes), snapshot["vms"]))
+        reporting_members = {member for member, _, _ in reports if member}
+        identities = set()
         vm_count_by_node: dict[str, int] = {}
-        for vm in vm_list:
-            if not isinstance(vm, dict):
-                continue
-            node_name = str(vm.get("node") or "").strip()
-            if not node_name:
-                continue
-            vm_count_by_node[node_name] = int(vm_count_by_node.get(node_name, 0)) + 1
+        for reporter, aliases, rows in reports:
+            for vm in rows:
+                if not isinstance(vm, dict):
+                    continue
+                node = str(vm.get("node") or "").strip()
+                node = aliases.get(node, node)
+                if reporter and reporter != node and node in reporting_members:
+                    continue
+                identity = (node, str(vm.get("vmid") or ""))
+                if not node or identity in identities:
+                    continue
+                identities.add(identity)
+                vm_count_by_node[node] = vm_count_by_node.get(node, 0) + 1
 
         nodes_by_name: dict[str, dict[str, Any]] = {}
         for item in local_nodes_raw:
@@ -241,7 +227,7 @@ class ClusterInventoryService:
             node_count=len(nodes),
             node_online_count=online,
             node_unreachable_count=unreachable,
-            vm_count=len(vm_list),
+            vm_count=len(identities),
             local_member_name=local_member_name,
             local_member_hostnames=sorted(local_member_hostnames),
         )
