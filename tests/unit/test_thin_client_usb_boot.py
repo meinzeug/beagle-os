@@ -90,3 +90,38 @@ def test_ssh_is_not_a_signal_that_the_profile_is_installed(tmp_path):
     )
     assert usb.runtime_prepared(usb.console(tmp_path))
     assert usb.runtime_prepared("[ OK ] Finished pve-thin-client-runtime.service")
+
+
+def test_offline_install_does_not_inherit_the_cold_boot_network(tmp_path, private_network):
+    target = tmp_path / "target.raw"
+    target.touch()
+    stick = tmp_path / "stick.raw"
+    offline = usb.qemu_args(tmp_path, "bios", stick, target, None, offline_install=True)
+    assert offline[offline.index("-nic") + 1] == "none"
+    assert not any("hostfwd" in item or "user,model=" in item for item in offline)
+    cold = usb.qemu_args(tmp_path, "bios", None, target, 22222)
+    assert "virtio-net-pci" in cold[cold.index("-nic") + 1]
+    assert not any("usb-storage" in item for item in cold)
+    for source, disk, port in [(stick, None, None), (None, target, 22222), (stick, target, 22222)]:
+        with pytest.raises(ValueError, match="network adapter"):
+            usb.qemu_args(tmp_path, "bios", source, disk, port, offline_install=True)
+
+
+def test_wrong_menu_cannot_trigger_offline_disk_confirmation(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw", timeout=1)
+    proc = MagicMock()
+    proc.poll.return_value = None
+    clock = iter([0, 0, 0, 2])
+    monkeypatch.setattr(usb.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(usb.time, "sleep", lambda seconds: None)
+    menu = "[Beagle OS Installer]\n1) Start preset installation\nChoice:"
+    wrong = menu + "\n[Internet Connection]\n1) ethernet\nChoice:\nThe disk /dev/vda will be fully erased.\nType YES to continue:"
+    with patch.object(usb, "guest") as launch, patch.object(usb, "console", side_effect=[menu, wrong]):
+        launch.return_value.__enter__.return_value = proc
+        with pytest.raises(RuntimeError, match="Internet Connection"):
+            usb.install(tmp_path, args)
+        assert launch.call_args.kwargs["offline_install"] is True
+        proc.stdin.write.assert_called_once_with(b"1\n")

@@ -27,7 +27,8 @@ FATAL = (
 FIRMWARE = ("bios", "uefi")
 
 
-def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None, port: int | None):
+def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None, port: int | None,
+              *, offline_install: bool = False):
     args = ["qemu-system-x86_64", "-nodefaults", "-display", "none", "-vga", "std",
             "-monitor", "none", "-no-reboot", "-boot", "strict=on", "-m", "1472",
             "-smp", "1", "-chardev", "stdio,id=tty,signal=off,logfile=serial.log",
@@ -40,7 +41,9 @@ def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None
     # correctly functioning Ethernet menu waiting for operator input.
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise RuntimeError("Run in a private loopback-only network namespace (PrivateNetwork=yes)")
-    network = "user,model=virtio-net-pci"
+    if offline_install and (not stick or not target or port is not None):
+        raise ValueError("Only the installer may boot without a network adapter")
+    network = "none" if offline_install else "user,model=virtio-net-pci"
     if port:
         network += f",hostfwd=tcp:127.0.0.1:{port}-:22"
     args += ["-nic", network]
@@ -64,8 +67,9 @@ def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None
 
 
 @contextlib.contextmanager
-def guest(work: Path, firmware: str, stick: Path | None, target: Path | None, port=None):
-    args = qemu_args(work, firmware, stick, target, port)
+def guest(work: Path, firmware: str, stick: Path | None, target: Path | None, port=None,
+          *, offline_install: bool = False):
+    args = qemu_args(work, firmware, stick, target, port, offline_install=offline_install)
     (work / "serial.log").write_bytes(b"")
     with subprocess.Popen(args, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as proc:
         try:
@@ -94,13 +98,16 @@ def install(work: Path, args) -> Path:
     target = work / "target.raw"
     with target.open("xb") as disk:
         disk.truncate(DISK_BYTES)
+    # With no wired or wireless device the first and only choice must be
+    # the local payload. Never confirm disk erasure after a different prompt.
+    network = "1) offline" if args.offline_install else "1) ethernet"
     steps = [
         (("[Beagle OS Installer]", "1) Start preset installation", "Choice:"), b"1"),
-        (("[Internet Connection]", "1) ethernet", "Choice:"), b"1"),
+        (("[Internet Connection]", network, "Choice:"), b"1"),
         (("The disk /dev/vda will be fully erased.", "Type YES to continue:"), b"YES"),
         (("Installation is complete. Remove the USB stick now.", "Press ENTER to continue."), b""),
     ]
-    with guest(work, args.firmware, args.stick, target) as proc:
+    with guest(work, args.firmware, args.stick, target, offline_install=args.offline_install) as proc:
         deadline = time.monotonic() + args.timeout
         start = 0
         for terms, answer in steps:
@@ -189,6 +196,8 @@ def main():
     parser.add_argument("stick", type=Path, help="raw file from test-thin-client-usb-writer.sh")
     parser.add_argument("--firmware", choices=FIRMWARE, default="uefi")
     parser.add_argument("--disk-firmware", choices=FIRMWARE, help="optional firmware for the cold boot")
+    parser.add_argument("--offline-install", action="store_true",
+                        help="omit the network adapter during installation, then check DHCP after the cold boot")
     parser.add_argument("--password-file", type=Path, required=True, help="private test-only thinclient password file")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per boot")
     args = parser.parse_args()
@@ -196,6 +205,8 @@ def main():
         parser.error("Run QEMU as an unprivileged user")
     if args.disk_firmware and args.kind != "installer":
         parser.error("--disk-firmware requires installer")
+    if args.offline_install and args.kind != "installer":
+        parser.error("--offline-install requires installer")
     if not args.stick.is_file() or args.stick.is_symlink() or args.stick.stat().st_size != 8 * 1024**3:
         parser.error("An 8 GiB regular raw test image is required")
     if not args.password_file.is_file() or args.password_file.is_symlink():

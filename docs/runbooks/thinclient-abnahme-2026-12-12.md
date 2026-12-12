@@ -71,6 +71,18 @@ Die Laufzeit meldete `prepare-runtime.ready` und `binary_available=1`.
 Der SHA-256-Marker des Clients lautete in beiden Fällen
 `a91294f11512782b515a8b0a2127b46b42c80dfe84fcde3479b3d0fbfe0142c6`.
 
+Die beiden Linux-Downloads für VM 296 liefen mit denselben Live-Dateien
+auf zwei neuen virtuellen USB-Geräten. Beide Sticks bestanden den
+Lesevergleich nach dem erneuten Anschließen. Um 21:29 UTC startete der
+Live-Stick allein unter BIOS von `/dev/sda1`. Der Installationsstick
+schrieb unter UEFI 1.136.406.528 Byte auf die leere virtuelle Platte.
+Nach einem Abbruch des Steuerprogramms wurde die Bestätigung erst nach
+erneuter Prüfung von Medium, Zielplatte und Dialog gesendet. Die
+Installation endete um 21:25 UTC. Um 21:34 UTC bestand die Zielplatte
+den Kaltstart ohne Stick unter BIOS. Beide Laufzeiten erreichten DHCP,
+X11 und Openbox mit ausführbarem Streaming-Client und meldeten sich
+beim Testmanager an.
+
 Beim Start ohne Netzwerkkarte meldete der ursprüngliche Installer nach
 über einer Minute einen Fehler von `systemd-networkd-wait-online`.
 Seit `2343d02` überspringt nur der Installationsmodus diesen Wartevorgang.
@@ -102,6 +114,42 @@ erfolgreicher Lauf meldet `BEAGLE_WINDOWS_USB_REREAD_PASS` für
 `installer` und `live`. Der reguläre Prüflauf entfernt die VHDs beim
 Aufräumen. Nur für den Bootversuch bei Hetzner hat der separate Testzweig
 die beiden VHDs vor dem Entfernen verschlüsselt übertragen.
+
+### Start der unter Windows beschriebenen Medien bei Hetzner
+
+Nach der Entschlüsselung stimmten die SHA-256-Werte mit den auf dem
+Windows-Runner ermittelten Werten überein. Das Archiv und der private
+Einmalschlüssel wurden anschließend gelöscht.
+
+| Datenträger | SHA-256 der VHD |
+|---|---|
+| Installation | `c667e954057f484417a2ed846789c1778d65fc6aacfeb65b9b8649df5c86ac7a` |
+| Live | `31c0c953bfbb80b0519e8292fc8fa47acdd51775a885dab5309a55671e8f3f07` |
+
+Nach der Umwandlung von VHD in Rohdaten prüfte ein weiterer FAT-Leser
+beide Profile, die EFI-Datei und die Live-Dateien gegen das ISO. Beide
+Abbilder hatten genau 8 GiB. Das Testprogramm startete sie direkt als
+entfernbare USB-Geräte. Jeder Installationslauf erhielt eine neue leere
+Zielplatte. Änderungen am USB-Gerät blieben im temporären QEMU-Abbild.
+
+| Versuch | Ergebnis des Gasttests über SSH |
+|---|---|
+| Installation mit BIOS und Ethernet | UEFI-Kaltstart von der Platte, 21:44 UTC |
+| Installation mit UEFI ohne Netzwerkkarte | BIOS-Kaltstart von der Platte mit Ethernet, 22:00 UTC |
+| Live-Stick unter UEFI ohne Zielplatte | Live-Dateisystem auf FAT32, 22:00 UTC |
+
+Alle drei Prüfungen bestätigten DHCP, die laufende Thinclient-Sitzung,
+Xorg, Openbox und den ausführbaren Beagle-Client. Die Windows-Testprofile
+enthielten einen absichtlich unerreichbaren Manager. Ein temporärer
+DNS-Dienst beantwortete ausschließlich Anfragen für `manager.invalid`
+im isolierten Testnetz des Live-Gasts. Es gab dort keine erfolgreiche
+Geräteregistrierung. Diese wurde separat mit dem Testmanager geprüft.
+
+Beim ersten Start ohne DNS-Antwort blieb das Menü trotz verfügbarer
+Ethernet-Verbindung über 15 Minuten aktiv. Seit `959a600` prüft es nur
+die Verbindung mit Adresse und Standardroute. Die Laufzeit prüft die
+Namensauflösung vor der Registrierung. Die Laufzeit des Resolverprozesses
+zählt zum gemeinsamen Zeitlimit aller Namen.
 
 **Grenzen der Abnahme.** Die Windows-Prüfung lief mit Administratorrechten.
 UAC-Bestätigung, physische USB-Controller, der ursprünglich verwendete
@@ -138,7 +186,11 @@ lokale Passwort des Kontos `thinclient` im Wegwerfprofil und hat Modus 0600.
 Für `stick` den absoluten Pfad aus `BEAGLE_USB_REREAD_PASS` einsetzen.
 Das folgende Beispiel prüft den Installationsstick unter UEFI und startet
 danach die neue Platte unter BIOS. Für den Live-Stick `installer` durch
-`live` ersetzen und `--disk-firmware bios` weglassen.
+`live` ersetzen und `--disk-firmware bios` weglassen. Um die Installation
+ohne Netzwerk zu prüfen, beim Installationslauf `--offline-install`
+ergänzen. Der Test wählt nur dann die erste Option, wenn sie als
+`offline` angezeigt wird. Beim Kaltstart erhält die Zielplatte wieder
+einen virtuellen Ethernet-Adapter.
 
 ```bash
 umask 077
