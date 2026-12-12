@@ -1037,3 +1037,40 @@ def test_throttled_update_resumes_only_the_same_verified_revision(tmp_path, monk
     assert events == [b"", revision[:4], revision[:9]]
     assert path.read_bytes() == revision
     assert not (cache / "payload.part").exists()
+
+
+@pytest.mark.parametrize("process", ["beagle-stream", "beagle-stream-c", "launch-session.sh"])
+def test_endpoint_update_detects_active_session_even_without_launcher(monkeypatch, process):
+    module = _load_update_client_module()
+
+    def probe(args, **kwargs):
+        assert args[0] == "pgrep"
+        # Linux comm, as used by pgrep -x, holds at most 15 visible bytes.
+        found = (args[1] == "-x" and args[2] == process and len(process) <= 15) or (
+            args[1] == "-f" and process == "launch-session.sh"
+        )
+        return module.subprocess.CompletedProcess(args, 0 if found else 1)
+
+    monkeypatch.setattr(module.subprocess, "run", probe)
+    assert not module.is_idle_for_reboot()
+
+
+@pytest.mark.parametrize(("exit_code", "idle"), [(1, True), (2, False), (3, False)])
+def test_endpoint_update_requires_conclusive_idle_probe(monkeypatch, exit_code, idle):
+    module = _load_update_client_module()
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda args, **kwargs: module.subprocess.CompletedProcess(args, exit_code),
+    )
+    assert module.is_idle_for_reboot() is idle
+
+
+def test_endpoint_update_defers_reboot_when_probe_is_unavailable(monkeypatch):
+    module = _load_update_client_module()
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("pgrep")
+
+    monkeypatch.setattr(module.subprocess, "run", missing)
+    assert not module.is_idle_for_reboot()

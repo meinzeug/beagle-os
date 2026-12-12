@@ -1167,12 +1167,22 @@ def stage_update(feed: dict, config: dict[str, str], *, force: bool = False) -> 
 
 
 def is_idle_for_reboot() -> bool:
+    # pgrep -x reads the 15-byte Linux comm field. The current native
+    # AppImage runs beagle-stream, older beagle-stream-client builds are
+    # truncated. A launcher may already have exec'ed the native client.
     checks = [
-        ["pgrep", "-x", "beagle-stream-client"],
+        ["pgrep", "-x", "beagle-stream"],
+        ["pgrep", "-x", "beagle-stream-c"],
         ["pgrep", "-f", "launch-session.sh"],
     ]
     for command in checks:
-        if subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        # Only exit code 1 proves there are no matches. Errors must not
+        # authorize a reboot or an unlimited download during a session.
+        try:
+            result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return False
+        if result.returncode != 1:
             return False
     return True
 
