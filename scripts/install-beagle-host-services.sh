@@ -85,7 +85,7 @@ install_unit() {
   local source_file="$1"
   local target_file="$2"
 
-  sed "s|__INSTALL_DIR__|$INSTALL_DIR|g" "$source_file" > "$target_file"
+  sed -e "s|__INSTALL_DIR__|$INSTALL_DIR|g" -e "s|__CONFIG_DIR__|$CONFIG_DIR|g" "$source_file" > "$target_file"
   chmod 0644 "$target_file"
 }
 
@@ -537,7 +537,86 @@ SSHCFG
   cat "${key_file}.pub"
 }
 
+configure_libvirt_resources() {
+  local tmpnet detected_beagle_bridge_iface
+  # Create beagle libvirt network (192.168.123.0/24) if missing
+  if ! virsh --connect qemu:///system net-info beagle >/dev/null 2>&1; then
+    tmpnet=$(mktemp /tmp/beagle-net-XXXXXX.xml)
+    cat >"$tmpnet" <<'NETEOF'
+<network>
+  <name>beagle</name>
+  <forward mode='nat'/>
+  <bridge name='virbr10' stp='on' delay='0'/>
+  <ip address='192.168.123.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.123.100' end='192.168.123.254'/>
+    </dhcp>
+  </ip>
+</network>
+NETEOF
+    virsh --connect qemu:///system net-define "$tmpnet" >/dev/null
+    rm -f "$tmpnet"
+  fi
+  virsh --connect qemu:///system net-start beagle >/dev/null 2>&1 || true
+  virsh --connect qemu:///system net-autostart beagle >/dev/null
+  virsh --connect qemu:///system net-info beagle >/dev/null
+
+  detected_beagle_bridge_iface="$(detect_beagle_network_bridge_iface || true)"
+  if [[ -n "$detected_beagle_bridge_iface" ]]; then
+    set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_PUBLIC_STREAM_LAN_IF" "\"$detected_beagle_bridge_iface\""
+  fi
+
+  sync_local_storage_pool "$BEAGLE_LIBVIRT_IMAGES_DIR"
+  virsh --connect qemu:///system pool-info local >/dev/null
+}
+
+configure_internal_callback_host() {
+  local configured_internal_callback_host detected_internal_callback_host
+  configured_internal_callback_host="${BEAGLE_INTERNAL_CALLBACK_HOST:-}"
+  if [[ -z "$configured_internal_callback_host" ]]; then
+    configured_internal_callback_host="$(awk -F= '/^BEAGLE_INTERNAL_CALLBACK_HOST=/{print $2; exit}' "$BEAGLE_CONTROL_ENV_FILE" 2>/dev/null || true)"
+  fi
+
+  # For beagle provider VMs on the libvirt NAT network, callbacks must target the
+  # host-side beagle bridge gateway (usually 192.168.123.1), not the external host IP.
+  if [[ "$BEAGLE_HOST_PROVIDER" == "beagle" ]]; then
+    if is_loopback_host "$configured_internal_callback_host"; then
+      configured_internal_callback_host=""
+    fi
+    if [[ -z "$configured_internal_callback_host" ]]; then
+      detected_internal_callback_host="$(detect_beagle_network_gateway_ipv4 || true)"
+      if [[ -n "$detected_internal_callback_host" ]]; then
+        set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_INTERNAL_CALLBACK_HOST" "\"$detected_internal_callback_host\""
+      fi
+    else
+      configured_internal_callback_host="${configured_internal_callback_host//\"/}"
+      configured_internal_callback_host="${configured_internal_callback_host//\'/}"
+      set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_INTERNAL_CALLBACK_HOST" "\"$configured_internal_callback_host\""
+    fi
+  elif [[ -n "$configured_internal_callback_host" ]]; then
+    configured_internal_callback_host="${configured_internal_callback_host//\"/}"
+    configured_internal_callback_host="${configured_internal_callback_host//\'/}"
+    set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_INTERNAL_CALLBACK_HOST" "\"$configured_internal_callback_host\""
+  fi
+}
+
 ensure_root "$@"
+if [[ "${1:-}" == "--initialize-libvirt" ]]; then
+  BEAGLE_LIBVIRT_IMAGES_DIR="$(strip_env_quotes "$(read_env_value "$BEAGLE_CONTROL_ENV_FILE" BEAGLE_LIBVIRT_IMAGES_DIR || true)")"
+  BEAGLE_LIBVIRT_IMAGES_DIR="$(resolve_libvirt_images_dir)"
+  wait_for_libvirt_system
+  configure_libvirt_resources
+  configure_internal_callback_host
+  virsh --connect qemu:///system net-list --name | grep -Fx beagle >/dev/null
+  virsh --connect qemu:///system pool-list --name | grep -Fx local >/dev/null
+  callback_host="$(read_env_value "$BEAGLE_CONTROL_ENV_FILE" BEAGLE_INTERNAL_CALLBACK_HOST || true)"
+  if is_loopback_host "$callback_host"; then
+    echo "The guest network has no usable callback address" >&2
+    exit 1
+  fi
+  rm -f -- "$CONFIG_DIR/libvirt-firstboot.pending"
+  exit 0
+fi
 repair_host_runtime_links
 
 if ! id "$BEAGLE_CONTROL_USER" >/dev/null 2>&1; then
@@ -644,6 +723,7 @@ if has_ui_reapply_units; then
 else
   rm -f "$SYSTEMD_DIR/$UI_REAPPLY_SERVICE" "$SYSTEMD_DIR/$UI_REAPPLY_PATH"
 fi
+install_unit "$ROOT_DIR/beagle-host/systemd/beagle-libvirt-firstboot.service" "$SYSTEMD_DIR/beagle-libvirt-firstboot.service"
 install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_CONTROL_SERVICE" "$SYSTEMD_DIR/$BEAGLE_CONTROL_SERVICE"
 install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE" "$SYSTEMD_DIR/$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE"
 install_unit "$ROOT_DIR/beagle-host/systemd/$BEAGLE_PUBLIC_STREAM_SERVICE" "$SYSTEMD_DIR/$BEAGLE_PUBLIC_STREAM_SERVICE"
@@ -928,38 +1008,10 @@ if [[ "$BEAGLE_HOST_PROVIDER" == "beagle" ]]; then
   set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_NOVNC_TOKEN_FILE" '"/etc/beagle/novnc/tokens"'
 
   if can_manage_libvirt_system && virsh --connect qemu:///system list --all >/dev/null 2>&1; then
-    # Create beagle libvirt network (192.168.123.0/24) if missing
-    if ! virsh --connect qemu:///system net-info beagle >/dev/null 2>&1; then
-      tmpnet=$(mktemp /tmp/beagle-net-XXXXXX.xml)
-      cat >"$tmpnet" <<'NETEOF'
-<network>
-  <name>beagle</name>
-  <forward mode='nat'/>
-  <bridge name='virbr10' stp='on' delay='0'/>
-  <ip address='192.168.123.1' netmask='255.255.255.0'>
-    <dhcp>
-      <range start='192.168.123.100' end='192.168.123.254'/>
-    </dhcp>
-  </ip>
-</network>
-NETEOF
-      virsh --connect qemu:///system net-define "$tmpnet" >/dev/null
-      virsh --connect qemu:///system net-start beagle >/dev/null 2>&1 || true
-      virsh --connect qemu:///system net-autostart beagle >/dev/null
-      rm -f "$tmpnet"
-    else
-      virsh --connect qemu:///system net-start beagle >/dev/null 2>&1 || true
-      virsh --connect qemu:///system net-autostart beagle >/dev/null
-    fi
-    virsh --connect qemu:///system net-info beagle >/dev/null
-
-    detected_beagle_bridge_iface="$(detect_beagle_network_bridge_iface || true)"
-    if [[ -n "$detected_beagle_bridge_iface" ]]; then
-      set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_PUBLIC_STREAM_LAN_IF" "\"$detected_beagle_bridge_iface\""
-    fi
-
-    sync_local_storage_pool "$BEAGLE_LIBVIRT_IMAGES_DIR"
-    virsh --connect qemu:///system pool-info local >/dev/null
+    configure_libvirt_resources
+  elif [[ "${BEAGLE_IN_CHROOT_INSTALL:-0}" == "1" ]]; then
+    touch "$CONFIG_DIR/libvirt-firstboot.pending"
+    systemctl enable beagle-libvirt-firstboot.service
   else
     echo "Skipping libvirt network/storage bootstrap during offline/chroot install" >&2
   fi
@@ -990,32 +1042,7 @@ elif [[ -n "$configured_public_stream_host" ]]; then
   set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_PUBLIC_STREAM_HOST" "\"$configured_public_stream_host\""
 fi
 
-configured_internal_callback_host="${BEAGLE_INTERNAL_CALLBACK_HOST:-}"
-if [[ -z "$configured_internal_callback_host" ]]; then
-  configured_internal_callback_host="$(awk -F= '/^BEAGLE_INTERNAL_CALLBACK_HOST=/{print $2; exit}' "$BEAGLE_CONTROL_ENV_FILE" 2>/dev/null || true)"
-fi
-
-# For beagle provider VMs on the libvirt NAT network, callbacks must target the
-# host-side beagle bridge gateway (usually 192.168.123.1), not the external host IP.
-if [[ "$BEAGLE_HOST_PROVIDER" == "beagle" ]]; then
-  if is_loopback_host "$configured_internal_callback_host"; then
-    configured_internal_callback_host=""
-  fi
-  if [[ -z "$configured_internal_callback_host" ]]; then
-    detected_internal_callback_host="$(detect_beagle_network_gateway_ipv4 || true)"
-    if [[ -n "$detected_internal_callback_host" ]]; then
-      set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_INTERNAL_CALLBACK_HOST" "\"$detected_internal_callback_host\""
-    fi
-  else
-    configured_internal_callback_host="${configured_internal_callback_host//\"/}"
-    configured_internal_callback_host="${configured_internal_callback_host//\'/}"
-    set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_INTERNAL_CALLBACK_HOST" "\"$configured_internal_callback_host\""
-  fi
-elif [[ -n "$configured_internal_callback_host" ]]; then
-  configured_internal_callback_host="${configured_internal_callback_host//\"/}"
-  configured_internal_callback_host="${configured_internal_callback_host//\'/}"
-  set_env_value "$BEAGLE_CONTROL_ENV_FILE" "BEAGLE_INTERNAL_CALLBACK_HOST" "\"$configured_internal_callback_host\""
-fi
+configure_internal_callback_host
 
 if [[ -n "$BEAGLE_AUTH_BOOTSTRAP_USERNAME" ]]; then
   if [[ "$BEAGLE_AUTH_BOOTSTRAP_USERNAME_WAS_SET" == "x" ]] || ! grep -q '^BEAGLE_AUTH_BOOTSTRAP_USERNAME=' "$BEAGLE_CONTROL_ENV_FILE"; then
