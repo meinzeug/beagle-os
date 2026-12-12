@@ -292,6 +292,10 @@ EOF
 }
 
 ensure_root "$@"
+if ! [[ "$THINCLIENT_LB_BUILD_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "BEAGLE_THINCLIENT_LB_BUILD_ATTEMPTS must be a positive integer." >&2
+  exit 2
+fi
 ensure_free_space_with_cleanup \
   "thin client live-build workspace" \
   "$BUILD_DIR" \
@@ -492,7 +496,7 @@ EOF
   ensure_rootfs_wants_link pve-thin-client-installer-menu.service multi-user.target
   ensure_rootfs_wants_link pve-thin-client-installer-menu-serial.service multi-user.target
 
-  # lb build can leave chroot diversions installed, including hostname and
+  # live-build can leave chroot diversions installed, including hostname and
   # start-stop-daemon. Restore them after all chroot package operations.
   python3 "$ROOT_DIR/scripts/lib/finalize_thinclient_rootfs.py" "$ROOTFS_STAGE_DIR" || return 1
 }
@@ -535,17 +539,19 @@ ensure_rootfs_wants_link() {
 
 build_live_assets_from_stage() {
   local kernel_image initrd_image
+  local -a kernel_images
 
-  mapfile -t kernel_images < <(find "$BUILD_DIR/chroot/boot" -maxdepth 1 -type f -name 'vmlinuz-*' | sort)
-  mapfile -t initrd_images < <(find "$BUILD_DIR/chroot/boot" -maxdepth 1 -type f -name 'initrd.img-*' | sort)
-
-  if [[ "${#kernel_images[@]}" -eq 0 || "${#initrd_images[@]}" -eq 0 ]]; then
-    echo "Thin client build did not produce a bootable kernel and initrd." >&2
+  mapfile -t kernel_images < <(find "$BUILD_DIR/chroot/boot" -maxdepth 1 -type f -name 'vmlinuz-*' | sort -Vr)
+  if [[ "${#kernel_images[@]}" -eq 0 ]]; then
+    echo "Thin client build did not produce a kernel." >&2
     return 1
   fi
-
   kernel_image="${kernel_images[0]}"
-  initrd_image="${initrd_images[0]}"
+  initrd_image="$BUILD_DIR/chroot/boot/initrd.img-${kernel_image##*/vmlinuz-}"
+  if [[ ! -s "$kernel_image" || ! -s "$initrd_image" || ! -f "$initrd_image" || -L "$initrd_image" ]]; then
+    echo "Thin client kernel has no matching bootable initrd: ${kernel_image##*/}" >&2
+    return 1
+  fi
 
   prepare_rootfs_stage
 
@@ -707,6 +713,8 @@ stage_live_runtime() {
 }
 stage_live_runtime
 
+# Beagle assembles its own SquashFS and ISO after staging. Running lb binary
+# would assemble another image and some builders reject its unused installer.
 # Some older live-build helpers link chroot/sbin/start-stop-daemon to
 # /bin/true and then write through that absolute link from outside the
 # chroot. Give only those builders a private copy of the host executable.
@@ -721,12 +729,13 @@ run_thinclient_live_build() {
         install -m 0755 /bin/true "$copy"
         mount --bind "$copy" /bin/true
         rm -f -- "$copy"
-        exec lb build
+        lb bootstrap
+        exec lb chroot
       '
       return $?
     fi
   done
-  lb build
+  lb bootstrap && lb chroot
 }
 
 # Validate XML configurations before building
@@ -761,7 +770,9 @@ while (( attempt <= THINCLIENT_LB_BUILD_ATTEMPTS )); do
   attempt=$((attempt + 1))
 done
 if [[ "$BUILD_RC" -ne 0 ]]; then
-  echo "live-build exited with status $BUILD_RC; rebuilding final live assets and installer ISO from the staged rootfs." >&2
+  echo "live-build failed to prepare the root filesystem. Refusing to package a partial chroot." >&2
+  cleanup_stale_build_mounts
+  exit "$BUILD_RC"
 fi
 popd >/dev/null
 
