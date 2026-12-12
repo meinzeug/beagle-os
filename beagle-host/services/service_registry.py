@@ -99,7 +99,7 @@ from otel_adapter import OTelHttpLogAdapter
 from recording_service import RecordingService
 from request_support import RequestSupportService
 from registry import create_provider, list_providers, normalize_provider_kind
-from runtime_environment import RuntimeEnvironmentService
+from runtime_environment import RuntimeEnvironmentService, manager_certificate_file
 from runtime_cleanup import cleanup_vm_runtime_artifacts, revoke_vm_tokens, vm_lifecycle_lock
 from runtime_exec import RuntimeExecService
 from runtime_paths import RuntimePathsService
@@ -266,9 +266,7 @@ RAW_WINDOWS_INSTALLER_TEMPLATE_FILE = ROOT_DIR / "thin-client-assistant" / "usb"
 HOSTED_INSTALLER_ISO_FILE = ROOT_DIR / "dist" / "beagle-os-installer-amd64.iso"
 INSTALLER_PREP_SCRIPT_FILE = ROOT_DIR / "scripts" / "ensure-vm-stream-ready.sh"
 CREDENTIALS_ENV_FILE = Path(os.environ.get("PVE_DCV_CREDENTIALS_ENV_FILE", "/etc/beagle/credentials.env"))
-# Beagle-native default for the management TLS certificate. Operators may still
-# override via BEAGLE_MANAGER_CERT_FILE for legacy installations.
-MANAGER_CERT_FILE = Path(os.environ.get("BEAGLE_MANAGER_CERT_FILE", "/etc/beagle/manager-ssl.pem"))
+MANAGER_CERT_FILE = manager_certificate_file(os.environ)
 HSTS_ENABLED = os.environ.get("BEAGLE_ENABLE_HSTS", "0").strip().lower() in {"1", "true", "yes", "on"}
 CLUSTER_NODE_NAME = os.environ.get("BEAGLE_CLUSTER_NODE_NAME", os.uname().nodename).strip() or os.uname().nodename
 CLUSTER_RPC_LISTEN_HOST = os.environ.get("BEAGLE_CLUSTER_RPC_LISTEN_HOST", "0.0.0.0").strip() or "0.0.0.0"

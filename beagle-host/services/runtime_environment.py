@@ -14,7 +14,21 @@ import ipaddress
 import socket
 import subprocess
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
+
+
+def manager_certificate_file(env: Mapping[str, str], base: Path = Path("/etc/beagle")) -> Path:
+    """Use the certificate served by the installed proxy, unless explicitly overridden."""
+    for setting in ("BEAGLE_MANAGER_CERT_FILE", "PVE_DCV_PROXY_CERT_FILE"):
+        configured = env.get(setting, "").strip()
+        if configured:
+            return Path(configured)
+    directory = env.get("BEAGLE_PROXY_TLS_DIR", "").strip()
+    if directory:
+        return Path(directory) / "beagle-proxy.crt"
+    proxy = base / "tls" / "beagle-proxy.crt"
+    legacy = base / "manager-ssl.pem"
+    return legacy if not proxy.is_file() and legacy.is_file() else proxy
 
 
 class RuntimeEnvironmentService:
@@ -30,7 +44,7 @@ class RuntimeEnvironmentService:
         self._public_stream_host_raw = str(public_stream_host_raw or "")
         self._getaddrinfo = getaddrinfo or socket.getaddrinfo
         self._run_subprocess = run_subprocess or subprocess.run
-        self._manager_pinned_pubkey_cache: str | None = None
+        self._manager_pinned_pubkey_cache: tuple[tuple[int, int, int, int], str] | None = None
 
     def resolve_public_stream_host(self, host: str) -> str:
         candidate = str(host or "").strip()
@@ -70,11 +84,18 @@ class RuntimeEnvironmentService:
         return self.resolve_public_stream_host(self._public_stream_host_raw)
 
     def manager_pinned_pubkey(self) -> str:
-        if self._manager_pinned_pubkey_cache is not None:
-            return self._manager_pinned_pubkey_cache
-        if not self._manager_cert_file.is_file():
-            self._manager_pinned_pubkey_cache = ""
+        # A first installation can configure TLS after the service starts.
+        # Neither a missing file nor a parse error should poison the cache.
+        try:
+            cert = self._manager_cert_file.stat()
+        except OSError:
             return ""
+        if not self._manager_cert_file.is_file():
+            return ""
+        signature = (cert.st_dev, cert.st_ino, cert.st_size, cert.st_mtime_ns)
+        cached = self._manager_pinned_pubkey_cache
+        if cached is not None and cached[0] == signature:
+            return cached[1]
         try:
             pubkey = self._run_subprocess(
                 ["openssl", "x509", "-in", str(self._manager_cert_file), "-pubkey", "-noout"],
@@ -89,9 +110,9 @@ class RuntimeEnvironmentService:
                 capture_output=True,
                 text=False,
             ).stdout
-        except (FileNotFoundError, subprocess.CalledProcessError):
-            self._manager_pinned_pubkey_cache = ""
+        except (OSError, subprocess.CalledProcessError):
             return ""
         digest = hashlib.sha256(der).digest()
-        self._manager_pinned_pubkey_cache = "sha256//" + base64.b64encode(digest).decode("ascii")
-        return self._manager_pinned_pubkey_cache
+        pin = "sha256//" + base64.b64encode(digest).decode("ascii")
+        self._manager_pinned_pubkey_cache = signature, pin
+        return pin
