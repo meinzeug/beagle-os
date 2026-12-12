@@ -250,27 +250,7 @@ EOF
 
 bundle_source_tree() {
   mkdir -p "$(dirname "$SOURCE_ARCHIVE_PATH")"
-  (
-    cd "$ROOT_DIR"
-    tar -czf "$SOURCE_ARCHIVE_PATH" \
-      --exclude='AGENTS.md' \
-      beagle-kiosk \
-      beagle-host \
-      beagle-os \
-      core \
-      docs \
-      extension \
-      providers \
-      scripts \
-      server-installer \
-      thin-client-assistant \
-      website \
-      README.md \
-      LICENSE \
-      CHANGELOG.md \
-      VERSION \
-      .gitignore
-  )
+  "$ROOT_DIR/scripts/build-server-source-archive.sh" "$ROOT_DIR" "$SOURCE_ARCHIVE_PATH"
 }
 
 install_bootstrap_files() {

@@ -59,27 +59,7 @@ sed -i "s/__BEAGLE_RELEASE_VERSION__/${VERSION}/g" \
   "$BUILD_DIR/config/includes.chroot/usr/local/bin/beagle-server-installer"
 mkdir -p "$(dirname "$BUILD_DIR/$BUNDLED_SOURCE_ARCHIVE_PATH")"
 install -m 0644 "$ROOT_DIR/server-installer/seed_config_parser.py" "$BUILD_DIR/$SEED_CONFIG_PARSER_PATH"
-(
-  cd "$ROOT_DIR"
-  tar -czf "$BUILD_DIR/$BUNDLED_SOURCE_ARCHIVE_PATH" \
-    --exclude='AGENTS.md' \
-    beagle-kiosk \
-    beagle-host \
-    beagle-os \
-    core \
-    docs \
-    extension \
-    providers \
-    scripts \
-    server-installer \
-    thin-client-assistant \
-    website \
-    README.md \
-    LICENSE \
-    CHANGELOG.md \
-    VERSION \
-    .gitignore
-)
+"$ROOT_DIR/scripts/build-server-source-archive.sh" "$ROOT_DIR" "$BUILD_DIR/$BUNDLED_SOURCE_ARCHIVE_PATH"
 
 (
   cd "$BUILD_DIR"

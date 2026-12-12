@@ -59,6 +59,7 @@ jobs:
               - 'website/**'
               - 'extension/**'
               - 'scripts/build-server-installer.sh'
+              - 'scripts/build-server-source-archive.sh'
               - 'scripts/assemble-server-installer-iso.sh'
               - 'scripts/check-server-iso-boot.sh'
               - 'scripts/test-server-iso-boot.py'

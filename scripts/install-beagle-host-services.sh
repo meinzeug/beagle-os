@@ -111,17 +111,12 @@ restart_unit_if_active() {
 write_installed_commit_stamp() {
   local commit=""
 
-  if ! command -v git >/dev/null 2>&1; then
-    return 0
+  if [[ -e "$ROOT_DIR/.git" ]]; then
+    commit="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)"
+  elif [[ -f "$ROOT_DIR/.beagle-source-commit" ]]; then
+    commit="$(cat "$ROOT_DIR/.beagle-source-commit")"
   fi
-  if ! git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    return 0
-  fi
-
-  commit="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)"
-  if [[ -z "$commit" ]]; then
-    return 0
-  fi
+  [[ "$commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 0
 
   printf '%s\n' "$commit" > "$INSTALLED_COMMIT_FILE"
   chgrp "$BEAGLE_CONTROL_USER" "$INSTALLED_COMMIT_FILE" 2>/dev/null || true
