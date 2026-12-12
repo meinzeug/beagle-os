@@ -49,7 +49,7 @@ def test_launcher_restores_wireguard_peer_with_base64_padding_from_state_file(tm
     peer_state.write_text(
         "\n".join(
             [
-                "WG_PEER_PUBLIC_KEY=abcdeFGHijklmnoPQRSTuvwxyz0123456789+/==",
+                "WG_PEER_PUBLIC_KEY=4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8=",
                 "WG_PEER_ENDPOINT=10.0.0.1:51820",
                 "WG_PEER_ALLOWED_IPS=10.88.0.0/16,192.168.123.0/24",
                 "WG_PEER_KEEPALIVE=25",
@@ -70,6 +70,7 @@ def test_launcher_restores_wireguard_peer_with_base64_padding_from_state_file(tm
         bindir / "ip",
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
+        'if [[ "$*" == "-o link show up dev wg-beagle" ]]; then echo "7: wg-beagle: <POINTOPOINT,UP>"; exit 0; fi\n'
         "if [[ \"${1:-}\" == \"link\" && \"${2:-}\" == \"show\" ]]; then\n"
         "  exit 0\n"
         "fi\n"
@@ -204,6 +205,6 @@ def test_launcher_restores_wireguard_peer_with_base64_padding_from_state_file(tm
     subprocess.run(["bash", str(launcher_copy)], cwd=str(ROOT_DIR), env=env, check=True)
 
     wg_set_calls = wg_set_log.read_text(encoding="utf-8")
-    assert "set wg-beagle peer abcdeFGHijklmnoPQRSTuvwxyz0123456789+/==" in wg_set_calls
+    assert "set wg-beagle peer 4OHi4+Tl5ufo6err7O3u7/Dx8vP09fb3+Pn6+/z9/v8=" in wg_set_calls
     assert "allowed-ips 10.88.0.0/16,192.168.123.0/24" in wg_set_calls
     assert "persistent-keepalive 25" in wg_set_calls
