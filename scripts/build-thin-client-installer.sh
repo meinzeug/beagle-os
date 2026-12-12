@@ -25,21 +25,18 @@ THINCLIENT_USER="thinclient"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
 build_windows_usb_boot_files() {
-  local dest="$1" config="$2"
-  local -a modules=(part_msdos fat search search_fs_file normal configfile linux gzio test reboot halt serial echo sleep)
+  local dest="$1"
+  local -a modules=(part_msdos fat normal configfile linux gzio test reboot halt serial echo sleep)
   install -d -m 0755 "$dest"
   # Windows cannot run grub-install. Provide a relocatable GRUB for the
   # removable EFI path and a contiguous BIOS core starting at sector one.
   # Do not reuse the optical image's embedded ISO UUID or its El Torito loader.
-  cat >"$config" <<'EOF'
-if [ ! -f /.beagle-windows-usb.json ]; then
-  search --no-floppy --file --set=root /.beagle-windows-usb.json
-fi
-set prefix=($root)/boot/grub
-EOF
-  grub-mkimage -O x86_64-efi -p /boot/grub -c "$config" -o "$dest/bootx64.efi" \
+  # EFI supplies the boot partition. BIOS supplies the disk and the writer
+  # always creates partition one. Keep both relative to the selected device.
+  # An embedded early GRUB script cannot use normal-mode conditionals.
+  grub-mkimage -O x86_64-efi -p /boot/grub -o "$dest/bootx64.efi" \
     efi_gop all_video "${modules[@]}"
-  grub-mkimage -O i386-pc -p /boot/grub -c "$config" -o "$dest/core.img" \
+  grub-mkimage -O i386-pc -p '(,msdos1)/boot/grub' -o "$dest/core.img" \
     biosdisk "${modules[@]}"
   install -m 0644 /usr/lib/grub/i386-pc/boot.img "$dest/boot.img"
   # Refuse to publish a BIOS pair with a different blocklist layout.
@@ -94,7 +91,9 @@ insmod part_gpt
 insmod iso9660
 insmod fat
 insmod jpeg
+insmod all_video
 insmod gfxterm
+set gfxmode=auto
 terminal_output gfxterm
 if [ -f /boot/grub/background.jpg ]; then
   background_image /boot/grub/background.jpg
@@ -131,7 +130,7 @@ menuentry 'Beagle OS Installer (copy to RAM compatibility mode)' {
 }
 EOF
 
-  build_windows_usb_boot_files "$iso_root/winusb" "$staging/usb.cfg"
+  build_windows_usb_boot_files "$iso_root/winusb"
   # Joliet keeps long live filenames readable when Windows mounts the ISO.
   grub-mkrescue -o "$staging/image.iso" "$iso_root" -- -volid "BEAGLE_OS" -joliet on >/dev/null
   chmod 0644 "$staging/image.iso" "$iso_root/live/SHA256SUMS"

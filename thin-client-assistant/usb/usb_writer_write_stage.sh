@@ -484,10 +484,12 @@ insmod part_gpt
 insmod part_msdos
 insmod fat
 insmod jpeg
+insmod all_video
 insmod gfxterm
 insmod usb
 insmod usb_keyboard
 terminal_input console
+set gfxmode=auto
 terminal_output gfxterm
 if [ -f /boot/grub/background.jpg ]; then
   background_image /boot/grub/background.jpg
@@ -541,10 +543,12 @@ insmod part_gpt
 insmod part_msdos
 insmod fat
 insmod jpeg
+insmod all_video
 insmod gfxterm
 insmod usb
 insmod usb_keyboard
 terminal_input console
+set gfxmode=auto
 terminal_output gfxterm
 if [ -f /boot/grub/background.jpg ]; then
   background_image /boot/grub/background.jpg
