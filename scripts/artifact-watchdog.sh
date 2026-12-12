@@ -30,6 +30,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 settings_path = Path(sys.argv[1])
 status_path = Path(sys.argv[2])
@@ -79,6 +80,40 @@ refresh_status = load_json(refresh_status_path)
 repo_status = load_json(repo_status_path)
 status_json = load_json(dist_dir / "beagle-downloads-status.json")
 
+# The public shell scripts can be intact while a dashboard writer, its
+# checksum manifest or the host-built ISO used by the Windows writer is gone.
+if status_json:
+    required.append("SHA256SUMS")
+    for field in ("installer_filename", "live_usb_filename", "installer_windows_filename", "live_usb_windows_filename"):
+        name = status_json.get(field)
+        if isinstance(name, str) and name and Path(name).name == name:
+            required.append(name)
+    iso = "beagle-os-installer-amd64.iso"
+    try:
+        url = urlsplit(str(status_json.get("installer_iso_url") or ""))
+        origin = urlsplit(str(status_json.get("status_url") or ""))
+        hosted = url.path.endswith("/" + iso) and (
+            not url.netloc or url.netloc == origin.netloc or url.hostname == status_json.get("server_name")
+        )
+    except ValueError:
+        hosted = False
+    if hosted or (dist_dir / (iso + ".live.sha256")).is_file():
+        required.append(iso)
+
+
+def missing(names):
+    unavailable = []
+    for name in dict.fromkeys(names):
+        path = dist_dir / name
+        try:
+            if path.is_file() and path.stat().st_size:
+                continue
+        except OSError:
+            pass
+        unavailable.append(name)
+    return unavailable
+
+
 now = datetime.now(timezone.utc)
 version = ""
 try:
@@ -95,10 +130,12 @@ if version:
         f"pve-thin-client-live-usb-v{version}.ps1",
     ]
 
-missing_required = [name for name in required if not (dist_dir / name).is_file()]
-missing_latest = [name for name in latest_public if not (dist_dir / name).is_file()]
-missing_versioned = [name for name in versioned if not (dist_dir / name).is_file()]
+missing_required = missing(required)
+missing_latest = missing(latest_public)
+missing_versioned = missing(versioned)
 findings: list[str] = []
+if not status_json and "beagle-downloads-status.json" not in missing_required:
+    findings.append("invalid_downloads_status")
 if missing_required:
     findings.append("missing_required:" + ",".join(missing_required))
 if missing_latest:

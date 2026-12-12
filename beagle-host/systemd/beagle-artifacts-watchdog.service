@@ -13,7 +13,10 @@ NoNewPrivileges=no
 PrivateTmp=yes
 ProtectSystem=full
 ProtectHome=yes
-ReadWritePaths=__INSTALL_DIR__/dist /var/lib/beagle /etc/beagle
+# Offline installations start without dist. The watchdog must still run so
+# the separate refresh service can create the first set of downloads.
+ReadOnlyPaths=-__INSTALL_DIR__/dist
+ReadWritePaths=/var/lib/beagle /etc/beagle
 
 [Install]
 WantedBy=multi-user.target
