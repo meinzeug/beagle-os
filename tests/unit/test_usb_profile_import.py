@@ -3,13 +3,12 @@
 import base64
 import importlib.util
 import os
-from pathlib import Path
 import shlex
 import stat
 import subprocess
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[2]
 USB = ROOT / "thin-client-assistant" / "usb"
@@ -20,11 +19,11 @@ SPEC.loader.exec_module(usb)
 
 def profile_bytes() -> bytes:
     return (
-        "# Auto-generated Beagle OS VM preset\n"
-        "PVE_THIN_CLIENT_PRESET_BEAGLE_VMID=296\n"
-        "PVE_THIN_CLIENT_PRESET_PROFILE_NAME='Sam'\"'\"'s desk'\n"
-        "PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_SERVER_PASSWORD='quoted=two $test'\n"
-    ).encode()
+        b"# Auto-generated Beagle OS VM preset\n"
+        b"PVE_THIN_CLIENT_PRESET_BEAGLE_VMID=296\n"
+        b"PVE_THIN_CLIENT_PRESET_PROFILE_NAME='Sam'\"'\"'s desk'\n"
+        b"PVE_THIN_CLIENT_PRESET_BEAGLE_STREAM_SERVER_PASSWORD='quoted=two $test'\n"
+    )
 
 
 @pytest.mark.parametrize("extension", ("sh", "ps1"))
@@ -68,11 +67,11 @@ def test_malformed_profiles_are_rejected(payload):
 
 
 def test_only_unmounted_removable_fat_usb_devices_are_read():
-    stick = dict(type="disk", tran="usb", rm=True, children=[
-        dict(path="/dev/sdb1", type="part", fstype="vfat", mountpoints=[None]),
-        dict(path="/dev/sdb2", type="part", fstype="ext4", mountpoints=[None]),
-        dict(path="/dev/sdb3", type="part", fstype="vfat", mountpoints=["/run/live/medium"]),
-    ])
+    stick = {"type": "disk", "tran": "usb", "rm": True, "children": [
+        {"path": "/dev/sdb1", "type": "part", "fstype": "vfat", "mountpoints": [None]},
+        {"path": "/dev/sdb2", "type": "part", "fstype": "ext4", "mountpoints": [None]},
+        {"path": "/dev/sdb3", "type": "part", "fstype": "vfat", "mountpoints": ["/run/live/medium"]},
+    ]}
     disks = [stick, dict(stick, tran="nvme"), dict(stick, rm=False)]
     assert list(usb.removable_volumes(disks)) == ["/dev/sdb1"]
 

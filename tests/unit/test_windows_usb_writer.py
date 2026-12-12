@@ -2,13 +2,12 @@
 
 import hashlib
 import shlex
-import struct
-from pathlib import Path
 import shutil
+import struct
 import subprocess
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[2]
 WRITER = ROOT / "thin-client-assistant" / "usb" / "pve-thin-client-usb-installer.ps1"
@@ -157,18 +156,18 @@ def test_windows_writer_builds_both_media_and_preserves_partition_table(tmp_path
             manifest += f"{hashlib.sha256(data).hexdigest()}  {name}\n"
         (folder / "SHA256SUMS").write_text(manifest, encoding="ascii")
     password = """$NO_EXPANSION `date` Sam's "desk" \\ ok"""
-    values = dict(
-        BEAGLE_STREAM_SERVER_USERNAME="test",
-        BEAGLE_STREAM_SERVER_PASSWORD=password,
-        THINCLIENT_PASSWORD=password,
-        NETWORK_MODE="static",
-        NETWORK_STATIC_ADDRESS="192.0.2.2",
-        NETWORK_STATIC_PREFIX="25",
-        NETWORK_GATEWAY="192.0.2.1",
-        NETWORK_INTERFACE="ens3",
-        HOSTNAME_VALUE="beagle-test",
-        BEAGLE_STREAM_MODE="broker",
-    )
+    values = {
+        "BEAGLE_STREAM_SERVER_USERNAME": "test",
+        "BEAGLE_STREAM_SERVER_PASSWORD": password,
+        "THINCLIENT_PASSWORD": password,
+        "NETWORK_MODE": "static",
+        "NETWORK_STATIC_ADDRESS": "192.0.2.2",
+        "NETWORK_STATIC_PREFIX": "25",
+        "NETWORK_GATEWAY": "192.0.2.1",
+        "NETWORK_INTERFACE": "ens3",
+        "HOSTNAME_VALUE": "beagle-test",
+        "BEAGLE_STREAM_MODE": "broker",
+    }
     profile = "".join(f"PVE_THIN_CLIENT_PRESET_{k}={shlex.quote(v)}\n" for k, v in values.items())
     (tmp_path / "profile.env").write_text(profile, encoding="utf-8")
     run_writer_functions(tmp_path, r"""

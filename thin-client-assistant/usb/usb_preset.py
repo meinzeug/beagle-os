@@ -8,17 +8,17 @@ import base64
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 STATE = Path("/run/pve-thin-client")
-SCRIPT_NAME = re.compile(r"pve-thin-client-(?:usb-installer|live-usb)-vm-([0-9]+)\.(sh|ps1)", re.I)
-SHELL_FIELD = re.compile(r'^PVE_THIN_CLIENT_PRESET_B64="\$\{PVE_THIN_CLIENT_PRESET_B64:-([A-Za-z0-9+/=]+)\}"$', re.M)
-WINDOWS_FIELD = re.compile(r'^\$DefaultPresetBase64 = "([A-Za-z0-9+/=]+)"$', re.M)
+SCRIPT_NAME = re.compile(r"pve-thin-client-(?:usb-installer|live-usb)-vm-([0-9]+)\.(sh|ps1)", re.IGNORECASE)
+SHELL_FIELD = re.compile(r'^PVE_THIN_CLIENT_PRESET_B64="\$\{PVE_THIN_CLIENT_PRESET_B64:-([A-Za-z0-9+/=]+)\}"$', re.MULTILINE)
+WINDOWS_FIELD = re.compile(r'^\$DefaultPresetBase64 = "([A-Za-z0-9+/=]+)"$', re.MULTILINE)
 MAX_PROFILE = 256 * 1024
 
 
@@ -102,7 +102,7 @@ def find_usb_profile() -> dict[str, str]:
         try:
             result = subprocess.run(
                 ["mount", "-t", "vfat", "-o", "ro,nosuid,nodev,noexec,umask=077", device, str(mount)],
-                timeout=15, stderr=subprocess.DEVNULL,
+                check=False, timeout=15, stderr=subprocess.DEVNULL,
             )
             if result.returncode:
                 continue
