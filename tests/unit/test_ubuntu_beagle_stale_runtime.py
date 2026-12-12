@@ -87,9 +87,24 @@ class UbuntuBeagleStaleRuntimeTests(unittest.TestCase):
                         self.assertIn("ausgeschaltet", response["message"])
                     provisioner.assert_not_called()
 
+    def test_inventory_probe_cannot_overwrite_a_newer_progress_callback(self) -> None:
+        latest = _stale_state()
+        current = {**latest, "updated_at": datetime.now(timezone.utc).isoformat(), "stage": "desktop"}
+        state = mock.Mock()
+        state.latest_for_vmid.side_effect = [dict(latest), dict(current)]
+        with mock.patch.object(MODULE, "ubuntu_beagle_state_service", return_value=state), \
+             mock.patch.object(MODULE, "find_vm", return_value=SimpleNamespace(vmid=100, status="running")), \
+             mock.patch.object(MODULE, "load_ubuntu_beagle_state", return_value=current), \
+             mock.patch.object(MODULE, "_ubuntu_beagle_guest_firstboot_runtime", return_value="done"), \
+             mock.patch.object(MODULE, "save_ubuntu_beagle_state") as save, \
+             mock.patch.object(MODULE, "ubuntu_beagle_provisioning_service") as provisioner:
+            self.assertEqual(MODULE.latest_ubuntu_beagle_state_for_vmid(100)["stage"], "desktop")
+        save.assert_not_called()
+        provisioner.assert_not_called()
+
     def test_stale_firstboot_completes_when_guest_has_written_its_marker(self) -> None:
         latest = _stale_state()
-        raw_state = dict(latest)
+        raw_state = {**latest, "error": "old", "failed_at": "old", "stage": "stream"}
         fake_state_service = mock.Mock()
         fake_state_service.latest_for_vmid.return_value = dict(raw_state)
         provisioner = mock.Mock()
@@ -113,6 +128,7 @@ class UbuntuBeagleStaleRuntimeTests(unittest.TestCase):
         saved_payload = save_state.call_args.args[1]
         self.assertEqual(saved_payload["status"], "completed")
         self.assertEqual(saved_payload["phase"], "complete")
+        self.assertFalse({"failed_at", "stage", "error"}.intersection(saved_payload))
 
 
 if __name__ == "__main__":

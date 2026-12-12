@@ -2,7 +2,18 @@ from __future__ import annotations
 
 import re
 from http import HTTPStatus
+from threading import RLock
 from typing import Any, Callable
+
+
+_FIRSTBOOT_STAGES = {
+    "indexes": "Ubuntu aktualisiert die Paketlisten.",
+    "system": "Ubuntu installiert den Kernel und die Gerätetreiber.",
+    "desktop": "Die Desktop-Umgebung wird eingerichtet.",
+    "apps": "Die ausgewählten Anwendungen werden installiert.",
+    "stream": "Streaming und Geräteweiterleitung werden eingerichtet.",
+    "ready-check": "Der Streaming-Dienst wird geprüft.",
+}
 
 
 class PublicUbuntuInstallSurfaceService:
@@ -26,6 +37,13 @@ class PublicUbuntuInstallSurfaceService:
         self._service_name = str(service_name or "beagle-control-plane")
         self._utcnow = utcnow
         self._version = str(version or "")
+        # Serialize callbacks for the same installation, including retries while
+        # finalization is still running. Unknown tokens cannot grow this table.
+        self._locks = tuple(RLock() for _ in range(64))
+
+    def callback_lock(self, token: str) -> RLock:
+        """Also guard reconciliation when the guest agent finds a completion marker."""
+        return self._locks[hash(token) % len(self._locks)]
 
     @staticmethod
     def _json_response(status: HTTPStatus, payload: dict[str, Any]) -> dict[str, Any]:
@@ -46,127 +64,106 @@ class PublicUbuntuInstallSurfaceService:
         query: dict[str, list[str]],
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        match = re.match(r"^/api/v1/public/ubuntu-install/(?P<token>[A-Za-z0-9._~-]+)/complete$", path)
-        if match:
-            token = match.group("token")
+        match = re.fullmatch(
+            r"/api/v1/public/ubuntu-install/([A-Za-z0-9._~-]+)/(complete|prepare-firstboot|failed|progress)",
+            path,
+        )
+        if not match:
+            return None
+        token, action = match.groups()
+        with self.callback_lock(token):
             state = self._load_ubuntu_beagle_state(token)
             if state is None:
                 return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "ubuntu install token not found"})
-            status = str(state.get("status", "")).strip().lower()
-            phase = str(state.get("phase", "")).strip().lower()
-            # Idempotency: callback retries after completion must not trigger
-            # another cleanup/restart cycle.
-            if status == "completed" and phase == "complete":
-                state["updated_at"] = self._utcnow()
+            return self._callback(token, action, state, query, payload if isinstance(payload, dict) else {})
+
+    @staticmethod
+    def _clear_failure(state: dict[str, Any]) -> None:
+        state.pop("failed_at", None)
+        state.pop("error", None)
+
+    def _acknowledge(self, state: dict[str, Any], *, include_cleanup: bool = False) -> dict[str, Any]:
+        # A guest only needs an acknowledgement. The persisted state may also
+        # hold credentials, bearer tokens and host-private configuration.
+        keys = ["vmid", "status", "phase", "stage", "updated_at", "completed_at"]
+        if state.get("status") == "failed":
+            keys.extend(("failed_at", "message", "error"))
+        summary = {k: state[k] for k in keys if isinstance(state.get(k), (str, int))}
+        response = self._envelope(ok=True, ubuntu_beagle_install=summary)
+        if include_cleanup:
+            cleanup = state.get("cleanup")
+            response["cleanup"] = {
+                k: cleanup[k] for k in ("vmid", "cleanup", "restart") if isinstance(cleanup.get(k), (str, int))
+            } if isinstance(cleanup, dict) else None
+        return self._json_response(HTTPStatus.OK, response)
+
+    def _callback(
+        self,
+        token: str,
+        action: str,
+        state: dict[str, Any],
+        query: dict[str, list[str]],
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        status = str(state.get("status", "")).strip().lower()
+        phase = str(state.get("phase", "")).strip().lower()
+        if status == "completed":
+            if action in ("progress", "failed"):
+                return self._json_response(HTTPStatus.OK, self._envelope(ok=True, ignored=True))
+            # Heal records created by older hosts without finalizing twice.
+            if any(k in state for k in ("failed_at", "error", "stage")):
+                self._clear_failure(state)
+                state.pop("stage", None)
                 self._save_ubuntu_beagle_state(token, state)
-                return self._json_response(
-                    HTTPStatus.OK,
-                    {
-                        "ok": True,
-                        **self._envelope(ubuntu_beagle_install=state),
-                    },
-                )
-            restart_requested = str(query.get("restart", ["1"])[0]).strip().lower() not in {"0", "false", "no", "off"}
+            return self._acknowledge(state, include_cleanup=action == "prepare-firstboot")
+
+        if action == "progress":
+            stage = payload.get("stage")
+            if not isinstance(stage, str) or stage not in _FIRSTBOOT_STAGES:
+                return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "unknown firstboot stage"})
+            if phase != "firstboot" or status not in {"installing", "failed"}:
+                return self._json_response(HTTPStatus.OK, self._envelope(ok=True, ignored=True))
+            self._clear_failure(state)
+            state.update(status="installing", stage=stage, message=_FIRSTBOOT_STAGES[stage])
+        elif action == "complete":
+            restart = str((query.get("restart") or ["1"])[0]).strip().lower() not in {"0", "false", "no", "off"}
             try:
-                cleanup = self._finalize_ubuntu_beagle_install(state, restart=restart_requested)
-            except Exception as exc:
-                return self._json_response(
-                    HTTPStatus.BAD_GATEWAY,
-                    {"ok": False, "error": f"failed to finalize install: {exc}"},
-                )
+                state["cleanup"] = self._finalize_ubuntu_beagle_install(state, restart=restart)
+            except Exception:
+                return self._json_response(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "failed to finalize install"})
             cancelled_restart = self._cancel_scheduled_ubuntu_beagle_vm_restart(state)
-            state["completed_at"] = self._utcnow()
-            state["updated_at"] = self._utcnow()
-            state["status"] = "completed"
-            state["phase"] = "complete"
+            if cancelled_restart:
+                state["host_restart_cancelled"] = cancelled_restart
+            self._clear_failure(state)
+            state.pop("stage", None)
+            state.update(status="completed", phase="complete", completed_at=self._utcnow())
             state["message"] = (
                 "Ubuntu ist installiert. Boot-Medien wurden entfernt und die VM wurde neu gestartet."
-                if restart_requested
-                else "Ubuntu ist installiert. Boot-Medien wurden entfernt; der Gast startet jetzt selbst sauber neu."
+                if restart
+                else "Ubuntu ist installiert. Boot-Medien wurden entfernt und der Gast startet selbst neu."
             )
-            state["cleanup"] = cleanup
-            if cancelled_restart:
-                state["host_restart_cancelled"] = cancelled_restart
-            self._save_ubuntu_beagle_state(token, state)
-            return self._json_response(
-                HTTPStatus.OK,
-                {
-                    "ok": True,
-                    **self._envelope(ubuntu_beagle_install=state),
-                },
-            )
-
-        match = re.match(r"^/api/v1/public/ubuntu-install/(?P<token>[A-Za-z0-9._~-]+)/prepare-firstboot$", path)
-        if match:
-            token = match.group("token")
-            state = self._load_ubuntu_beagle_state(token)
-            if state is None:
-                return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "ubuntu install token not found"})
-            status = str(state.get("status", "")).strip().lower()
-            phase = str(state.get("phase", "")).strip().lower()
-            # Idempotency: once firstboot is active or provisioning completed,
-            # repeated prepare callbacks should be a no-op.
-            if (status == "installing" and phase == "firstboot") or status == "completed":
-                state["updated_at"] = self._utcnow()
-                self._save_ubuntu_beagle_state(token, state)
-                return self._json_response(
-                    HTTPStatus.OK,
-                    {
-                        "ok": True,
-                        **self._envelope(ubuntu_beagle_install=state, cleanup=state.get("cleanup")),
-                    },
-                )
+        elif action == "prepare-firstboot":
+            # Never restart an active firstboot, including a retry after an error.
+            if phase == "firstboot" and status in {"installing", "failed"}:
+                return self._acknowledge(state, include_cleanup=True)
             try:
-                cleanup = self._prepare_ubuntu_beagle_firstboot(state)
-            except Exception as exc:
-                return self._json_response(
-                    HTTPStatus.BAD_GATEWAY,
-                    {"ok": False, "error": f"failed to prepare first boot: {exc}"},
-                )
-            self._save_ubuntu_beagle_state(token, state)
-            return self._json_response(
-                HTTPStatus.OK,
-                {
-                    "ok": True,
-                    **self._envelope(ubuntu_beagle_install=state, cleanup=cleanup),
-                },
-            )
-
-        match = re.match(r"^/api/v1/public/ubuntu-install/(?P<token>[A-Za-z0-9._~-]+)/failed$", path)
-        if match:
-            token = match.group("token")
-            state = self._load_ubuntu_beagle_state(token)
-            if state is None:
-                return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "ubuntu install token not found"})
-            failure_payload = payload if isinstance(payload, dict) else {}
-            # A delayed installer error must not roll back a completed setup or
-            # cancel the restart that has already handed off to firstboot.
-            status = str(state.get("status", "")).strip().lower()
-            phase = str(state.get("phase", "")).strip().lower()
-            failed_phase = str(failure_payload.get("phase", "firstboot") or "firstboot").strip().lower()
-            if status == "completed" or (
-                failed_phase == "autoinstall" and (status != "installing" or phase != "autoinstall")
-            ):
-                return self._json_response(HTTPStatus.OK, {"ok": True, **self._envelope(ignored=True)})
-            state["updated_at"] = self._utcnow()
-            state["failed_at"] = self._utcnow()
-            state["status"] = "failed"
-            state["phase"] = str(failure_payload.get("phase", "firstboot") or "firstboot")
-            state["message"] = str(
-                failure_payload.get("message", "Ubuntu provisioning im Gast ist fehlgeschlagen.")
-                or "Ubuntu provisioning im Gast ist fehlgeschlagen."
-            )
-            state["error"] = str(failure_payload.get("error", "") or "")
+                state["cleanup"] = self._prepare_ubuntu_beagle_firstboot(state)
+            except Exception:
+                return self._json_response(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "failed to prepare first boot"})
+            self._clear_failure(state)
+        else:
+            failed_phase = str(payload.get("phase") or "firstboot").strip().lower()
+            # A delayed installer error must not roll back an active firstboot.
+            if failed_phase == "autoinstall" and (status != "installing" or phase != "autoinstall"):
+                return self._json_response(HTTPStatus.OK, self._envelope(ok=True, ignored=True))
+            if failed_phase not in {"autoinstall", "firstboot"}:
+                return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "unknown installation phase"})
+            state.update(status="failed", phase=failed_phase, failed_at=self._utcnow())
+            state["message"] = str(payload.get("message") or "Ubuntu-Einrichtung im Gast ist fehlgeschlagen.")[:512]
+            state["error"] = str(payload.get("error") or "")[:512]
             cancelled_restart = self._cancel_scheduled_ubuntu_beagle_vm_restart(state)
             if cancelled_restart:
                 state["host_restart_cancelled"] = cancelled_restart
-            self._save_ubuntu_beagle_state(token, state)
-            return self._json_response(
-                HTTPStatus.OK,
-                {
-                    "ok": True,
-                    **self._envelope(ubuntu_beagle_install=state),
-                },
-            )
-
-        return None
+        state["updated_at"] = self._utcnow()
+        self._save_ubuntu_beagle_state(token, state)
+        return self._acknowledge(state, include_cleanup=action == "prepare-firstboot")

@@ -731,11 +731,12 @@ class Handler(HandlerMixin, BaseHTTPRequestHandler):
             return
 
         public_install_payload: dict[str, Any] | None = None
-        if path.endswith("/failed") and int(self.headers.get("Content-Length", "0") or "0") > 0:
+        if path.startswith("/api/v1/public/ubuntu-install/") and path.endswith(("/failed", "/progress")):
             try:
                 public_install_payload = self._read_json_body()
-            except Exception:
-                public_install_payload = {}
+            except (ValueError, TypeError):
+                self._write_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid installation callback"})
+                return
         response = public_ubuntu_install_surface_service().route_post(
             path,
             query=query,

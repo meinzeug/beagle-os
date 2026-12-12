@@ -2098,34 +2098,42 @@ def latest_ubuntu_beagle_state_for_vmid(vmid: int, *, include_credentials: bool 
                 _ubuntu_beagle_guest_firstboot_runtime(int(vmid)) if vm_status == "running" else "unknown"
             )
             # A completion callback can arrive while we wait for the guest agent.
-            raw_state = load_ubuntu_beagle_state(token)
-            raw_status = str((raw_state or {}).get("status", "")).strip().lower()
-            raw_phase = str((raw_state or {}).get("phase", "")).strip().lower()
-            if isinstance(raw_state, dict) and raw_status == "installing" and raw_phase == "firstboot":
-                try:
-                    if guest_firstboot_runtime != "done":
+            with public_ubuntu_install_surface_service().callback_lock(token):
+                raw_state = load_ubuntu_beagle_state(token)
+                raw_status = str((raw_state or {}).get("status", "")).strip().lower()
+                raw_phase = str((raw_state or {}).get("phase", "")).strip().lower()
+                if (
+                    isinstance(raw_state, dict)
+                    and raw_status == "installing"
+                    and raw_phase == "firstboot"
+                    and str(raw_state.get("updated_at", "")).strip() == updated_at_raw
+                ):
+                    try:
+                        if guest_firstboot_runtime != "done":
+                            raw_state["updated_at"] = utcnow()
+                            raw_state["message"] = (
+                                "Ubuntu firstboot laeuft weiterhin im Gast; der Host wartet auf den "
+                                "regulaeren Callback- und Reboot-Abschluss."
+                                if guest_firstboot_runtime == "active" else
+                                "Der Host wartet auf die Abschlussbestätigung der Ersteinrichtung im Gast."
+                            )
+                            save_ubuntu_beagle_state(token, raw_state)
+                            return ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=include_credentials)
+                        cleanup = ubuntu_beagle_provisioning_service().finalize_ubuntu_beagle_install(raw_state, restart=False)
+                        cancelled_restart = cancel_scheduled_ubuntu_beagle_vm_restart(raw_state)
+                        for obsolete in ("failed_at", "error", "stage"):
+                            raw_state.pop(obsolete, None)
+                        raw_state["completed_at"] = utcnow()
                         raw_state["updated_at"] = utcnow()
-                        raw_state["message"] = (
-                            "Ubuntu firstboot laeuft weiterhin im Gast; der Host wartet auf den "
-                            "regulaeren Callback- und Reboot-Abschluss."
-                            if guest_firstboot_runtime == "active" else
-                            "Der Host wartet auf die Abschlussbestätigung der Ersteinrichtung im Gast."
-                        )
+                        raw_state["status"] = "completed"
+                        raw_state["phase"] = "complete"
+                        raw_state["message"] = "Die Ersteinrichtung wurde über den Abschlussmarker im Gast bestätigt."
+                        raw_state["cleanup"] = cleanup
+                        if cancelled_restart:
+                            raw_state["host_restart_cancelled"] = cancelled_restart
                         save_ubuntu_beagle_state(token, raw_state)
-                        return ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=include_credentials)
-                    cleanup = ubuntu_beagle_provisioning_service().finalize_ubuntu_beagle_install(raw_state, restart=False)
-                    cancelled_restart = cancel_scheduled_ubuntu_beagle_vm_restart(raw_state)
-                    raw_state["completed_at"] = utcnow()
-                    raw_state["updated_at"] = utcnow()
-                    raw_state["status"] = "completed"
-                    raw_state["phase"] = "complete"
-                    raw_state["message"] = "Die Ersteinrichtung wurde über den Abschlussmarker im Gast bestätigt."
-                    raw_state["cleanup"] = cleanup
-                    if cancelled_restart:
-                        raw_state["host_restart_cancelled"] = cancelled_restart
-                    save_ubuntu_beagle_state(token, raw_state)
-                except Exception:
-                    pass
+                    except Exception:
+                        pass
 
     return ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=include_credentials)
 

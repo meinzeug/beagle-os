@@ -236,17 +236,28 @@ callback_tls_args() {
   fi
 }
 
+FIRSTBOOT_STAGE="network"
+report_progress() {
+  FIRSTBOOT_STAGE="$1"
+  # Progress is advisory. Older managers do not serve this endpoint.
+  local -a tls_args
+  [[ -n "$CALLBACK_URL" ]] || return 0
+  mapfile -t tls_args < <(callback_tls_args)
+  curl -fsS "${tls_args[@]}" --connect-timeout 5 --max-time 12 --retry 1 --retry-delay 1 --retry-max-time 15 \
+    -H 'Content-Type: application/json' --data "{\"stage\":\"$FIRSTBOOT_STAGE\"}" \
+    "${CALLBACK_URL%/complete}/progress" >/dev/null 2>&1 || true
+}
+
 report_failure() {
   local exit_code="${1:-1}"
   local line_no="${2:-unknown}"
-  local command_text="${3:-unknown}"
   local payload_file=""
-  local -a curl_args
+  local -a curl_args tls_args
 
-  [[ -n "$FAILED_CALLBACK_URL" ]] || return 0
+  [[ -n "$CALLBACK_URL" && ! -f "$DONE_FILE" ]] || return 0
 
   payload_file="$(mktemp)"
-  python3 - "$payload_file" "$exit_code" "$line_no" "$command_text" <<'PY'
+  python3 - "$payload_file" "$exit_code" "$line_no" "$FIRSTBOOT_STAGE" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -254,7 +265,7 @@ from pathlib import Path
 payload = {
     "phase": "firstboot",
     "message": "Ubuntu firstboot provisioning failed.",
-    "error": f"exit={sys.argv[2]} line={sys.argv[3]} command={sys.argv[4]}",
+    "error": f"exit={sys.argv[2]} line={sys.argv[3]} stage={sys.argv[4]}",
 }
 Path(sys.argv[1]).write_text(json.dumps(payload), encoding="utf-8")
 PY
@@ -271,8 +282,16 @@ PY
     "$FAILED_CALLBACK_URL" >/dev/null 2>&1 || true
   rm -f "$payload_file"
 }
-trap cleanup_tmpdir EXIT
-trap 'report_failure $? "$LINENO" "$BASH_COMMAND"' ERR
+# EXIT covers explicit exits (e.g. a failed checksum) as well as errexit.
+# Commands can contain credentials. Only report the fixed stage, line and code.
+firstboot_exit() {
+  local status="$1"
+  if (( status != 0 )); then
+    report_failure "$status" "$2" || true
+  fi
+  cleanup_tmpdir
+}
+trap 'firstboot_exit $? "$LINENO"' EXIT
 
 if [[ -f "$DONE_FILE" && -f "$CALLBACK_DONE_FILE" ]]; then
   exit 0
@@ -1910,12 +1929,14 @@ wait_for_beagle_stream_server_ready() {
 if [[ ! -f "$DONE_FILE" ]]; then
   ensure_network_connectivity || true
   ensure_dns_resolution || true
+  report_progress indexes
   disable_cdrom_apt_sources
   remove_incomplete_apt_indexes
   repair_interrupted_dpkg
 
   echo 'lightdm shared/default-x-display-manager select lightdm' | debconf-set-selections
   apt_retry apt-get update --error-on=any -o Acquire::Retries=5
+  report_progress system
   apt_retry apt-get install -y --fix-missing --no-install-recommends \
     qemu-guest-agent \
     linux-generic linux-tools-generic \
@@ -1929,6 +1950,7 @@ if [[ ! -f "$DONE_FILE" ]]; then
   repair_interrupted_dpkg
   systemctl enable --now qemu-guest-agent.service >/dev/null 2>&1 || true
 
+  report_progress desktop
   apt_retry apt-get install -y --fix-missing --no-install-recommends \
     openssh-server \
     xserver-xorg \
@@ -1949,6 +1971,7 @@ if [[ ! -f "$DONE_FILE" ]]; then
     apt_retry apt-get install -y --fix-missing --no-install-recommends ${DESKTOP_PACKAGES}
     repair_interrupted_dpkg
   fi
+  report_progress apps
   install_visual_studio_code_repo
   if [[ -n "$SOFTWARE_PACKAGES" ]]; then
     apt_retry apt-get install -y --fix-missing --no-install-recommends ${SOFTWARE_PACKAGES}
@@ -1957,6 +1980,7 @@ if [[ ! -f "$DONE_FILE" ]]; then
   configure_flatpak_flathub
   resolve_desktop_session
 
+  report_progress stream
   TMPDIR_WORK="$(mktemp -d)"
   stream_runtime_variant="beagle-stream-server"
   stream_runtime_package_url="$BEAGLE_STREAM_SERVER_URL"
@@ -4402,6 +4426,7 @@ EOF
   systemctl enable --now beagle-stream-server-guardian.service >/dev/null 2>&1 || true
   systemctl enable --now beagle-guest-network-guardian.timer >/dev/null 2>&1 || true
   systemctl enable beagle-x11vnc.service >/dev/null 2>&1 || true
+  report_progress ready-check
   if ! wait_for_beagle_stream_server_ready; then
     echo "WARN: Beagle Stream Server did not become ready during firstboot; continuing and leaving repair timer active" >&2
     /usr/local/bin/beagle-stream-server-healthcheck --repair-only >/dev/null 2>&1 || true
@@ -4411,9 +4436,21 @@ EOF
 fi
 
 if [[ ! -f "$CALLBACK_DONE_FILE" ]]; then
-  if ! post_completion_callback; then
-    echo "WARN: firstboot completion callback failed; continuing with local finalize/reboot" >&2
+  # Never manufacture a host acknowledgement. Allow one local reboot even
+  # during a manager outage, then retry only the callback via Restart=on-failure.
+  reboot_marker="${DONE_FILE}.reboot"
+  if post_completion_callback; then
+    touch "$CALLBACK_DONE_FILE"
+  else
+    echo "WARN: firstboot callback pending; will retry without reinstalling" >&2
+    [[ ! -f "$reboot_marker" ]] || exit 1
   fi
-  touch "$CALLBACK_DONE_FILE"
-  systemctl reboot >/dev/null 2>&1 || reboot >/dev/null 2>&1 || true
+  if [[ ! -f "$reboot_marker" ]]; then
+    touch "$reboot_marker"
+    if ! systemctl reboot >/dev/null 2>&1 && ! reboot >/dev/null 2>&1; then
+      # Retry the idempotent acknowledgement and the reboot on the next run.
+      rm -f -- "$reboot_marker" "$CALLBACK_DONE_FILE"
+      exit 1
+    fi
+  fi
 fi

@@ -200,3 +200,84 @@ def test_user_data_template_embeds_wallpaper_asset_via_write_files() -> None:
 
     assert "__DESKTOP_WALLPAPER_WRITE_FILE__" in template
     assert "write_files:" in template
+
+
+def test_callback_outage_retries_without_a_second_reboot(tmp_path) -> None:
+    import subprocess
+
+    template = FIRSTBOOT_TEMPLATE.read_text(encoding="utf-8")
+    finalization = template[template.index('if [[ ! -f "$CALLBACK_DONE_FILE" ]]'):]
+    script = """
+set -eu
+DONE_FILE=ubuntu-firstboot.done
+CALLBACK_DONE_FILE=ubuntu-firstboot-callback.done
+post_completion_callback() { [[ -f manager_available ]]; }
+systemctl() { [[ "$1" == reboot ]] && echo reboot >> operations; }
+reboot() { echo reboot >> operations; }
+""" + finalization
+
+    def run():
+        return subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, timeout=5)
+
+    (tmp_path / "ubuntu-firstboot.done").touch()
+    acknowledged = tmp_path / "ubuntu-firstboot-callback.done"
+    assert run().returncode == 0
+    assert not acknowledged.exists()
+    assert run().returncode != 0
+    assert not acknowledged.exists()
+    (tmp_path / "manager_available").touch()
+    assert run().returncode == 0
+    assert acknowledged.is_file()
+    assert run().returncode == 0
+    assert (tmp_path / "operations").read_text().splitlines() == ["reboot"]
+
+    # A rejected reboot must never leave the service permanently disabled.
+    acknowledged.unlink()
+    marker = tmp_path / "ubuntu-firstboot.done.reboot"
+    marker.unlink()
+    failed = script.replace("echo reboot >> operations", "return 1")
+    assert subprocess.run(["bash", "-c", failed], cwd=tmp_path, timeout=5).returncode != 0
+    assert not acknowledged.exists() and not marker.exists()
+    assert run().returncode == 0
+    assert acknowledged.is_file() and marker.is_file()
+
+
+def test_progress_is_optional_and_failure_never_reports_command_arguments(tmp_path) -> None:
+    import json
+    import subprocess
+
+    template = FIRSTBOOT_TEMPLATE.read_text(encoding="utf-8")
+    functions = template[template.index("callback_tls_args() {"):template.index("trap 'firstboot_exit")]
+    script = r"""
+set -eu
+CALLBACK_URL=https://manager.invalid/complete
+FAILED_CALLBACK_URL=https://manager.invalid/failed
+CALLBACK_PINNED_PUBKEY=test-pin
+DONE_FILE=ubuntu-firstboot.done
+cleanup_tmpdir() { :; }
+curl() {
+  printf '%s\n' "$@" >> arguments
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == --data-binary ]]; then cp "${2#@}" failure.json; fi
+    shift
+  done
+  return 22
+}
+""" + functions + """
+trap 'firstboot_exit $? "$LINENO"' EXIT
+report_progress desktop
+echo reached > progress
+echo "private-information" >/dev/null
+exit 43
+"""
+    result = subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, timeout=5)
+    assert result.returncode == 43
+    assert (tmp_path / "progress").read_text().strip() == "reached"
+    arguments = (tmp_path / "arguments").read_text().splitlines()
+    assert "https://manager.invalid/progress" in arguments
+    assert "https://manager.invalid/failed" in arguments
+    assert arguments.count("test-pin") == 2
+    assert '{"stage":"desktop"}' in arguments
+    error = json.loads((tmp_path / "failure.json").read_text())["error"]
+    assert "exit=43" in error and "stage=desktop" in error
+    assert "command" not in error and "private-information" not in error

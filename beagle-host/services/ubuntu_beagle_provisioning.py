@@ -958,7 +958,7 @@ class UbuntuBeagleProvisioningService:
                 "After=network-online.target systemd-resolved.service",
                 "Wants=network-online.target systemd-resolved.service",
                 "StartLimitIntervalSec=0",
-                "ConditionPathExists=!/var/lib/beagle/ubuntu-firstboot.done",
+                "ConditionPathExists=!/var/lib/beagle/ubuntu-firstboot-callback.done",
                 "",
                 "[Service]",
                 "Type=oneshot",
