@@ -96,3 +96,23 @@ class AuditReportServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_time_window_skips_old_metadata_and_keeps_legacy_actions(tmp_path, monkeypatch):
+    from audit_report import AuditEvent
+
+    path = tmp_path / "events.log"
+    path.write_text(
+        '{"timestamp":"2020-01-01T00:00:00Z","event_type":"expired"}\n'
+        'invalid json\n'
+        '{"timestamp":"2026-12-12T12:00:00Z","event_type":"stream.session.start","outcome":"success"}\n'
+    )
+    normalize = AuditEvent.from_record
+
+    def normalize_in_window(record):
+        assert record["event_type"] != "expired"
+        return normalize(record)
+
+    monkeypatch.setattr(AuditEvent, "from_record", normalize_in_window)
+    rows = AuditReportService(log_file=path).query_events(start="2026-12-12", action="stream.session.start")
+    assert [row["action"] for row in rows] == ["stream.session.start"]

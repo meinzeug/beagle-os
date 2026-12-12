@@ -8,6 +8,8 @@ const auditHooks = {
   setBanner() {}
 };
 
+let currentReportRequest = 0;
+
 function activeFilters() {
   return Object.assign({
     range: '24h',
@@ -219,8 +221,7 @@ export function configureAudit(nextHooks) {
   Object.assign(auditHooks, nextHooks || {});
 }
 
-export function renderAudit() {
-  const filters = activeFilters();
+function showFilterValues(filters) {
   if (qs('audit-filter-range')) qs('audit-filter-range').value = filters.range;
   if (qs('audit-filter-start')) qs('audit-filter-start').value = filters.start;
   if (qs('audit-filter-end')) qs('audit-filter-end').value = filters.end;
@@ -228,6 +229,10 @@ export function renderAudit() {
   if (qs('audit-filter-action')) qs('audit-filter-action').value = filters.action;
   if (qs('audit-filter-resource')) qs('audit-filter-resource').value = filters.resource_type;
   if (qs('audit-filter-user')) qs('audit-filter-user').value = filters.user_id;
+}
+
+export function renderAudit() {
+  const filters = activeFilters();
   if (qs('audit-count')) qs('audit-count').textContent = String((state.auditReport || []).length);
   if (qs('audit-builder-range')) qs('audit-builder-range').textContent = filters.range === 'custom' ? ((filters.start || '-') + ' bis ' + (filters.end || '-')) : filters.range;
   if (qs('audit-builder-filters')) qs('audit-builder-filters').textContent = describeFilters(filters);
@@ -237,27 +242,29 @@ export function renderAudit() {
 
 export function loadAuditReport() {
   const filters = readAuditFiltersFromDom();
+  const requestId = ++currentReportRequest;
   state.auditFilters = filters;
   state.auditLoading = true;
   state.auditError = '';
   renderAudit();
   const params = buildQueryFromFilters(filters);
-  return runSingleFlight('audit-report-load', () => {
-    return request('/audit/report?' + params.toString()).then((payload) => {
-      state.auditLoading = false;
-      state.auditError = '';
-      state.auditReport = Array.isArray(payload && payload.events) ? payload.events : [];
-      renderAudit();
-      auditHooks.setBanner('Audit-Report aktualisiert.', 'info');
-      return payload;
-    }).catch((error) => {
-      state.auditLoading = false;
-      state.auditError = String(error && error.message ? error.message : error || 'unknown');
-      state.auditReport = [];
-      renderAudit();
-      auditHooks.setBanner('Audit-Report laden fehlgeschlagen: ' + error.message, 'warn');
-      throw error;
-    });
+  return runSingleFlight('audit-report-load:' + JSON.stringify(filters), () =>
+    request('/audit/report?' + params.toString())
+  ).then((payload) => {
+    if (requestId !== currentReportRequest) return payload;
+    state.auditLoading = false;
+    state.auditReport = Array.isArray(payload && payload.events) ? payload.events : [];
+    renderAudit();
+    auditHooks.setBanner('Audit-Report aktualisiert.', 'info');
+    return payload;
+  }).catch((error) => {
+    if (requestId !== currentReportRequest) return;
+    state.auditLoading = false;
+    state.auditError = String(error && error.message ? error.message : error || 'unknown');
+    state.auditReport = [];
+    renderAudit();
+    auditHooks.setBanner('Audit-Report laden fehlgeschlagen: ' + error.message, 'warn');
+    throw error;
   });
 }
 
@@ -271,6 +278,7 @@ export function resetAuditFilters() {
     resource_type: '',
     user_id: ''
   };
+  showFilterValues(state.auditFilters);
   renderAudit();
 }
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,22 +36,19 @@ class AuditReportService:
     def __init__(self, *, log_file: Path) -> None:
         self._log_file = Path(log_file)
 
-    def _iter_events(self) -> list[dict[str, Any]]:
-        if not self._log_file.exists():
-            return []
-        events: list[dict[str, Any]] = []
-        for raw_line in self._log_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(record, dict):
-                continue
-            events.append(AuditEvent.from_record(record).to_record())
-        return events
+    def _iter_records(self) -> Iterator[dict[str, Any]]:
+        try:
+            stream = self._log_file.open(encoding="utf-8", errors="ignore")
+        except FileNotFoundError:
+            return
+        with stream:
+            for line in stream:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(record, dict):
+                    yield record
 
     def query_events(
         self,
@@ -69,12 +67,13 @@ class AuditReportService:
         resource_filter = str(resource_type or "").strip().lower()
         user_filter = str(user_id or "").strip().lower()
         results: list[dict[str, Any]] = []
-        for event in self._iter_events():
-            event_ts = _parse_timestamp(str(event.get("timestamp") or ""))
+        for record in self._iter_records():
+            event_ts = _parse_timestamp(str(record.get("timestamp") or ""))
             if start_dt is not None and (event_ts is None or event_ts < start_dt):
                 continue
             if end_dt is not None and (event_ts is None or event_ts > end_dt):
                 continue
+            event = AuditEvent.from_record(record).to_record()
             if tenant_filter and str(event.get("tenant_id") or "") != tenant_filter:
                 continue
             if action_filter and str(event.get("action") or "").strip().lower() != action_filter:
