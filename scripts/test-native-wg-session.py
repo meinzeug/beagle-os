@@ -43,12 +43,12 @@ def broker(port, public_key, pin, token):
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
             if valid:
-                self.wfile.write(json.dumps({'host_ip': '198.18.0.2', 'port': 47989, 'token': pin,
-                    'wg_peer_config': {'public_key': public_key, 'endpoint': '192.0.2.2:51110',
-                                       'allowed_ips': '198.18.0.2/32'}}).encode())
+                self.wfile.write(json.dumps({'host_ip': '10.77.42.2', 'port': 47989, 'token': pin,
+                    'wg_peer_config': {'public_key': public_key, 'endpoint': '10.77.41.2:51110',
+                                       'allowed_ips': '10.77.42.2/32'}}).encode())
         def log_message(self, *args):
             pass
-    HTTPServer(('192.0.2.2', port), Allocate).serve_forever()
+    HTTPServer(('10.77.41.2', port), Allocate).serve_forever()
 
 
 def server_api(path, payload, auth):
@@ -93,15 +93,15 @@ def exercise(assets, work, cleanup):
     public = {}
     for number, ns in enumerate((client, server), 1):
         call = functools.partial(net, ns)
-        call('ip', 'addr', 'add', f'192.0.2.{number}/30', 'dev', 'transport')
+        call('ip', 'addr', 'add', f'10.77.41.{number}/30', 'dev', 'transport')
         call('ip', 'link', 'set', 'transport', 'up')
         call('ip', 'link', 'add', 'wg-beagle', 'type', 'wireguard')
         private = run('wg', 'genkey') + '\n'
         public[ns] = run('wg', 'pubkey', input=private)
         call('wg', 'set', 'wg-beagle', 'private-key', '/dev/stdin', 'listen-port', '51110', input=private)
-        call('ip', 'addr', 'add', f'198.18.0.{number}/30', 'dev', 'wg-beagle')
+        call('ip', 'addr', 'add', f'10.77.42.{number}/30', 'dev', 'wg-beagle')
         call('ip', 'link', 'set', 'wg-beagle', 'up')
-    net(server, 'wg', 'set', 'wg-beagle', 'peer', public[client], 'allowed-ips', '198.18.0.1/32')
+    net(server, 'wg', 'set', 'wg-beagle', 'peer', public[client], 'allowed-ips', '10.77.42.1/32')
     peer_active = lambda: public[server] in net(client, 'wg', 'show', 'wg-beagle', 'peers').splitlines()
     def spawn(ns, label, cmd, env, user=None, stdin=None):
         log = cleanup.enter_context((work / (label + '.log')).open('wb'))
@@ -135,10 +135,10 @@ def exercise(assets, work, cleanup):
         if ns == server:
             os.chown(home, account.pw_uid, account.pw_gid)
         env = environment[ns] = dict(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'), XDG_RUNTIME_DIR=str(home),
-                                     DISPLAY='127.0.0.1:'+display, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1')
+                                     DISPLAY='127.0.0.1:'+display, SDL_AUDIODRIVER='dummy', LIBGL_ALWAYS_SOFTWARE='1', QT_X11_NO_MITSHM='1')
         if Path('/tmp/.X11-unix/X'+display).exists():
             raise RuntimeError('Test X display in use')
-        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-listen', 'tcp'], env, user if ns == server else None)
+        spawn(ns, 'display-'+ns, ['Xvfb', ':'+display, '-screen', '0', '1280x720x24', '-ac', '-listen', 'tcp', '-extension', 'MIT-SHM'], env, user if ns == server else None)
         def display_ready():
             try:
                 net(ns, 'xdpyinfo', '-display', env['DISPLAY'])
@@ -169,7 +169,7 @@ def exercise(assets, work, cleanup):
             return False
     until(setup, 'stream server credentials', 35)
     app = assets / 'squashfs-root/AppRun'
-    pair = spawn(client, 'pair', [app, 'pair', '192.0.2.2', '--pin', pin], environment[client])
+    pair = spawn(client, 'pair', [app, 'pair', '10.77.41.2', '--pin', pin], environment[client])
     def approve():
         if pair.poll() is not None:
             raise RuntimeError(f'Native pairing exited before approval ({pair.returncode})')
@@ -181,12 +181,12 @@ def exercise(assets, work, cleanup):
     until(approve, 'pending native pairing request', 25)
     if pair.wait(timeout=30):
         raise RuntimeError('Native pairing failed')
-    enrollment.write_text(f'control_plane=http://192.0.2.2:18651\npool_id=test\ndevice_id=acceptance\nenrollment_token={token}\n')
+    enrollment.write_text(f'control_plane=http://10.77.41.2:18651\npool_id=test\ndevice_id=acceptance\nenrollment_token={token}\n')
     enrollment.chmod(0o600)
     spawn(server, 'broker', [sys.executable, __file__, '--broker'], {}, stdin=[18651,public[server],pin,token])
     if peer_active():
         raise RuntimeError('Peer active before the native session')
-    process = spawn(client, 'decoder', [app, 'stream', '192.0.2.2', 'Desktop', '--720','--fps','30','--bitrate','2000','--video-decoder','software','--video-codec','H.264','--display-mode','fullscreen'],
+    process = spawn(client, 'decoder', [app, 'stream', '10.77.41.2', 'Desktop', '--720','--fps','30','--bitrate','2000','--video-decoder','software','--video-codec','H.264','--display-mode','fullscreen'],
                     environment[client])
     until(peer_active, 'native peer activation')
     until(lambda: 'Reinit context to' in (work/'decoder.log').read_text(errors='replace'), 'decoded video', 45)
@@ -224,10 +224,11 @@ def main():
                     markers = [m for m in ('permission denied','connection refused','not paired','failed','error','reinit context','no such file','unknown option','missing','segmentation') if m in messages]
                     print(label, ', '.join(markers) or 'no diagnostic markers', flush=True)
                     for line in log.read_text(errors='replace').splitlines()[-35:]:
-                        if not re.search(r'failed|error|unable|not found|no such file|could not|unknown option', line, re.I):
+                        if label != 'pair' and not re.search(r'failed|error|unable|not found|no such file|could not|unknown option', line, re.I):
                             continue
                         if re.search(r'pin|token|key|password|credential|authorization|certificate|pair code', line, re.I):
                             continue
+                        line = re.sub(r'\b\d{4}\b', '[number]', line)
                         print(label, re.sub(r'[A-Za-z0-9_+/=-]{22,}', '[omitted]', line)[:220], flush=True)
             raise
 
