@@ -226,7 +226,8 @@ beagle_stream_read_status "$fd" 55
 [[ $restart_reason == stream-host-unreachable ]]
 [[ $(beagle_stream_congestion_bitrate 16000) == 6000 ]]
 [[ $(beagle_stream_congestion_bitrate 6000) == 2500 ]]
-! beagle_stream_congestion_bitrate 2500
+[[ $(beagle_stream_congestion_bitrate 2500) == 2000 ]]
+! beagle_stream_congestion_bitrate 2000
 PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BITRATE=16000
 ! beagle_stream_congestion_bitrate 16000
 """

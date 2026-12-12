@@ -126,9 +126,14 @@ beagle_stream_congestion_bitrate() {
     adaptive|auto) ;;
     *) return 1 ;;
   esac
-  [[ "$current" =~ ^[1-9][0-9]*$ && "$current" -gt 2500 ]] || return 1
-  reduced=$((current * 3 / 8))
-  (( reduced >= 2500 )) || reduced=2500
+  [[ "$current" =~ ^[1-9][0-9]*$ && "$current" -gt 2000 ]] || return 1
+  if (( current <= 2500 )); then
+    # Reserve the lowest tier for congestion that persists at the previous floor.
+    reduced=2000
+  else
+    reduced=$((current * 3 / 8))
+    (( reduced >= 2500 )) || reduced=2500
+  fi
   printf '%s\n' "$reduced"
 }
 

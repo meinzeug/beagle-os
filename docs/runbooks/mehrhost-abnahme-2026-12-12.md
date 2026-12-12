@@ -146,3 +146,36 @@ Eine gleichnamige lokale Datei bei ausgehängtem Export auf dem Ziel führte
 zu HTTP 409. Die Quelle behielt die ausgeschaltete VM. Nach dem erneuten
 Einhängen und der Rückmigration startete der Gast auf A vom Export bis zum
 seriellen CirrOS-Login.
+
+## Desktopwechsel bei konkurrierendem Verkehr
+
+Zwei veröffentlichte Beagle-Stream-Binärdateien übertrugen einen X11-Desktop
+mit H.264 in Software, 1280 × 720 und 30 Bildern/s über WireGuard. Der
+Server zeigte im Hintergrund einen bewegten Videotest und im Vordergrund
+abwechselnd zwei Textfenster. Auf dem Empfänger lief die Messung direkt
+am dekodierten Bildschirm. Nach elf Sekunden Warmlauf pro Verbindung
+wurden 14 Fensterwechsel ausgelöst. Die zweite Reihe lief in umgekehrter
+Reihenfolge der Laststufen. Alle 168 Farbwechsel kamen an.
+
+Der begrenzte Pfad hatte 6 Mbit/s, 8 ms zusätzliche Verzögerung in
+Senderichtung und einen konkurrierenden UDP-Strom mit 4 Mbit/s. Die
+Vergleichsläufe verwendeten 32 Mbit/s ohne diesen Verkehr. Die Tabelle
+zeigt je 28 Wechsel pro Bedingung. Die Zeit läuft vom Umschaltbefehl
+auf dem Empfänger bis zum erkannten Farbwechsel. SSIM vergleicht den
+Luminanzkanal des Textbereichs mit der bekannten Vorlage in 8 × 8 Pixel
+großen Blöcken. Ein Wert von 1 bedeutet Übereinstimmung.
+
+| Pfad | Video-Sollrate | Median bis Bildwechsel | SSIM nach 150 ms | SSIM nach 500 ms | SSIM nach 1,25 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Frei | 4 Mbit/s | 47 ms | 0,952 | 0,976 | 0,980 |
+| Belegt | 4 Mbit/s | 207 ms | −0,031 | 0,885 | 0,890 |
+| Belegt | 2,5 Mbit/s | 116 ms | 0,804 | 0,959 | 0,969 |
+| Belegt | 2 Mbit/s | 59 ms | 0,872 | 0,949 | 0,960 |
+| Belegt | 1,5 Mbit/s | 61 ms | 0,849 | 0,927 | 0,949 |
+| Wieder frei | 4 Mbit/s | 48 ms | 0,958 | 0,976 | 0,978 |
+
+Bei 4 Mbit/s zeigte der Empfänger nach 150 ms häufig noch das vorherige
+Textfenster. Die 2,5-Mbit/s-Stufe lieferte nach dem Einschwingen die höchste
+Textähnlichkeit unter Last. Bei fortbestehender Überlast gibt es im
+automatischen Profil anschließend eine Stufe mit 2 Mbit/s. Für andere
+Auflösungen und Hardwaredecoder gelten diese Messwerte als Vergleichsfall.
