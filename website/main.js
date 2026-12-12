@@ -783,6 +783,8 @@ export function bootstrapApp() {
   });
   configureActions({
     addToActivityLog,
+    closeDetail,
+    renderInventory,
     loadDashboard,
     requestConfirm,
     runVmPowerAction,

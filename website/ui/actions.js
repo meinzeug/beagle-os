@@ -1,9 +1,11 @@
 import { state } from './state.js';
-import { blobRequest, isSafeExternalUrl, postJson, request, runSingleFlight } from './api.js';
+import { blobRequest, isSafeExternalUrl, isTransientNetworkError, postJson, request, runSingleFlight } from './api.js';
 
 const actionHooks = {
   setBanner() {},
   addToActivityLog() {},
+  closeDetail() {},
+  renderInventory() {},
   runVmPowerAction() {
     return Promise.resolve();
   },
@@ -26,6 +28,47 @@ const actionHooks = {
 
 export function configureActions(nextHooks) {
   Object.assign(actionHooks, nextHooks || {});
+}
+
+async function deleteVm(vmid) {
+  const label = 'VM ' + vmid;
+  actionHooks.setBanner(label + ' wird gelöscht …', 'info');
+  let outcome = label + ' wurde gelöscht.';
+  try {
+    await request('/provisioning/vms/' + vmid, { method: 'DELETE', __timeoutMs: 180000 });
+  } catch (error) {
+    if (!isTransientNetworkError(error) && ![404, 408, 502, 503, 504].includes(error.status)) {
+      actionHooks.addToActivityLog('vm-delete', vmid, 'warn', error.message);
+      actionHooks.setBanner(label + ' konnte nicht gelöscht werden. ' + error.message, 'warn');
+      return;
+    }
+    actionHooks.setBanner('Prüfe, ob ' + label + ' noch vorhanden ist …', 'info');
+    let absent = false;
+    try {
+      await request('/vms/' + vmid);
+    } catch (lookupError) {
+      absent = lookupError.status === 404 && lookupError.detail === 'vm not found';
+    }
+    if (!absent) {
+      const message = 'Löschung von ' + label + ' noch nicht bestätigt. Bitte den VM-Bestand aktualisieren.';
+      actionHooks.addToActivityLog('vm-delete', vmid, 'warn', message);
+      actionHooks.setBanner(message, 'warn');
+      return;
+    }
+    outcome = label + ' ist im Inventar nicht mehr vorhanden.';
+  }
+  state.selectedVmids = state.selectedVmids.filter(item => Number(item) !== Number(vmid));
+  state.inventory = state.inventory.filter(item => Number(item.vmid) !== Number(vmid));
+  delete state.detailCache[vmid];
+  if (Number(state.selectedVmid) === Number(vmid)) actionHooks.closeDetail();
+  else actionHooks.renderInventory();
+  actionHooks.addToActivityLog('vm-delete', vmid, 'ok', outcome);
+  actionHooks.setBanner(outcome, 'ok');
+  try {
+    await actionHooks.loadDashboard({ force: true, silent: true });
+  } catch {
+    actionHooks.setBanner(outcome + ' Der übrige VM-Bestand konnte nicht aktualisiert werden.', 'warn');
+  }
 }
 
 export function executeAction(action, sourceButton) {
@@ -270,32 +313,17 @@ export function executeAction(action, sourceButton) {
     return;
   }
   if (action === 'vm-delete') {
-    actionHooks.requestConfirm({
-      title: 'VM ' + vmid + ' loeschen?',
-      message: 'Diese Aktion kann nicht rueckgaengig gemacht werden. Die VM wird endgueltig entfernt.',
-      confirmLabel: 'Endgueltig loeschen',
+    return actionHooks.requestConfirm({
+      title: 'VM ' + vmid + ' löschen?',
+      message: 'Die VM und ihre zugehörige Festplatte werden dauerhaft gelöscht.',
+      confirmLabel: 'Endgültig löschen',
       danger: true
     }).then((ok) => {
       if (!ok) {
         return;
       }
-      runSingleFlight('vm-action:' + vmid + ':delete', () => {
-        actionHooks.setBanner('Loesche VM ' + vmid + ' ...', 'info');
-        return request('/provisioning/vms/' + vmid, { method: 'DELETE' }).then(() => {
-          actionHooks.addToActivityLog('vm-delete', vmid, 'ok', 'VM geloescht');
-          state.selectedVmids = state.selectedVmids.filter((item) => Number(item) !== Number(vmid));
-          delete state.detailCache[vmid];
-          state.selectedVmid = null;
-          return actionHooks.loadDashboard({ force: true });
-        }).then(() => {
-          actionHooks.setBanner('VM ' + vmid + ' geloescht.', 'ok');
-        }).catch((error) => {
-          actionHooks.addToActivityLog('vm-delete', vmid, 'warn', error.message);
-          actionHooks.setBanner('VM konnte nicht geloescht werden: ' + error.message, 'warn');
-        });
-      });
+      return runSingleFlight('vm-action:' + vmid + ':delete', () => deleteVm(vmid));
     });
-    return;
   }
   runSingleFlight('vm-action:' + vmid + ':generic:' + action, () => {
     actionHooks.setBanner('Queuing action ' + action + ' for VM ' + vmid + '...', 'info');

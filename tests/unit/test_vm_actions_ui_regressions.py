@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 
@@ -48,17 +49,8 @@ def test_novnc_action_launch_and_error_guards_are_wired() -> None:
     assert "actionHooks.setBanner('SPICE Download fehlgeschlagen: ' + error.message, 'warn');" in actions
 
 
-def test_vm_delete_action_clears_selection_and_refreshes_dashboard() -> None:
-    actions = _read(ACTIONS_JS)
-    main = _read(MAIN_JS)
-
-    assert "if (action === 'vm-delete')" in actions
-    assert "request('/provisioning/vms/' + vmid, { method: 'DELETE' })" in actions
-    assert "state.selectedVmids = state.selectedVmids.filter" in actions
-    assert "delete state.detailCache[vmid]" in actions
-    assert "state.selectedVmid = null" in actions
-    assert "actionHooks.loadDashboard({ force: true })" in actions
-    assert "actionButton('vm-delete', 'VM löschen', 'danger')" in main
+def test_vm_delete_action_handles_delayed_success_and_uncertain_responses() -> None:
+    subprocess.run(["node", "--test", str(Path(__file__).with_name("vm_delete_action.mjs"))], check=True)
 
 
 def test_vm_delete_action_is_available_for_every_state_in_manage_menu() -> None:
@@ -69,15 +61,6 @@ def test_vm_delete_action_is_available_for_every_state_in_manage_menu() -> None:
     return_line = main.index("return html +", delete_button)
 
     assert install_block < delete_button < return_line
-
-
-def test_vm_delete_action_logs_success_and_failure_paths() -> None:
-    actions = _read(ACTIONS_JS)
-
-    assert "actionHooks.addToActivityLog('vm-delete', vmid, 'ok', 'VM geloescht');" in actions
-    assert "actionHooks.setBanner('VM ' + vmid + ' geloescht.', 'ok');" in actions
-    assert "actionHooks.addToActivityLog('vm-delete', vmid, 'warn', error.message);" in actions
-    assert "actionHooks.setBanner('VM konnte nicht geloescht werden: ' + error.message, 'warn');" in actions
 
 
 def test_vm_detail_surfaces_stream_runtime_variant_and_fallback_state() -> None:

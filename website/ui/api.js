@@ -168,7 +168,7 @@ function wait(ms) {
 }
 
 export function isTransientNetworkError(error) {
-  if (!error) {
+  if (!error || error.status) {
     return false;
   }
   if (error.name === 'AbortError') {
@@ -259,7 +259,10 @@ export function request(path, options) {
               authHooks.lockSession('Sitzung abgelaufen oder ungueltig. Bitte neu anmelden.');
             }
           }
-          throw new Error('HTTP ' + response.status + ': ' + detail);
+          const error = new Error('HTTP ' + response.status + ': ' + detail);
+          error.status = response.status;
+          error.detail = detail;
+          throw error;
         });
       }
       return response.json();
