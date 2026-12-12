@@ -51,3 +51,10 @@ mit Status 9. Der Installer verwendet bei solch einer Namenskollision die
 primäre Gruppe `users` und gewährt dem neuen Konto die vorgesehene
 `sudo`-Mitgliedschaft. Für Namen ohne Gruppenkollision gilt weiterhin die
 Debian-Vorgabe für Benutzergruppen.
+
+Der zweite Start auf leerer Platte erreichte die Installation des Host-Stacks.
+Bash brach dort beim Erzeugen der Cluster-Beitrittsumgebung mit
+`bad substitution: no closing '}'` ab. Auch der Einzelhostpfad war betroffen.
+Der Installer übergibt die Seed-Werte nun als Umgebungsvariablen an den
+Chroot. Ein Ausführungstest prüft den Wertetransport bis in einen Kindprozess,
+einschließlich Leerzeichen, Apostroph und Dollarzeichen.

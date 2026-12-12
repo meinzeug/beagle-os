@@ -54,3 +54,24 @@ for INSTALL_USERNAME in operator dennis; do configure_admin_account; done
     assert operator[operator.index("--groups") + 1] == "sudo"
     dennis = (tmp_path / "dennis.args").read_text().splitlines()
     assert "--gid" not in dennis and dennis[-1] == "dennis"
+
+
+def test_host_stack_preserves_seed_values_in_chroot_environment(tmp_path):
+    script = '''
+set -eu
+TARGET_MOUNT="$PWD/target" BUNDLED_BEAGLE_SOURCE_ARCHIVE=/absent BEAGLE_SOURCE_URL=https://example.test/source
+BEAGLE_INSTALL_DIR=/opt/beagle INSTALL_HOSTNAME=lab BEAGLE_PUBLIC_UPDATE_BASE_URL=https://example.test
+INSTALL_USERNAME=operator INSTALL_PASSWORD="$SAMPLE" INSTALL_CLUSTER_JOIN=yes INSTALL_CLUSTER_JOIN_TARGET="$SAMPLE"
+install_mode_kind() { echo single; }
+run_with_retry() { :; }
+install() { :; }
+chroot_run() {
+  if [[ $1 == *install-beagle-host.sh* ]]; then
+    [[ "$1" != *"$SAMPLE"* ]]
+    bash -c '[[ "$BEAGLE_AUTH_BOOTSTRAP_PASSWORD" == "$SAMPLE" && "$BEAGLE_AUTH_BOOTSTRAP_USERNAME" == operator &&
+               "$BEAGLE_CLUSTER_JOIN_TARGET" == "$SAMPLE" && "$BEAGLE_CLUSTER_JOIN_REQUESTED" == yes ]]'
+    touch called
+  fi
+}
+''' + shell_function("install_beagle_host_stack") + '\ninstall_beagle_host_stack\ntest -f called'
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, env={**os.environ, "SAMPLE": "a'b $HOME ; $(example)"}, check=True)
