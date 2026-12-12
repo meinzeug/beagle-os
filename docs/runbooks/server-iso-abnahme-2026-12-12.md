@@ -33,3 +33,21 @@ Gast nach dem automatischen seriellen Login.
 ```bash
 python3 scripts/test-server-iso-boot.py /pfad/zur/beagle-os-server-installer-amd64.iso
 ```
+
+Der vollständige CI-Neubau aus Commit `ed888bc` bestand dieselben vier
+Firmware-Starts im Job „Build live-build ISO“. Das CI-Artefakt
+`beagle-server-installer-8.3.21` enthielt eine AMD64-ISO mit SHA-256
+`d0c8288e55cefddf8be08a8764791b55de244d4c4a3e7cb6dbe78b5685200cd8`.
+Die Bezeichnung stammt aus der Versionsauflösung des Build-Workflows. Dieses
+Artefakt wurde als Testbuild erzeugt. [CI-Lauf](https://github.com/meinzeug/beagle-os/actions/runs/48973068047)
+
+## Installation mit dem dokumentierten Adminnamen
+
+Nach dem Firmwarestart lief die Installation auf einer leeren virtuellen
+48-GiB-Platte bis zur Einrichtung des Benutzers. Debian Trixie enthält bereits
+die Gruppe `operator`. Beim Seed mit `admin_username: operator` versuchte
+`useradd`, eine gleichnamige Gruppe anzulegen und beendete die Installation
+mit Status 9. Der Installer verwendet bei solch einer Namenskollision die
+primäre Gruppe `users` und gewährt dem neuen Konto die vorgesehene
+`sudo`-Mitgliedschaft. Für Namen ohne Gruppenkollision gilt weiterhin die
+Debian-Vorgabe für Benutzergruppen.

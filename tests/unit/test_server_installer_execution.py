@@ -1,0 +1,56 @@
+import os
+from pathlib import Path
+import re
+import subprocess
+
+INSTALLER = Path(__file__).resolve().parents[2] / "server-installer/live-build/config/includes.chroot/usr/local/bin/beagle-server-installer"
+
+
+def shell_function(name):
+    source = INSTALLER.read_text()
+    return re.search(rf"^{name}\(\) \{{.*?^\}}$", source, re.M | re.S).group(0)
+
+
+def test_failed_download_and_package_commands_retain_the_exit_code(tmp_path):
+    setup = '''
+set -eu
+TARGET_MOUNT="$PWD/target"; mkdir -p "$TARGET_MOUNT/etc"
+LOG_FILE="$PWD/status"
+log() { :; }
+wait_for_network() { :; }
+sleep() { :; }
+fail_step() { echo attempt >> calls; return 37; }
+chroot_run() { fail_step; }
+export BEAGLE_SERVER_INSTALL_RETRIES=2
+'''
+    for name in ("run_with_retry", "chroot_run_with_retry"):
+        (tmp_path / "calls").write_text("")
+        result = subprocess.run(["bash", "-c", setup + shell_function(name) + f"\n{name} test fail_step"],
+                                cwd=tmp_path)
+        assert result.returncode == 37
+        assert (tmp_path / "calls").read_text().splitlines() == ["attempt", "attempt"]
+
+
+def test_installer_handles_debian_group_collision_without_granting_its_membership(tmp_path):
+    script = '''
+set -eu
+TARGET_MOUNT=/target INSTALL_PASSWORD=example
+chroot() {
+  shift
+  case "$1" in
+    id) return 1 ;;
+    getent) [[ "$3" == "operator" ]] ;;
+    useradd) printf '%s\\n' "$@" > "$PWD/$INSTALL_USERNAME.args" ;;
+    chpasswd) read -r line; [[ "$line" == "$INSTALL_USERNAME:example" ]] ;;
+    *) return 1 ;;
+  esac
+}
+''' + shell_function("configure_admin_account") + '''
+for INSTALL_USERNAME in operator dennis; do configure_admin_account; done
+'''
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, env={**os.environ, "LC_ALL": "C"}, check=True)
+    operator = (tmp_path / "operator.args").read_text().splitlines()
+    assert operator[-5:] == ["--no-user-group", "--gid", "users", "--", "operator"]
+    assert operator[operator.index("--groups") + 1] == "sudo"
+    dennis = (tmp_path / "dennis.args").read_text().splitlines()
+    assert "--gid" not in dennis and dennis[-1] == "dennis"

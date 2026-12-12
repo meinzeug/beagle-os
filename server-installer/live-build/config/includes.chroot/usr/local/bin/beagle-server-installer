@@ -658,8 +658,13 @@ run_with_retry() {
     log "run[$attempt/$max_attempts]: $description"
     if "$@" >>"$LOG_FILE" 2>&1; then
       return 0
+    else
+      rc=$?
     fi
-    rc=$?
+    if (( attempt == max_attempts )); then
+      log "failed after $attempt attempts rc=$rc: $description"
+      return "$rc"
+    fi
     log "retrying after failure rc=$rc: $description"
     wait_for_network || true
     sleep "$delay"
@@ -769,8 +774,13 @@ chroot_run_with_retry() {
     log "chroot[$attempt/$max_attempts]: $description"
     if chroot_run "$command" >>"$LOG_FILE" 2>&1; then
       return 0
+    else
+      rc=$?
     fi
-    rc=$?
+    if (( attempt == max_attempts )); then
+      log "failed after $attempt attempts rc=$rc: $description"
+      return "$rc"
+    fi
     log "retrying after failure rc=$rc: $description"
     wait_for_network || true
     sleep "$delay"
@@ -811,11 +821,22 @@ LANGUAGE=en_US:en
 EOF
 }
 
+configure_admin_account() {
+  local group_args=()
+  if ! chroot "$TARGET_MOUNT" id -u -- "$INSTALL_USERNAME" >/dev/null 2>&1; then
+    # Debian ships system groups such as "operator" without a matching user.
+    # Keep their privileges separate from the installer's new interactive account.
+    if chroot "$TARGET_MOUNT" getent group "$INSTALL_USERNAME" >/dev/null; then
+      group_args=(--no-user-group --gid users)
+    fi
+    chroot "$TARGET_MOUNT" useradd --create-home --shell /bin/bash --groups sudo "${group_args[@]}" -- "$INSTALL_USERNAME"
+  fi
+  printf '%s:%s\n' "$INSTALL_USERNAME" "$INSTALL_PASSWORD" | chroot "$TARGET_MOUNT" chpasswd
+}
+
 install_target_packages() {
-  local hostname_q username_q password_q
+  local hostname_q
   printf -v hostname_q '%q' "$INSTALL_HOSTNAME"
-  printf -v username_q '%q' "$INSTALL_USERNAME"
-  printf -v password_q '%q' "$INSTALL_PASSWORD"
   chroot_run_with_retry "apt-get update" "apt-get update"
   chroot_run "printf 'postfix postfix/mailname string %s\n' $hostname_q | debconf-set-selections"
   chroot_run "printf 'postfix postfix/main_mailer_type string Local only\n' | debconf-set-selections"
@@ -824,9 +845,8 @@ install_target_packages() {
   chroot_run "grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen"
   chroot_run "locale-gen en_US.UTF-8"
   chroot_run "update-locale LANG=en_US.UTF-8 LANGUAGE=en_US:en"
-  chroot_run "printf 'root:%s\n' $password_q | chpasswd"
-  chroot_run "id $username_q >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo $username_q"
-  chroot_run "printf '%s:%s\n' $username_q $password_q | chpasswd"
+  printf 'root:%s\n' "$INSTALL_PASSWORD" | chroot "$TARGET_MOUNT" chpasswd
+  configure_admin_account
 }
 
 install_host_provider_packages() {
