@@ -205,8 +205,16 @@ prepare_publish_stage() {
   copy_publish_root_file "$DIST_DIR/$STATUS_JSON_NAME" "$STATUS_JSON_NAME"
 
   copy_publish_file "$DIST_DIR/beagle-os-v${VERSION}.tar.gz" "beagle-os-v${VERSION}.tar.gz"
+  if [[ -f "$DIST_DIR/beagle-extension-v${VERSION}.zip" ]]; then
+    copy_publish_file "$DIST_DIR/beagle-extension-v${VERSION}.zip" "beagle-extension-v${VERSION}.zip"
+  fi
   copy_publish_file "$DIST_DIR/beagle-os-latest.tar.gz" "beagle-os-latest.tar.gz"
   copy_publish_file "$DIST_DIR/pve-thin-client-usb-payload-latest.tar.gz" "pve-thin-client-usb-payload-latest.tar.gz"
+  for alias in "pve-thin-client-usb-payload-v${VERSION}.tar.gz" "pve-thin-client-usb-bootstrap-v${VERSION}.tar.gz"; do
+    if [[ -f "$DIST_DIR/$alias" ]]; then
+      copy_publish_file "$DIST_DIR/$alias" "$alias"
+    fi
+  done
   ln -sfn "pve-thin-client-usb-payload-latest.tar.gz" "$PUBLISH_STAGE_DIR/pve-thin-client-usb-bootstrap-latest.tar.gz"
   copy_publish_file "$DIST_DIR/pve-thin-client-usb-installer-v${VERSION}.sh" "pve-thin-client-usb-installer-v${VERSION}.sh"
   copy_publish_file "$DIST_DIR/pve-thin-client-usb-installer-latest.sh" "pve-thin-client-usb-installer-latest.sh"
@@ -251,6 +259,12 @@ require_file "$DIST_DIR/kiosk-release-hash.txt"
 export RSYNC_RSH="ssh -i $SSH_KEY_FILE -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$SSH_KNOWN_HOSTS_FILE -o BatchMode=yes"
 write_public_status_json
 prepare_publish_stage
+
+# An SSH target publishes an immutable generation. A local target is also
+# supported for offline package validation and the release regression tests.
+if [[ "$REMOTE_TARGET" == *:* ]]; then
+  exec python3 "$ROOT_DIR/scripts/send-public-generation.py" updates "$PUBLISH_STAGE_ROOT" "$VERSION" "$REMOTE_TARGET"
+fi
 
 if [[ "$RELEASE_CLASS" == "prerelease" ]]; then
   ensure_remote_directory "prereleases/$VERSION"
