@@ -342,14 +342,14 @@ main() {
   if network_choice_is_present; then
     summary="$(network_choice_summary)"
     if ! show_reconfigure_banner "$summary"; then
-      "$APPLY_NETWORK_CONFIG_SH" || true
+      BEAGLE_NETWORK_LINK_ONLY=1 "$APPLY_NETWORK_CONFIG_SH" || true
       persist_runtime_config_to_live_state || true
       return 0
     fi
   fi
 
   if maybe_auto_configure_network_choice; then
-    "$APPLY_NETWORK_CONFIG_SH" || {
+    BEAGLE_NETWORK_LINK_ONLY=1 "$APPLY_NETWORK_CONFIG_SH" || {
       dialog_msgbox "Netzwerkfehler" "Die Netzwerkverbindung konnte nicht aktiviert werden. Bitte erneut versuchen."
       return 1
     }
@@ -388,7 +388,7 @@ main() {
     esac
   done
 
-  "$APPLY_NETWORK_CONFIG_SH" || {
+  BEAGLE_NETWORK_LINK_ONLY=1 "$APPLY_NETWORK_CONFIG_SH" || {
     dialog_msgbox "Netzwerkfehler" "Die Netzwerkverbindung konnte nicht aktiviert werden. Bitte erneut versuchen."
     return 1
   }

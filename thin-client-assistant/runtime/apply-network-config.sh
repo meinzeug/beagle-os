@@ -30,7 +30,17 @@ network_runtime_ready() {
   current_ip="$(current_ipv4_address "$iface" 2>/dev/null || true)"
   [[ -n "$current_ip" ]] || return 1
   wait_for_default_route "$iface" || return 1
-  wait_for_dns_targets || return 1
+}
+
+check_network_targets() {
+  local iface="$1"
+  # The Live menu selects a link. prepare-runtime checks DNS before
+  # enrollment and can retry later without waiting for input on tty1.
+  if [[ "${BEAGLE_NETWORK_LINK_ONLY:-0}" != 1 ]] && ! wait_for_dns_targets; then
+    beagle_log_event "network.dns-timeout" "iface=${iface} address and route configured"
+    write_runtime_debug_report "network-dns-failed" "$iface" || true
+    return 1
+  fi
 }
 
 main() {
@@ -39,6 +49,7 @@ main() {
   iface="$(pick_interface)" || exit 0
   if [[ "${PVE_THIN_CLIENT_NETWORK_MODE:-dhcp}" == "dhcp" ]] && network_runtime_ready "$iface"; then
     beagle_log_event "network.reuse" "iface=${iface} mode=dhcp ipv4=$(current_ipv4_address "$iface" 2>/dev/null || true)"
+    check_network_targets "$iface" || return 1
     write_runtime_debug_report "network-applied" "$iface" || true
     return 0
   fi
@@ -86,10 +97,7 @@ main() {
     write_runtime_debug_report "network-route-failed" "$iface" || true
     return 1
   }
-  wait_for_dns_targets || {
-    write_runtime_debug_report "network-dns-failed" "$iface" || true
-    return 1
-  }
+  check_network_targets "$iface" || return 1
   write_runtime_debug_report "network-applied" "$iface" || true
 }
 

@@ -139,6 +139,57 @@ def test_live_usb_network_menu_auto_selects_single_wired_interface() -> None:
     assert 'Netzwerk wurde automatisch konfiguriert.' in script
 
 
+def test_live_menu_leaves_dns_to_runtime_and_keeps_a_working_lease() -> None:
+    menu = RUNTIME_MENU.read_text()
+    assert menu.count('BEAGLE_NETWORK_LINK_ONLY=1 "$APPLY_NETWORK_CONFIG_SH"') == 3
+    script = APPLY_NETWORK.read_text()
+    functions = script[script.index("network_runtime_ready() {"):script.rindex('main "$@"')]
+    test = """
+set -eu
+pick_interface() { echo eth0; }
+current_ipv4_address() { echo 10.0.2.15; }
+wait_for_default_route() { return 0; }
+wait_for_dns_targets() { echo lookup; return 1; }
+beagle_log_event() { echo "$1"; }
+write_runtime_debug_report() { echo "$1"; }
+have_networkmanager() { exit 8; }
+""" + functions + """
+PVE_THIN_CLIENT_NETWORK_MODE=dhcp
+BEAGLE_NETWORK_LINK_ONLY=1 main
+if BEAGLE_NETWORK_LINK_ONLY=0 main; then exit 7; fi
+"""
+    proc = subprocess.run(["bash", "-ec", test], check=True, capture_output=True, text=True, timeout=5)
+    assert proc.stdout.splitlines() == [
+        "network.reuse", "network-applied",
+        "network.reuse", "lookup", "network.dns-timeout", "network-dns-failed",
+    ]
+
+
+def test_dns_budget_includes_a_stalled_lookup_and_skips_ip_literals(tmp_path: Path) -> None:
+    resolver = tmp_path / "getent"
+    resolver.write_text('#!/bin/sh\necho "$2" >> "$LOOKUPS"\nexec sleep 30\n')
+    resolver.chmod(0o700)
+    test = """
+set -eu
+RUNTIME_SCRIPT_DIR="$1"
+source "$1/runtime_network_runtime.sh"
+BEAGLE_GETENT_BIN="$2"
+export LOOKUPS="$3"
+PVE_THIN_CLIENT_BEAGLE_HOST=192.0.2.1
+PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_HOST='[2001:db8::1]'
+PVE_THIN_CLIENT_NETWORK_WAIT_TIMEOUT=2
+wait_for_dns_targets
+PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_API_URL=https://manager.invalid/api
+if wait_for_dns_targets; then exit 5; fi
+"""
+    lookups = tmp_path / "lookups"
+    subprocess.run(
+        ["bash", "-c", test, "test", RUNTIME_MENU.parent, resolver, lookups],
+        check=True, timeout=7,
+    )
+    assert lookups.read_text().splitlines() == ["manager.invalid"]
+
+
 def test_live_usb_network_menu_supports_wifi_before_runtime_networking() -> None:
     config = RUNTIME_CONFIG.read_text(encoding="utf-8")
     apply_script = APPLY_NETWORK.read_text(encoding="utf-8")

@@ -41,19 +41,6 @@ dns_wait_targets() {
   done | awk '!seen[$0]++'
 }
 
-host_has_ipv4() {
-  local host="$1"
-  local getent_bin
-
-  [[ -n "$host" ]] || return 0
-  if network_is_ip_literal "$host"; then
-    return 0
-  fi
-
-  getent_bin="$(runtime_getent_bin)"
-  "$getent_bin" ahostsv4 "$host" >/dev/null 2>&1
-}
-
 current_ipv4_address() {
   local iface="${1:-}"
   local ip_bin
@@ -98,23 +85,29 @@ wait_for_default_route() {
 }
 
 wait_for_dns_targets() {
-  local remaining target unresolved
+  local budget deadline remaining target getent_bin
+  local -a targets=()
 
-  remaining="$(runtime_network_wait_timeout)"
-  while (( remaining > 0 )); do
-    unresolved=""
-    while IFS= read -r target; do
-      [[ -n "$target" ]] || continue
-      if ! host_has_ipv4 "$target"; then
-        unresolved="$target"
+  # Count resolver time against one budget, shared by every hostname.
+  # A single getent can otherwise outlast the entire retry loop.
+  budget="$(runtime_network_wait_timeout)"
+  [[ "$budget" =~ ^[1-9][0-9]{0,3}$ ]] || return 1
+  deadline=$((SECONDS + budget))
+  getent_bin="$(runtime_getent_bin)"
+  while IFS= read -r target; do
+    [[ -n "$target" ]] || continue
+    network_is_ip_literal "$target" || targets+=("$target")
+  done < <(dns_wait_targets)
+  for target in "${targets[@]}"; do
+    while true; do
+      remaining=$((deadline - SECONDS))
+      (( remaining > 0 )) || return 1
+      if timeout --kill-after=1 "$remaining" "$getent_bin" ahostsv4 "$target" >/dev/null 2>&1; then
         break
       fi
-    done < <(dns_wait_targets)
-
-    [[ -z "$unresolved" ]] && return 0
-    sleep 1
-    remaining=$((remaining - 1))
+      (( SECONDS < deadline )) || return 1
+      sleep 1
+    done
   done
-
-  return 1
+  return 0
 }
