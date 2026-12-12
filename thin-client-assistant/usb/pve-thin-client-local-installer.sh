@@ -1825,42 +1825,14 @@ load_install_profile() {
   load_profile
 }
 
-prefix_to_netmask() {
-  python3 - "$1" <<'PY'
-import ipaddress
-import sys
-
-prefix = int(sys.argv[1])
-network = ipaddress.ip_network(f"0.0.0.0/{prefix}")
-print(network.netmask)
-PY
-}
-
-boot_ip_arg() {
-  if [[ "$NETWORK_MODE" == "dhcp" ]]; then
-    # The local disk is available without networking. Let the runtime choose
-    # the network and apply the saved Ethernet or Wi-Fi configuration.
-    printf 'ip=none'
-    return 0
-  fi
-
-  local netmask
-  netmask="$(prefix_to_netmask "$NETWORK_STATIC_PREFIX")"
-  printf 'ip=%s::%s:%s:%s:%s:none' \
-    "$NETWORK_STATIC_ADDRESS" \
-    "$NETWORK_GATEWAY" \
-    "$netmask" \
-    "$HOSTNAME_VALUE" \
-    "$NETWORK_INTERFACE"
-}
-
 write_grub_cfg() {
   local root_uuid="$1"
   local irq_args_default=""
   local irq_args_safe="nomodeset irqpoll pci=nomsi noapic"
   local irq_args_legacy="nomodeset irqpoll noapic nolapic"
   local ryzen_usb_args="usbcore.autosuspend=-1 idle=nomwait processor.max_cstate=1"
-  local live_args="live-media-timeout=30 ignore_uuid ${ryzen_usb_args}"
+  # Local A/B slots boot without a network. The runtime applies DHCP, Wi-Fi or static settings.
+  local live_args="live-media-timeout=30 ignore_uuid ip=none ${ryzen_usb_args}"
   local visible_boot_args="loglevel=5 systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no vt.global_cursor_default=1 consoleblank=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0"
 
   cat > "$TARGET_MOUNT/boot/grub/grub.cfg" <<EOF

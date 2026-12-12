@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,7 +51,7 @@ def test_live_usb_boot_entries_include_ryzen_usb_compatibility_guards() -> None:
     assert writer.count(" toram ") == 2
     assert "usbcore.autosuspend=-1 idle=nomwait processor.max_cstate=1" in local_installer
     assert "copy to RAM compatibility mode" in local_installer
-    assert 'live_args="live-media-timeout=30 ignore_uuid ${ryzen_usb_args}"' in local_installer
+    assert 'live_args="live-media-timeout=30 ignore_uuid ip=none ${ryzen_usb_args}"' in local_installer
     grub = local_installer.split("write_grub_cfg() {", 1)[1].split("write_efi_grub_stub()", 1)[0]
     ram_entries = [entry.split("'", 2)[1] for entry in grub.split("menuentry ")[1:] if " toram " in entry]
     assert ram_entries == ["Beagle OS Desktop (copy to RAM compatibility mode)"]
@@ -376,3 +377,21 @@ def test_live_boot_defers_dhcp_and_avoids_implicit_vsock_ssh_on_devices_without_
         args = [line for line in text.splitlines() if "systemd.gpt_auto=0" in line]
         assert args and all("systemd.ssh_auto=no" in line for line in args), source
     assert "ssh.service" in BUILD_SCRIPT.read_text(encoding="utf-8")
+
+
+def test_installed_grub_defers_network_in_every_rendered_entry(tmp_path: Path) -> None:
+    text = LOCAL_INSTALLER.read_text(encoding="utf-8")
+    generator = text[text.index("write_grub_cfg() {"):text.index("write_efi_grub_stub() {")]
+    grub = tmp_path / "boot/grub/grub.cfg"
+    grub.parent.mkdir(parents=True)
+    subprocess.run(
+        ["bash", "-eu", "-c", generator + '\nTARGET_MOUNT="$1" HOSTNAME_VALUE=test-host write_grub_cfg TEST-UUID',
+         "test-grub", str(tmp_path)],
+        check=True,
+    )
+    entries = [line.split() for line in grub.read_text().splitlines() if line.strip().startswith("linux ")]
+    assert len(entries) == 7
+    for args in entries:
+        assert [arg for arg in args if arg.startswith("ip=")] == ["ip=none"]
+        assert args.count("systemd.ssh_auto=no") == 1
+        assert "live-media=/dev/disk/by-uuid/TEST-UUID" in args
