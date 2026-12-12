@@ -37,6 +37,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_windows_usb:
+        description: 'Also build the thin-client ISO and write and reread both USB variants on Windows'
+        required: false
+        default: false
+        type: boolean
       build_target:
         description: 'Which build target to run'
         required: false
@@ -362,7 +367,7 @@ jobs:
     needs: [detect-artifact-changes]
     runs-on: ubuntu-latest
     if: >-
-      (github.event_name == 'workflow_dispatch' && (inputs.build_target == 'thin-client' || inputs.build_target == 'both')) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.verify_windows_usb || inputs.build_target == 'thin-client' || inputs.build_target == 'both')) ||
       github.event_name == 'push' ||
       github.event_name == 'schedule'
 
@@ -463,6 +468,32 @@ jobs:
           path: dist/thin-client/
           retention-days: 30
           if-no-files-found: error
+
+  verify-windows-usb:
+    name: Verify the Windows USB writers on fresh VHDs
+    needs: build-thin-client
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_windows_usb
+    runs-on: windows-2025
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: beagle-thin-client-*
+          merge-multiple: true
+          path: dist/thin-client/
+      - name: Test live and installation media with Windows PowerShell and DiskPart
+        env:
+          BEAGLE_CI_RUNNER: ${{ runner.environment }}
+        run: python scripts/test-thin-client-windows-usb.py
 
   reproducibility-check:
     name: SHA256 reproducibility check (installimage)
