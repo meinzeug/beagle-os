@@ -1,6 +1,11 @@
 name: Verify public release deployment
 on:
   workflow_dispatch:
+    inputs:
+      https_only:
+        description: Check only HTTPS connectivity to the target
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -8,7 +13,10 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
+      - name: Check Hetzner HTTPS
+        run: curl --fail --silent --show-error --connect-timeout 12 --max-time 25 --resolve beagle-os.com:443:91.99.217.84 https://beagle-os.com/contact/ -o /dev/null
       - name: Verify the active Hetzner update generation
+        if: ${{ !inputs.https_only }}
         env:
           SSH_KEY: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.BEAGLE_PUBLIC_DEPLOY_KNOWN_HOSTS }}
