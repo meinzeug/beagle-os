@@ -566,6 +566,18 @@ def test_sessions_route_includes_direct_endpoint_streams() -> None:
     assert direct[0]["vmid"] == 100
     assert direct[0]["stream_host"] == "192.168.123.114"
     assert direct[0]["stream_profile"]["bitrate"] == 32000
+    assert "fps" not in direct[0]["stream_health"]
+
+    stream = registry.devices["thinclient-100"].last_runtime_report["stream"]
+    stream.update(runtime="beagle-stream", started_at="2026-04-27T03:21:00Z",
+                  health={"rtt_ms": 21.3, "rtt_source": "icmp"})
+    result = service.route_get("/api/v1/sessions")["payload"]["sessions"]
+    session = next(item for item in result if item.get("source") == "endpoint_report")
+    assert session["stream_runtime"] == "beagle-stream"
+    assert session["assigned_at"] == "2026-04-27T03:21:00Z"
+    assert session["stream_health"]["rtt_ms"] == 21.3
+    assert "fps" not in session["stream_health"]
+
 
 
 def test_stream_profile_update_sanitizes_and_stores_direct_endpoint_policy() -> None:

@@ -22,28 +22,21 @@ function numberOrDash(value, suffix) {
   return String(Math.round(num)) + (suffix || '');
 }
 
-function qualityTone(metrics) {
-  const rtt = Number(metrics && metrics.rtt_ms);
-  const dropped = Number(metrics && metrics.dropped_frames);
-  if (Number.isFinite(rtt) && rtt > 80) {
-    return 'warn';
-  }
-  if (Number.isFinite(dropped) && dropped > 30) {
-    return 'warn';
-  }
-  return 'ok';
+function sessionMetrics(metrics) {
+  if (!metrics) return [];
+  return [
+    [metrics.rtt_source === 'icmp' ? 'Ping' : 'RTT', metrics.rtt_ms, ' ms'],
+    ['FPS', metrics.fps, ''],
+    ['Drop', metrics.dropped_frames, ''],
+    ['Enc', metrics.encoder_load, ' %']
+  ].map(([label, value, suffix]) => [label, numberOrDash(value, suffix)])
+    .filter(([, value]) => value !== '-');
 }
 
-function sessionSummary(metrics) {
-  if (!metrics || typeof metrics !== 'object') {
-    return t('sessions.telemetry_none');
-  }
-  return [
-    'RTT ' + numberOrDash(metrics.rtt_ms, ' ms'),
-    'FPS ' + numberOrDash(metrics.fps, ''),
-    'Drop ' + numberOrDash(metrics.dropped_frames, ''),
-    'Enc ' + numberOrDash(metrics.encoder_load, ' %')
-  ].join(' · ');
+function qualityTone(metrics, hasMetrics) {
+  if (!hasMetrics) return 'muted';
+  if (Number(metrics.rtt_ms) > 80 || Number(metrics.dropped_frames) > 30) return 'warn';
+  return 'ok';
 }
 
 function selectedSession() {
@@ -297,8 +290,9 @@ function renderSessionDetail(session) {
     fieldBlock('VMID', String(session.vmid || '-')) +
     fieldBlock('Modus', String(session.mode || '-')) +
     fieldBlock('Status', String(session.state || '-')) +
-    fieldBlock('Zugeteilt', formatDate(session.assigned_at || '')) +
-    fieldBlock('RTT', numberOrDash(metrics && metrics.rtt_ms, ' ms')) +
+    fieldBlock(session.source === 'endpoint_report' ? 'Stream gestartet' : 'Zugeteilt', formatDate(session.assigned_at || '')) +
+    (session.stream_runtime ? fieldBlock('Stream-Client', String(session.stream_runtime), 'mono') : '') +
+    fieldBlock(metrics && metrics.rtt_source === 'icmp' ? 'Ping zum Stream-Host' : 'RTT', numberOrDash(metrics && metrics.rtt_ms, ' ms')) +
     fieldBlock('FPS', numberOrDash(metrics && metrics.fps, '')) +
     fieldBlock('Dropped Frames', numberOrDash(metrics && metrics.dropped_frames, '')) +
     fieldBlock('Encoder Load', numberOrDash(metrics && metrics.encoder_load, ' %')) +
@@ -360,13 +354,15 @@ export function renderSessionsPanel() {
     const sid = String(item.session_id || '');
     const metrics = item.stream_health && typeof item.stream_health === 'object' ? item.stream_health : null;
     const selectedClass = sid === state.selectedSessionId ? ' active' : '';
+    const readings = sessionMetrics(metrics);
+    const summary = readings.length ? readings.map(([label, value]) => label + ' ' + value).join(' · ') : t('sessions.telemetry_none');
     return '<tr class="session-row' + selectedClass + '" data-session-id="' + escapeHtml(sid) + '">' +
       '<td><button class="session-select" type="button" aria-pressed="' + String(sid === state.selectedSessionId) + '">' + escapeHtml(sid) + '</button></td>' +
       '<td>' + escapeHtml(String(item.user_id || '-')) + '</td>' +
       '<td>' + escapeHtml(String(item.pool_id || '-')) + '</td>' +
       '<td>' + escapeHtml(String(item.vmid || '-')) + '</td>' +
       '<td>' + escapeHtml(String(item.state || '-')) + '</td>' +
-      '<td><span class="chip ' + qualityTone(metrics) + '">' + escapeHtml(sessionSummary(metrics)) + '</span></td>' +
+      '<td><span class="chip ' + qualityTone(metrics, readings.length) + '">' + escapeHtml(summary) + '</span></td>' +
       '</tr>';
   }).join('');
 

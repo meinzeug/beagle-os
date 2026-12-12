@@ -2300,15 +2300,18 @@
                 <label class="field audit-custom-range"><span>Bis (ISO 8601)</span><input id="audit-filter-end" class="input-search" type="text" placeholder="Ende ISO 8601"></label>
                 <label class="field"><span>Benutzer</span><input id="audit-filter-user" class="input-search" type="search" autocomplete="username" placeholder="Benutzer"></label>
                 <label class="field"><span>Mandant</span><input id="audit-filter-tenant" class="input-search" type="search" placeholder="Tenant"></label>
-                <label class="field"><span>Aktion</span><select id="audit-filter-action" class="input-select">
-                  <option value="">Alle Aktionen</option>
-                  <option value="vm.start">vm.start</option>
-                  <option value="vm.stop">vm.stop</option>
-                  <option value="vm.reboot">vm.reboot</option>
-                  <option value="auth.user.create">auth.user.create</option>
-                  <option value="auth.user.delete">auth.user.delete</option>
-                  <option value="audit.report.download">audit.report.download</option>
-                </select></label>
+                <label class="field"><span>Aktion</span><input id="audit-filter-action" class="input-search" type="search" list="audit-action-options" placeholder="Alle Aktionen" autocomplete="off"></label>
+                <datalist id="audit-action-options">
+                  <option value="vm.start"></option>
+                  <option value="vm.stop"></option>
+                  <option value="vm.reboot"></option>
+                  <option value="stream.session.start"></option>
+                  <option value="stream.session.end"></option>
+                  <option value="session.stream_profile.update"></option>
+                  <option value="auth.user.create"></option>
+                  <option value="auth.user.delete"></option>
+                  <option value="audit.report.download"></option>
+                </datalist>
                 <label class="field"><span>Ressourcentyp</span><select id="audit-filter-resource" class="input-select">
                   <option value="">Alle Ressourcen</option>
                   <option value="vm">vm</option>

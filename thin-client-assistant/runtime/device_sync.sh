@@ -368,7 +368,7 @@ PY
 }
 
 runtime_report_json() {
-  local lock_active lock_marker lock_pid session_type backend displays_json info_file stream_active stream_pid stream_started stream_host stream_port stream_app stream_vmid stream_profile_json profile_override_env allexport_was_enabled
+  local lock_active lock_marker lock_pid session_type backend displays_json info_file stream_process_json stream_host stream_port stream_app stream_vmid stream_profile_json profile_override_env allexport_was_enabled
   if [[ -f "$(runtime_lock_state_file_path)" ]]; then
     lock_active=1
   else
@@ -415,17 +415,7 @@ PY
     fi
   done
   [[ "$allexport_was_enabled" == 1 ]] || set +a
-  if pgrep -x beagle-stream >/dev/null 2>&1 || pgrep -x beagle-stream-client >/dev/null 2>&1; then
-    stream_active=1
-    stream_pid="$(pgrep -xo beagle-stream 2>/dev/null || pgrep -xo beagle-stream-client 2>/dev/null || true)"
-  else
-    stream_active=0
-    stream_pid=""
-  fi
-  stream_started=""
-  if [[ -n "$stream_pid" && -r "/proc/$stream_pid/stat" ]]; then
-    stream_started="$(awk '{print $22}' "/proc/$stream_pid/stat" 2>/dev/null || true)"
-  fi
+  stream_process_json="$(python3 "$SCRIPT_DIR/stream_process_report.py")" || return 1
   stream_host="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_HOST:-${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST:-}}"
   stream_port="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PORT:-${PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_STREAM_PORT:-}}"
   stream_app="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_APP:-Desktop}"
@@ -476,10 +466,11 @@ print(json.dumps(payload))
 PY
 )"
 
-  python3 - "$lock_active" "$lock_marker" "$lock_pid" "$session_type" "$backend" "$displays_json" "$stream_active" "$stream_pid" "$stream_started" "$stream_host" "$stream_port" "$stream_app" "$stream_vmid" "$stream_profile_json" <<'PY'
+  python3 - "$lock_active" "$lock_marker" "$lock_pid" "$session_type" "$backend" "$displays_json" "$stream_process_json" "$stream_host" "$stream_port" "$stream_app" "$stream_vmid" "$stream_profile_json" <<'PY'
 import json
 import sys
-profile = json.loads(sys.argv[14] or "{}")
+process = json.loads(sys.argv[7])
+profile = json.loads(sys.argv[12] or "{}")
 
 payload = {
     "lock_active": sys.argv[1] == "1",
@@ -489,17 +480,12 @@ payload = {
     "lock_screen_backend": sys.argv[5],
     "x11_displays": json.loads(sys.argv[6] or "[]"),
     "stream": {
-      "active": sys.argv[7] == "1",
-      "pid": int(sys.argv[8] or "0"),
-      "started_at": sys.argv[9],
-      "host": sys.argv[10],
-      "port": sys.argv[11],
-      "app": sys.argv[12] or "Desktop",
-      "vmid": int(sys.argv[13] or "0"),
+      **process,
+      "host": sys.argv[8],
+      "port": sys.argv[9],
+      "app": sys.argv[10] or "Desktop",
+      "vmid": int(sys.argv[11] or "0"),
       "profile": profile,
-      "health": {
-        "fps": profile.get("fps") if isinstance(profile, dict) else None,
-      },
     },
 }
 print(json.dumps(payload))

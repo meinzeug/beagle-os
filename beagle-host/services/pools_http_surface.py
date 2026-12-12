@@ -170,8 +170,12 @@ class PoolsHttpSurfaceService:
             profile = stream.get("profile") if isinstance(stream.get("profile"), dict) else {}
             health = stream.get("health") if isinstance(stream.get("health"), dict) else {}
             health = dict(health or {})
-            if "fps" not in health and profile.get("fps"):
-                health["fps"] = profile.get("fps")
+            # Older endpoint builds copied the requested FPS into this otherwise empty report.
+            if not stream.get("runtime") and set(health) == {"fps"} and health["fps"] == profile.get("fps"):
+                health.pop("fps")
+            started_at = str(stream.get("started_at") or "")
+            if started_at.isdigit():  # old clients reported process start ticks since boot
+                started_at = ""
             if "updated_at" not in health:
                 health["updated_at"] = str(stream.get("reported_at") or getattr(device, "last_seen", "") or "")
             session_id = f"direct:{device_id}:{vmid or 'stream'}"
@@ -183,7 +187,8 @@ class PoolsHttpSurfaceService:
                     "user_id": str(getattr(device, "hostname", "") or device_id),
                     "mode": "direct_endpoint_stream",
                     "state": "streaming",
-                    "assigned_at": str(stream.get("started_at") or getattr(device, "last_seen", "") or ""),
+                    "assigned_at": started_at,
+                    "stream_runtime": str(stream.get("runtime") or ""),
                     "source": "endpoint_report",
                     "endpoint_id": device_id,
                     "endpoint_hostname": str(getattr(device, "hostname", "") or ""),
