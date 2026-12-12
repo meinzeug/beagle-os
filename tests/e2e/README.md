@@ -1,65 +1,47 @@
-# E2E Tests
+# Tests gegen einen laufenden Beagle-Host
 
-GoAdvanced Plan 10 — Schritt 7 + 8.
+`test_smoke_srv1.py` prüft Health, Authentifizierung, VM-Inventar und Jobs.
+Dafür braucht der Test die Adresse des Managers und einen gültigen Bearer-Token.
+Fehlt einer der beiden Werte, überspringt pytest die Live-Tests. Der Client
+ergänzt `/api/v1` selbst. Bei der üblichen nginx-Konfiguration gehört
+`/beagle-api` zur Basis-URL. Die Variable `BEAGLE_E2E_URL` hat Vorrang vor
+`BEAGLE_E2E_BASE_URL`.
 
-## Übersicht
+## Nur lesen
 
-Die E2E-Tests in `tests/e2e/` laufen gegen einen **live Beagle-Host** (srv1/srv2).
-Sie sind automatisch deaktiviert wenn `BEAGLE_E2E_TOKEN` nicht gesetzt ist.
-
-| Modul                  | Testet                                      |
-|------------------------|---------------------------------------------|
-| `test_smoke_srv1.py`   | Health, VM-List, Auth, Jobs, VM-Lifecycle   |
-
-## Voraussetzungen
-
-```bash
-export BEAGLE_E2E_URL=https://srv1.beagle-os.com
-export BEAGLE_E2E_TOKEN=<admin-bearer-token>
-
-# Optional: self-signed Zertifikat ignorieren
-export BEAGLE_E2E_INSECURE=1
-
-# Optional: VM-Create/Delete-Tests überspringen
-export BEAGLE_E2E_SKIP_MUTATING=1
-```
-
-**Wichtig**: `BEAGLE_E2E_TOKEN` darf niemals committed werden.
-Lokale `.env`-Dateien sind in `.gitignore` gelistet.
-CI nutzt GitHub Secrets (`secrets.BEAGLE_E2E_TOKEN`).
-
-## Lokal ausführen
+Im Wurzelverzeichnis des Repos unter Bash ausführen. Die verdeckte Eingabe
+hält den Token aus der Shell-Historie heraus. In CI kommen Adresse und Token
+aus den gleichnamigen Secrets. Der vorhandene nächtliche Lauf liest nur.
 
 ```bash
-cd beagle-host/services
-
-BEAGLE_BEAGLE_PROVIDER_STATE_DIR=/tmp/beagle-test/providers \
-BEAGLE_E2E_URL=https://srv1.beagle-os.com \
-BEAGLE_E2E_TOKEN=<token> \
-PYTHONPATH=. \
-python3 -m pytest ../../tests/e2e/ -v
+export BEAGLE_E2E_BASE_URL=https://lab.example.org/beagle-api
+read -rs -p 'Admin-Token ' BEAGLE_E2E_TOKEN
+export BEAGLE_E2E_TOKEN
+export BEAGLE_E2E_SKIP_MUTATING=true
+python3 -m pytest -q tests/e2e/
 ```
 
-## Cleanup-Verhalten
+TLS wird standardmäßig geprüft. `BEAGLE_E2E_INSECURE=1` ist für isolierte
+Tests mit einem selbstsignierten Laborzertifikat vorgesehen.
 
-Mutating-Tests (VM-Lifecycle) nutzen die `e2e_cleanup_vms`-Fixture.
-Diese löscht alle erstellten Test-VMs **unconditionally** am Testende —
-auch bei Fehlern. Test-VMs haben den Prefix `beagle-e2e-smoke-`.
+## VM-Lebenszyklus auf einem isolierten Testhost
 
-Manuelle Bereinigung nach abgebrochenem Test:
+Dieser Test benötigt freie Kapazität für eine zusätzliche VM mit zwei Kernen,
+2 GiB RAM und einer virtuellen Platte von 32 GiB. Einmalig mit Schreibzugriff
+ausführen oder beim manuellen Workflow-Start `skip_mutating=false` auswählen.
 
 ```bash
-# Liste aller Test-VMs
-curl -H "Authorization: Bearer $BEAGLE_E2E_TOKEN" \
-  "$BEAGLE_E2E_URL/api/v1/vms" | jq '[.[] | select(.name | startswith("beagle-e2e-smoke-"))]'
+BEAGLE_E2E_SKIP_MUTATING=false python3 -m pytest -q tests/e2e/
+unset BEAGLE_E2E_TOKEN
 ```
 
-## Nightly CI
+Der Test legt eine VM mit zufälligem Namen unter `beagle-e2e-smoke-` an.
+Beim ersten Start erzeugt der Provider die Domäne und die Platte. Der Test
+stoppt die VM, fordert einen benannten Snapshot an und prüft beim abgeschlossenen
+Job sowohl Namen als auch VM-ID. Er wartet nicht auf eine Ubuntu-Installation.
 
-```yaml
-# .github/workflows/e2e-nightly.yml (Beispiel)
-env:
-  BEAGLE_E2E_URL: https://srv1.beagle-os.com
-  BEAGLE_E2E_TOKEN: ${{ secrets.BEAGLE_E2E_TOKEN }}
-  BEAGLE_E2E_INSECURE: "1"
-```
+Auch bei einem Fehler prüft der Test das Inventar erneut und entfernt seine
+eigene VM über die Provisionierungs-API. Bei mehrdeutigem Namen oder einer
+abweichenden bekannten VM-ID bricht die Bereinigung ab. Nach einem Prozessabbruch
+im Dashboard den vollständigen Namen, die VM-ID und den Zeitpunkt des Auftrags
+abgleichen. Ein gemeinsames Namenspräfix allein genügt nicht zum Löschen.

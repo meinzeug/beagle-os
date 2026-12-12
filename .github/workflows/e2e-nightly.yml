@@ -9,7 +9,7 @@ on:
       skip_mutating:
         description: 'Skip mutating tests (VM create/delete)'
         required: false
-        default: 'false'
+        default: 'true'
         type: choice
         options:
           - 'true'
@@ -45,12 +45,12 @@ jobs:
           BEAGLE_E2E_TOKEN: ${{ secrets.BEAGLE_E2E_TOKEN }}
           BEAGLE_E2E_BASE_URL: ${{ secrets.BEAGLE_E2E_BASE_URL }}
           BEAGLE_E2E_INSECURE: ${{ secrets.BEAGLE_E2E_INSECURE }}
-          BEAGLE_E2E_SKIP_MUTATING: ${{ github.event.inputs.skip_mutating || 'false' }}
+          BEAGLE_E2E_SKIP_MUTATING: ${{ github.event.inputs.skip_mutating || 'true' }}
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/beagle-host/services
           BEAGLE_BEAGLE_PROVIDER_STATE_DIR: /tmp/beagle-e2e
         run: |
           python3 -m pytest tests/e2e/ -v \
-            --timeout=60 \
+            --timeout=780 \
             --tb=short \
             -x
 
