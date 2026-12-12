@@ -2,6 +2,7 @@
 
 import base64
 import importlib.util
+import json
 import os
 import shlex
 import stat
@@ -113,3 +114,38 @@ printf '%s\n%s' "$PVE_THIN_CLIENT_RUNTIME_PASSWORD" "$PVE_THIN_CLIENT_BEAGLE_STR
         text=True,
     )
     assert result == f"{special}\n{special}"
+
+
+def test_import_requests_partition_tree_and_reads_fat_partition_read_only(tmp_path, monkeypatch):
+    partition = {"path": "/dev/sdb1", "type": "part", "fstype": "vfat", "mountpoints": [None]}
+    disk = {"path": "/dev/sdb", "type": "disk", "tran": "usb", "rm": True}
+    directory = tmp_path / "mount"
+    directory.mkdir()
+    writer = directory / "pve-thin-client-usb-installer-vm-296.ps1"
+    actions = []
+
+    def devices(args, **kwargs):
+        assert args[0] == "lsblk"
+        # Without NAME, lsblk only nests partitions when asked explicitly.
+        if "--tree" in args or "NAME" in args[-1].split(","):
+            return json.dumps({"blockdevices": [{**disk, "children": [partition]}]})
+        return json.dumps({"blockdevices": [disk, partition]})
+
+    def mount(args, **kwargs):
+        actions.append(args[0])
+        assert args[-1] == str(directory)
+        if args[0] == "mount":
+            assert args[-2] == partition["path"]
+            assert {"ro", "noexec", "nosuid", "nodev"} <= set(args[args.index("-o") + 1].split(","))
+            writer.write_text('$DefaultPresetBase64 = "' + base64.b64encode(profile_bytes()).decode() + '"\n')
+        else:
+            assert args[0] == "umount"
+            writer.unlink()
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(usb.tempfile, "mkdtemp", lambda **kwargs: str(directory))
+    monkeypatch.setattr(usb.subprocess, "check_output", devices)
+    monkeypatch.setattr(usb.subprocess, "run", mount)
+    assert usb.find_usb_profile()["PVE_THIN_CLIENT_PRESET_BEAGLE_VMID"] == "296"
+    assert actions == ["mount", "umount"]
+    assert not directory.exists()

@@ -94,7 +94,7 @@ def removable_volumes(disks: list[dict]):
 
 def find_usb_profile() -> dict[str, str]:
     devices = json.loads(subprocess.check_output(
-        ["lsblk", "-Jp", "-o", "PATH,TYPE,TRAN,RM,FSTYPE,MOUNTPOINTS"], timeout=10,
+        ["lsblk", "-Jp", "--tree", "-o", "PATH,TYPE,TRAN,RM,FSTYPE,MOUNTPOINTS"], timeout=10,
     ))
     selected = None
     for device in removable_volumes(devices["blockdevices"]):
