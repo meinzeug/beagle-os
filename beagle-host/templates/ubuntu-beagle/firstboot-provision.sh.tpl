@@ -4287,6 +4287,16 @@ X-GNOME-Autostart-enabled=true
 X-KDE-autostart-after=panel
 StartupNotify=false
 EOF
+    # Plasma starts the XDG desktop entry as this systemd user unit.
+    # Let the session manager recover a crashed tray and honor a normal quit.
+    local tray_dropin='/etc/systemd/user/app-beagle\x2dnetbridge\x2dtray@autostart.service.d'
+    install -d -m 0755 "$tray_dropin"
+    cat > "$tray_dropin/50-beagle-recovery.conf" <<'EOF'
+[Service]
+Restart=on-failure
+RestartSec=5s
+Environment=PYTHONFAULTHANDLER=1
+EOF
   }
 
   # x11vnc: capture X11 display :0 so noVNC shows actual desktop (not QEMU VGA/TTY1)

@@ -420,6 +420,11 @@ def test_firstboot_installs_tray_manager() -> None:
     # Autostart entry so the manager appears in the user's Plasma session.
     assert "/etc/xdg/autostart/beagle-netbridge-tray.desktop" in script
     assert "Exec=/usr/local/bin/beagle-netbridge-tray" in script
+    # The drop-in must match the escaped name of the generated XDG user unit.
+    unit_id = TRAY_DESKTOP.stem.replace("-", r"\x2d")
+    assert f"tray_dropin='/etc/systemd/user/app-{unit_id}@autostart.service.d'" in script
+    policy = script.split('cat > "$tray_dropin/50-beagle-recovery.conf"', 1)[1].split("\nEOF\n", 1)[0]
+    assert "[Service]\nRestart=on-failure\n" in policy
 
 
 def test_firstboot_embedded_tray_is_non_blocking() -> None:
