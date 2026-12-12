@@ -1,98 +1,32 @@
-# Runbook — Backup + Restore
+# Backup und Wiederherstellung eines Desktops
 
-Die VM-Disk-Sicherung und die Wiederherstellung auf einem zweiten Host wurden am 12. Dezember 2026 mit zwei frischen Hosts geprüft. Der wiederhergestellte Gast bootete mit identischem Disk-Hash. [Mehrhost-Abnahme](mehrhost-abnahme-2026-12-12.md)
+Die Abnahme am 12. Dezember 2026 umfasste ein Backup der gestoppten VM 296, die Übertragung auf einen zweiten Host, den Vergleich der Disk-Prüfsumme und den Start des wiederhergestellten Gasts. Für die Wiederherstellung eines vollständigen Hosts gibt es einen getrennten Versuch mit Hostdisk und EFI-Variablen. [Mehrhost-Abnahme](mehrhost-abnahme-2026-12-12.md) · [Host-Rollback](rollback.md)
 
-Ziel: Vollstaendiges Backup einer Beagle-OS-Installation inkl. Control-Plane-State,
-Audit-Log, Secret-Store und VM-Disks. Restore auf einem zweiten Host.
+## Sicherungsumfang feststellen
 
-## 1. Was wird gesichert
+Das VM-Backup sammelt die lesbaren Dateien unter `/etc/beagle`, die auffindbare Libvirt-Definition und die zugeordneten lokalen Gastdisks. Die API weist die tatsächlich archivierten Pfade aus. Prüfen, ob alle benötigten Disks, externe Volumes, eine mögliche qcow2-Backing-Chain und die EFI-Variablen enthalten bzw. separat gesichert sind. Ein vollständiger Host-Restore benötigt zusätzlich den Kontrollzustand, Audit-Historie, Secrets, Zertifikate und alle genutzten Storage-Pools. Archive mit Hostkonfiguration entsprechend geschützt aufbewahren.
 
-| Datenklasse | Pfad | Frequenz |
-|---|---|---|
-| Control-Plane-State (JSON) | `/var/lib/beagle/state/` | stuendlich (oder bei jeder Aenderung) |
-| Audit-Log | `/var/lib/beagle/audit/` | stuendlich |
-| Secret-Store | `/var/lib/beagle/secrets/` (mode 0o600) | bei jeder Aenderung |
-| Konfiguration | `/etc/beagle/` | bei jeder Aenderung |
-| TLS-Zertifikate + Schluessel | `/etc/beagle/tls/` (mode 0o600) | bei jeder Aenderung |
-| VM-Disks | abhaengig vom Storage-Backend (LVM/ZFS/Pfad) | nach Schedule |
-| VM-Definitions (libvirt XML) | `/etc/libvirt/qemu/` | bei jeder Aenderung |
+## VM über Dashboard oder API sichern
 
-## 2. Backup-Verfahren
+1. Im Bereich **Backups** die VM-ID und das konfigurierte Ziel prüfen. Die API für die VM-Richtlinie ist `/beagle-api/api/v1/backups/policies/vms/<vmid>`. Unterstützte Ziele sind lokaler Storage, NFS und S3. Für einen prüfbaren, konsistenten Stand den Gast geordnet herunterfahren.
+2. Das Backup auslösen. Über die authentifizierte API an `POST /beagle-api/api/v1/backups/run` zum Beispiel `{"scope_type":"vm","scope_id":"296"}` senden. Für eine neue Sicherung einen neuen Idempotenzschlüssel verwenden. Bei einer Wiederholung derselben Anfrage denselben Schlüssel senden.
+3. Bei HTTP 202 den Auftrag über `GET /beagle-api/api/v1/jobs/<job_id>` verfolgen. Unter `GET /beagle-api/api/v1/backups/snapshots?scope_type=vm&scope_id=296` den erfolgreichen Snapshot identifizieren. Die Snapshot-ID, den Archivnamen und `archive_sha256` festhalten. Die Jobqueue und das Backup verwenden eigene IDs.
+4. Über `GET /beagle-api/api/v1/backups/<snapshot-id>/files` die enthaltenen Dateien prüfen. Die unveränderte Prüfsumme getrennt von der Archivkopie aufbewahren.
 
-### A) Control-Plane-Daten
+## Auf demselben Host prüfen
 
-```
-beaglectl backup create --target <s3|nfs|local> --include state,audit,secrets,config,tls
-```
+Mit `POST /beagle-api/api/v1/backups/<snapshot-id>/restore` und dem JSON-Body `{}` in das Wiederherstellungsverzeichnis extrahieren. Standardmäßig liegt es unter `/var/restores/beagle/<snapshot-id>/`. Die Antwort enthält `restored_to` und `files_count`. Bei einem aktuellen Snapshot vergleicht der Dienst vor der Extraktion die archivierte SHA-256-Prüfsumme. Ein Backup mit älterem Metadatensatz ohne Prüfsumme lässt sich wiederherstellen und meldet `integrity_verified: false`. In diesem Fall einen separat aufbewahrten Hash vergleichen.
 
-Output enthaelt mindestens Job-ID, Archivpfad/-Referenz, Zeitstempel und
-`archive_sha256`. Restore-Pfade muessen vor dem Einspielen gegen diesen Hash
-verifiziert werden.
+Für eine einzelne Datei zunächst den exakten Pfad aus der Dateiliste auswählen. `GET /beagle-api/api/v1/backups/<snapshot-id>/files?path=<URL-kodierter-Pfad>` liefert ihren Inhalt. Das Zielsystem nach der Wiederherstellung gesondert starten und prüfen.
 
-### B) VM-Backup
+## Auf einem zweiten Host prüfen
 
-```
-beaglectl vm backup --vmid <id> --target <s3|nfs|local> [--incremental]
-```
+Das mitgelieferte Skript übernimmt die Sicherung über die API sowie Transfer, Integritätsvergleich und Extraktion auf einem separaten Testpfad. `--boot-check-cmd` ergänzt einen zur VM passenden Boot-Test. Die Quell-VM muss während des Disk-Vergleichs ausgeschaltet bleiben.
 
-## 3. Restore-Verfahren (auf zweitem Host)
-
-1. Host nach [`installation.md`](installation.md) frisch installieren.
-2. Backup-Manifest auf den Host kopieren.
-3. Hash-Verifikation: `beaglectl backup verify --job-id <job>` bzw. `sha256sum <archive>` muss `archive_sha256` aus dem Backup-Job/Manifest entsprechen.
-4. Restore: `beaglectl backup restore --manifest <path> --include state,audit,secrets,config,tls`.
-5. VM-Disks zurueckspielen: `beaglectl vm restore --vmid <id> --manifest <path>`.
-6. Control-Plane neu starten.
-
-### Reproduzierbarer Cross-Host-Smoke (BEA-26)
-
-Fuer den R3-Nachweis "echte VM-Disk -> zweiter/frischer Host -> Hash + Restore":
-
-```
+```sh
 bash scripts/test-vm-disk-backup-restore-cross-host-smoke.sh \
-  --src-host srv1.beagle-os.com \
-  --dst-host srv2.beagle-os.com \
-  --vmid 100
+  --src-host <quellhost> --dst-host <zielhost> --vmid <vmid> \
+  --api-url <manager-api> --dst-restore-dir <neues-testverzeichnis>
 ```
 
-Der Smoke liefert:
-
-- VM-Disk-Hash auf Quellhost (`sha256sum` der echten libvirt-Disk),
-- Backup-Archiv (`/api/v1/backups/run` mit `scope_type=vm`) + `archive_sha256`,
-- Archiv-Hash-Vergleich Quelle -> Zielhost,
-- Restore (Archiv-Extraktion) auf Zielhost,
-- Hash-Vergleich Quell-Disk vs. restored Disk.
-
-Optional kann per `--boot-check-cmd '<cmd>'` ein Zielhost-Bootcheck angehaengt werden.
-
-## 4. Single-File-Restore aus VM-Backup
-
-```
-beaglectl vm backup mount --vmid <id> --backup <id> --mountpoint /mnt/restore
-# Datei kopieren
-beaglectl vm backup umount --mountpoint /mnt/restore
-```
-
-## 5. Smoke-Tests nach Restore
-
-- [ ] `cat /opt/beagle/VERSION` zeigt Quell-Version
-- [ ] Login mit dem urspruenglichen Admin-Account funktioniert
-- [ ] Audit-Log enthaelt vollstaendige Historie der Quellinstallation
-- [x] Wiederhergestellte VM 296 auf dem zweiten Host bis zum seriellen Login gestartet.
-- [x] Hash-Vergleich zwischen Quell- und Ziel-Disk ist scriptbar (`scripts/test-vm-disk-backup-restore-cross-host-smoke.sh`).
-- [x] Hash-Vergleich zwischen Quell- und Ziel-Disk auf zwei separaten Cloud-Hosts live bestätigt. [Mehrhost-Abnahme](mehrhost-abnahme-2026-12-12.md)
-- [ ] Restore lehnt manipulierte Archive mit absoluten Pfaden, `..`-Pfaden oder unsicheren Symlinks ab.
-
-## 6. Cross-Site Disaster Recovery
-
-Wenn ein zweiter Standort vorhanden ist:
-
-- [ ] Backup-Ziele liegen ausserhalb des Quellstandorts (Off-Site S3 / zweites Rechenzentrum)
-- [ ] Mind. 1 vollstaendiger Restore-Test pro Quartal (in `checklists/05-release-operations.md` eintragen)
-
-## 7. Befund-Felder
-
-- Datum / Operator / Quell-Host / Ziel-Host:
-- Daten-Volumen:
-- Backup-Dauer / Restore-Dauer:
-- Hash-Match (ja/nein):
+Der geprüfte Gast erreichte auf dem Ziel den seriellen Login-Prompt. Der Hash lautete auf beiden Hosts `7d6355852aeb6dbcd191bcda7cd74f1536cfe5cbf8a10495a7283a8396e4b75b`. [Protokoll](mehrhost-abnahme-2026-12-12.md)

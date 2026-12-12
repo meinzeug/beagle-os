@@ -19,7 +19,7 @@ import tempfile
 import urllib.request
 import urllib.error
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, BinaryIO, Callable
 from uuid import uuid4
 
 from core.persistence.json_state_store import JsonStateStore
@@ -408,12 +408,16 @@ class BackupService:
         return b"".join(manifest_parts)
 
     @staticmethod
-    def _sha256_file(path: str | Path) -> str:
+    def _sha256_stream(handle: BinaryIO) -> str:
         digest = hashlib.sha256()
-        with Path(path).open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
         return digest.hexdigest()
+
+    @classmethod
+    def _sha256_file(cls, path: str | Path) -> str:
+        with Path(path).open("rb") as handle:
+            return cls._sha256_stream(handle)
 
     @staticmethod
     def _validate_tar_member(member: tarfile.TarInfo) -> None:
@@ -426,8 +430,8 @@ class BackupService:
                 raise ValueError(f"unsafe backup archive link target: {name!r} -> {linkname!r}")
 
     @classmethod
-    def _safe_extract_archive(cls, archive_path: str | Path, destination: Path) -> int:
-        with tarfile.open(str(archive_path), "r:gz") as archive:
+    def _safe_extract_archive(cls, handle: BinaryIO, destination: Path) -> int:
+        with tarfile.open(fileobj=handle, mode="r:gz") as archive:
             members = archive.getmembers()
             for member in members:
                 cls._validate_tar_member(member)
@@ -575,10 +579,16 @@ class BackupService:
             if ".." in safe_dest:
                 raise ValueError("restore_path contains path traversal")
             dest = Path(safe_dest).resolve()
-            dest.mkdir(parents=True, exist_ok=True)
-
-            files_count = self._safe_extract_archive(local_archive, dest)
-            return {"ok": True, "restored_to": str(dest), "files_count": files_count}
+            expected = str(job.get("archive_sha256") or "").strip().lower()
+            with Path(local_archive).open("rb") as handle:
+                if expected:
+                    if self._sha256_stream(handle) != expected:
+                        return {"ok": False, "error": "archive_sha256 mismatch", "integrity_verified": False}
+                    handle.seek(0)
+                dest.mkdir(parents=True, exist_ok=True)
+                files_count = self._safe_extract_archive(handle, dest)
+            return {"ok": True, "restored_to": str(dest), "files_count": files_count,
+                    "integrity_verified": bool(expected)}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         finally:

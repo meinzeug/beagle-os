@@ -249,6 +249,12 @@ class BackupServiceTests(unittest.TestCase):
             self.assertFalse(verified["ok"])
             self.assertNotEqual(verified["actual_sha256"], verified["expected_sha256"])
 
+            destination = Path(tmp) / "restored"
+            restored = service.restore_snapshot(result_run["job"]["job_id"], restore_path=str(destination))
+            self.assertFalse(restored["ok"])
+            self.assertFalse(restored["integrity_verified"])
+            self.assertFalse(destination.exists())
+
     def test_restore_snapshot_rejects_path_traversal_archive_member(self):
         with tempfile.TemporaryDirectory() as tmp:
             archives_dir = Path(tmp) / "archives"
