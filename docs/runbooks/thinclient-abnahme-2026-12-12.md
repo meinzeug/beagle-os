@@ -56,3 +56,18 @@ Unter **Audit** lieferte der Filter `stream.session.start` acht Ereignisse
 für die letzten 24 Stunden. Im selben Browserlauf lieferten sowohl der
 ungefilterte Bericht als auch der anschließend angeforderte Filter HTTP 200.
 Chrome meldete bei diesem Lauf keinen JavaScript-Fehler.
+
+## Erforderlicher WireGuard-Peer
+
+Zwei isolierte Linux-Netzwerk-Namespaces verwendeten reale WireGuard-Interfaces.
+Der Test startete mit einem zusätzlichen Peer und ohne den konfigurierten
+Stream-Peer. Der Launcher stellte den erwarteten Peer mit Preshared Key
+wieder her. Anschließend erreichten verschlüsselte Pakete das Gegenüber.
+Nach expliziter Entfernung schlug der Ping fehl. Der nächste Start stellte
+die Verbindung wieder her. Der zusätzliche Peer blieb erhalten. Dieselbe
+Prüfung gelang auch mit einer älteren Statusdatei. Ein ungültiger
+Pflicht-Peer wurde vor dem Clientstart abgewiesen.
+
+Der Test ist mit `sudo scripts/test-thin-client-wireguard-peer.sh`
+wiederholbar. Das automatische Entfernen durch den nativen Client bei einem
+regulären Sitzungsende bleibt als eigener Abnahmepunkt offen.

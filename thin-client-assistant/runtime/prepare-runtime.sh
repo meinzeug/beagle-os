@@ -181,8 +181,8 @@ wireguard_conf_value() {
 }
 
 write_wireguard_peer_restore_state() {
-  local wg_conf state_file state_dir tmp_file pubkey endpoint allowed_ips keepalive
-  wg_conf="${WG_CONF:-/etc/wireguard/wg-beagle.conf}"
+  local wg_conf state_file state_dir tmp_file pubkey endpoint allowed_ips keepalive psk_required=0
+  wg_conf="${WG_CONF:-/etc/wireguard/${PVE_THIN_CLIENT_BEAGLE_EGRESS_INTERFACE:-wg-beagle}.conf}"
   [[ -r "$wg_conf" ]] || return 0
 
   pubkey="$(wireguard_conf_value PublicKey "$wg_conf")"
@@ -191,6 +191,7 @@ write_wireguard_peer_restore_state() {
   keepalive="$(wireguard_conf_value PersistentKeepalive "$wg_conf")"
   [[ -n "$pubkey" ]] || return 0
 
+  if grep -Eq '^[[:space:]]*PresharedKey[[:space:]]*=[[:space:]]*[^[:space:]#]' "$wg_conf"; then psk_required=1; fi
   state_file="$(wireguard_peer_restore_state_file)"
   state_dir="$(dirname "$state_file")"
   install -d -m 0755 "$state_dir" >/dev/null 2>&1 || mkdir -p "$state_dir"
@@ -199,6 +200,7 @@ write_wireguard_peer_restore_state() {
     printf 'WG_PEER_PUBLIC_KEY=%s\n' "$pubkey"
     printf 'WG_PEER_ENDPOINT=%s\n' "$endpoint"
     printf 'WG_PEER_ALLOWED_IPS=%s\n' "$allowed_ips"
+    printf 'WG_PEER_PSK_REQUIRED=%s\n' "$psk_required"
     printf 'WG_PEER_KEEPALIVE=%s\n' "$keepalive"
   } >"$tmp_file"
   chmod 0644 "$tmp_file" >/dev/null 2>&1 || true

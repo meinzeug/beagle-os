@@ -478,8 +478,8 @@ wireguard_conf_value() {
 # even if the peer was removed by a previous deactivatePeer() call.
 # Ensure the peer is always configured before launching beagle-stream.
 ensure_wg_interface() {
-  local iface="wg-beagle"
-  local wg_conf="/etc/wireguard/wg-beagle.conf"
+  local iface="${PVE_THIN_CLIENT_BEAGLE_EGRESS_INTERFACE:-wg-beagle}"
+  local wg_conf="${WG_CONF:-/etc/wireguard/${iface}.conf}"
   local allowed_ips endpoint endpoint_host
   local default_route default_gw default_dev route_count route routes_changed
 
@@ -618,38 +618,51 @@ ensure_wg_interface() {
 }
 
 ensure_wg_peer() {
-  local iface="wg-beagle"
-  local wg_conf="/etc/wireguard/wg-beagle.conf"
-  local peer_state
+  local iface="${PVE_THIN_CLIENT_BEAGLE_EGRESS_INTERFACE:-wg-beagle}"
+  local wg_conf="${WG_CONF:-/etc/wireguard/${iface}.conf}"
+  local peer_state pubkey peers endpoint allowed_ips keepalive psk_required
   peer_state="$(wireguard_peer_restore_state_file)"
-  # The root-owned wg-quick config contains the private key. The root prepare
-  # step publishes only public peer restore values for this sandboxed launcher.
-  [[ -r "$peer_state" ]] || sudo test -f "$wg_conf" 2>/dev/null || return 0
+  # The root prepare step publishes the public fields for the sandboxed launcher.
+  if [[ -r "$peer_state" ]]; then
+    pubkey="$(wireguard_peer_state_value WG_PEER_PUBLIC_KEY "$peer_state")"
+  elif sudo test -f "$wg_conf" 2>/dev/null; then
+    pubkey="$(wireguard_conf_value PublicKey "$wg_conf")"
+  else
+    return 1
+  fi
+  [[ -n "$pubkey" ]] || return 1
   ensure_wg_interface
-  ip link show "$iface" &>/dev/null || return 0
-  # If no peers are configured, restore peer from the persisted conf file.
-  # NOTE: wg addconf fails on wg-quick configs (Address/DNS fields are not
-  # recognized by the low-level wg tool), so we parse and call wg set directly.
-  if ! wg show "$iface" peers 2>/dev/null | grep -q .; then
-    beagle_log_event "beagle-stream-client.wg-peer-restore" "iface=${iface} conf=${wg_conf}"
-    local pubkey endpoint allowed_ips keepalive
-    if [[ -r "$peer_state" ]]; then
-      pubkey="$(wireguard_peer_state_value WG_PEER_PUBLIC_KEY "$peer_state")"
-      endpoint="$(wireguard_peer_state_value WG_PEER_ENDPOINT "$peer_state")"
-      allowed_ips="$(wireguard_peer_state_value WG_PEER_ALLOWED_IPS "$peer_state")"
-      keepalive="$(wireguard_peer_state_value WG_PEER_KEEPALIVE "$peer_state")"
-    else
-      pubkey="$(wireguard_conf_value PublicKey "$wg_conf")"
-      endpoint="$(wireguard_conf_value Endpoint "$wg_conf")"
-      allowed_ips="$(wireguard_conf_value AllowedIPs "$wg_conf" | tr -d '[:space:]')"
-      keepalive="$(wireguard_conf_value PersistentKeepalive "$wg_conf")"
-    fi
-    [[ -n "$pubkey" ]] || return 0
-    local -a wg_args=("$iface" peer "$pubkey")
-    [[ -n "$endpoint" ]]    && wg_args+=(endpoint "$endpoint")
-    [[ -n "$allowed_ips" ]] && wg_args+=(allowed-ips "$allowed_ips")
-    [[ -n "$keepalive" ]]   && wg_args+=(persistent-keepalive "$keepalive")
-    wg set "${wg_args[@]}" 2>/dev/null || sudo wg set "${wg_args[@]}" 2>/dev/null || true
+  ip -o link show up dev "$iface" 2>/dev/null | grep -q . || return 1
+  peers="$(wg show "$iface" peers 2>/dev/null || sudo -n wg show "$iface" peers 2>/dev/null)" || return 1
+  if grep -Fqx -- "$pubkey" <<<"$peers"; then
+    return 0
+  fi
+
+  beagle_log_event "beagle-stream-client.wg-peer-restore" "iface=${iface} conf=${wg_conf}"
+  if [[ -r "$peer_state" ]]; then
+    endpoint="$(wireguard_peer_state_value WG_PEER_ENDPOINT "$peer_state")"
+    allowed_ips="$(wireguard_peer_state_value WG_PEER_ALLOWED_IPS "$peer_state")"
+    keepalive="$(wireguard_peer_state_value WG_PEER_KEEPALIVE "$peer_state")"
+    psk_required="$(wireguard_peer_state_value WG_PEER_PSK_REQUIRED "$peer_state")"
+  else
+    endpoint="$(wireguard_conf_value Endpoint "$wg_conf")"
+    allowed_ips="$(wireguard_conf_value AllowedIPs "$wg_conf" | tr -d '[:space:]')"
+    keepalive="$(wireguard_conf_value PersistentKeepalive "$wg_conf")"
+    psk_required=""
+  fi
+  local -a wg_args=("$iface" peer "$pubkey")
+  [[ -n "$endpoint" ]] && wg_args+=(endpoint "$endpoint")
+  [[ -n "$allowed_ips" ]] && wg_args+=(allowed-ips "$allowed_ips")
+  [[ -n "$keepalive" ]] && wg_args+=(persistent-keepalive "$keepalive")
+  # An older public state file has no PSK marker. Consult the private config
+  # when readable. The key itself travels only through the pipe to wg.
+  if [[ -z "$psk_required" ]] && sudo -n grep -Eq '^[[:space:]]*PresharedKey[[:space:]]*=[[:space:]]*[^[:space:]#]' "$wg_conf" 2>/dev/null; then
+    psk_required=1
+  fi
+  if [[ "$psk_required" == 1 ]]; then
+    wireguard_conf_value PresharedKey "$wg_conf" | sudo -n wg set "${wg_args[@]}" preshared-key /dev/stdin
+  else
+    wg set "${wg_args[@]}" 2>/dev/null || sudo wg set "${wg_args[@]}" 2>/dev/null
   fi
 }
 
@@ -693,10 +706,9 @@ ensure_beagle_stream_wireguard_ready() {
     return 1
   fi
 
-  ensure_wg_peer
-  if ! ip link show "$iface" >/dev/null 2>&1; then
+  if ! ensure_wg_peer; then
     beagle_log_event "beagle-stream-client.wireguard-required-down" "iface=${iface} conf=${wg_conf}"
-    echo "WireGuard is required for Beagle Stream, but interface '$iface' is not up." >&2
+    echo "WireGuard is required for Beagle Stream, but its configured peer on '$iface' is unavailable." >&2
     return 1
   fi
 }
@@ -805,7 +817,7 @@ main() {
 
   beagle_stream_startup_status_step "2" "WireGuard und Audio vorbereiten" "Netzwerkroute und Sound-Stack vorbereiten"
   ensure_beagle_stream_wireguard_ready || exit 1
-  ensure_wg_peer
+  if ! beagle_stream_wireguard_required; then ensure_wg_peer || true; fi
   connect_host="$(beagle_stream_client_connect_host)"
 
   if command -v /usr/local/bin/pve-thin-client-audio-init >/dev/null 2>&1; then
@@ -1137,7 +1149,10 @@ main() {
       printf '=== restart attempt %s/%s %s ===\n' "$stream_attempt" "$max_attempts" "$(date -Iseconds)" >>"$BEAGLE_STREAM_CLIENT_STREAM_LOG"
     fi
     # Restore wg peer before every attempt (binary's deactivatePeer() may have removed it).
-    ensure_wg_peer
+    if ! ensure_wg_peer && beagle_stream_wireguard_required; then
+      stream_exit=1
+      break
+    fi
     stream_start_line="$(wc -l <"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null || printf '0')"
     stream_forced_restart=0
     poor_since=-1
@@ -1199,7 +1214,7 @@ main() {
       congestion_cap=0
       cap_until=0
       stream_attempt=1
-      ensure_wg_peer
+      ensure_wg_peer || true
       wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15 || true
       sleep "$retry_delay"
       continue
@@ -1291,7 +1306,7 @@ main() {
     # After a forced restart (ENet disconnect), wait for Sunshine to finish session
     # cleanup before retrying — avoids "Connection refused (Error 1)" on attempt 2+.
     if [[ "$stream_forced_restart" -eq 1 ]]; then
-      ensure_wg_peer
+      ensure_wg_peer || true
       case "$restart_reason" in
         connection-terminated|stream-host-unreachable)
           if ! wait_for_stream_server_ready "${connect_host:-$host}" "$port" 4; then

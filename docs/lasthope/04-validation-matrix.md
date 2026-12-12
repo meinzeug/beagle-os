@@ -1,6 +1,6 @@
 # Validation Matrix
 
-Stand: 2026-05-29
+Stand 12. Dezember 2026
 
 Diese Matrix definiert, welche Nachweise in Repo, CI und Live-Umgebung stehen
 muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
@@ -21,12 +21,12 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 |---|---|---|
 | Clean-Install aus Release-ISO | Installationsprotokoll + Screenshot/WebUI-Login + `scripts/test-r1-clean-install-evidence.sh <host> [expected_version]` | offen |
 | Host-Health gruen | `scripts/check-beagle-host.sh` (im Evidence-Collector enthalten) | offen |
-| VM-Erstellung ueber WebUI | `vm100` oder frische Test-VM | laufend |
+| VM-Erstellung ueber WebUI | Frische Test-VM | Chrome erstellte VM 298 nach dem Löschen erneut und prüfte den Medienjob vor HTTP 201. [Abnahme](../runbooks/server-iso-abnahme-2026-12-12.md) |
 | Firstboot/Callback/Reboot | Provisioning-State + Guest-Journal | offen |
 | Desktop-Login | noVNC oder Stream | offen |
 | Thinclient-Live-USB | echter Boot + IP + Enrollment | offen |
 | BeagleStream | sichtbarer Desktop ueber Broker/WireGuard | PASS live mehrfach: 2026-05-07 Baseline, 2026-05-28/29 VM100 + TC `192.168.178.30`; cold-boot/fresh-payload ohne Hotpatch bleibt als D2-Gate offen |
-| Backup/Restore Single-Host | Restore-Protokoll | offen |
+| Backup/Restore Single-Host | Restore-Protokoll | VM 298 im Standardpfad wiederhergestellt, Einzeldatei per API geladen, identische Disk-Prüfsummen. [Abnahme](../runbooks/backup-restore.md) |
 
 ## E2 - Zwei-Host Pilot
 
@@ -35,7 +35,7 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 | Check | Nachweis | Status |
 |---|---|---|
 | Cluster Join | Zwei unabhängige Mitglieder, gegenseitiger mTLS-RPC | bestanden auf zwei Cloud-Hosts |
-| Maintenance/Drain | Job-Log + Audit | Leerlauf geprüft, Drain mit laufenden VMs offen |
+| Maintenance/Drain | Job-Log + Audit | laufende VM 297 auf zweiten Cloud-Host umgezogen, Neustartauftrag am Ziel und Wartungsende im Browser geprüft. [Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md) |
 | HA/Fencing | kontrollierter Ausfalltest | Dienst- und Hostausfall erkannt, automatisches Fencing offen |
 | Session-Handover | Stream bleibt nutzbar oder reconnectet kontrolliert | Broker-Zielwechsel geprüft, Medienpfad beim Hostwechsel offen |
 | WireGuard-Latenz | Messprotokoll direct vs tunnel | gemessen, Latenzziele offen |
@@ -47,9 +47,9 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 |---|---|---|
 | R3 Hardware | GPU/NVENC/VFIO-Reboot/vGPU-Entscheid | offen |
 | externer Security-Review | Bericht + Nachfix-Protokoll | offen |
-| Update von Vorversion | Protokoll + Rollbackpunkt | offen |
-| Rollback/Restore | erfolgreicher Rueckweg | offen |
-| Runbooks validiert | Befund pro Runbook | offen |
+| Update von Vorversion | Protokoll + Rollbackpunkt | Stable 8.3.19 auf Rolling 8.3.20 mit bestehendem Gast geprüft. [Abnahme](../runbooks/update.md) |
+| Rollback/Restore | erfolgreicher Rueckweg | Hostdisk und EFI-Variablen nach Gastverlust wiederhergestellt, Login und Gast-Boot geprüft. [Abnahme](../runbooks/rollback.md) |
+| Runbooks validiert | Befund pro Runbook | Backup, Update und Rollback mit realen Daten geprüft. Weitere Betriebsabläufe sind offen. |
 | Support-/Incident-Prozess | Kontakt, Severity, Eskalation | vorbereitet |
 
 ## E4 - Enterprise-Ausbau

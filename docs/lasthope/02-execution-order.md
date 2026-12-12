@@ -50,7 +50,7 @@ Ziel: der Kunde sieht keinen Beagle Stream Server/Beagle Stream Client-Bastelpfa
 - [x] `beagle-stream-server` in VM100 als bevorzugter Runtime-Pfad pruefen; fuer neue VMs bleibt der D1/D2-Cold-Boot-Nachweis offen.
 - [x] `beagle-stream-client` im Thinclient-Image als bevorzugter Runtime-Pfad pruefen; frischer Payload-Boot bleibt als Gate-Nachweis offen.
 - [x] Token-als-PIN ohne manuelle Eingabe live abnehmen; lokale PIN-Dialoge sind nicht mehr Produktpfad.
-- [ ] WireGuard-Peer-Activation und Deactivation am Stream-Start/-Ende pruefen.
+- [ ] Automatisches Entfernen des WireGuard-Peers beim regulären Sitzungsende prüfen. Aktivierung, Tunnelverkehr, explizite Entfernung und Wiederanlauf wurden über zwei Linux-Netzwerk-Namespaces geprüft. [Abnahme](../runbooks/thinclient-abnahme-2026-12-12.md)
 - [x] In Chrome den laufenden Stream von VM100 mit nativem Client, Prozessstart, gemessenem Ping sowie acht Stream-Start-Ereignissen im Audit bestätigt. [Thinclient-Abnahme](../runbooks/thinclient-abnahme-2026-12-12.md)
 
 Akzeptanz:
