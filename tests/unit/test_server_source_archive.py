@@ -23,7 +23,7 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
     git("init", "--quiet")
     git("add", ".")
     git("-c", "user.name=Builder", "-c", "user.email=builder@example.invalid",
-        "commit", "-qm", "source")
+        "commit", "--quiet", "--message", "source")
     revision = git("rev-parse", "HEAD")
     (repo / "VERSION").write_text("8.3.21\n")
     archive = tmp_path / "source.tar.gz"
