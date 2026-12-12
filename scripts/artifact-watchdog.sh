@@ -168,7 +168,16 @@ if candidate_times:
 refresh_state = str(refresh_status.get("status") or "").strip().lower()
 refresh_running = refresh_state in {"queued", "running"}
 running_build_commit = str(refresh_status.get("build_commit") or "").strip()
-target_commit = str(repo_status.get("remote_commit") or repo_status.get("current_commit") or "").strip()
+# A stable-channel host may deliberately keep an installation newer than the
+# last tag. Restarting its build against a remote revision that has not been
+# installed kills every long-running first build at the next watchdog tick.
+target_commit = str(repo_status.get("current_commit") or "").strip()
+try:
+    installed = (dist_dir.parent / ".beagle-installed-commit").read_text(encoding="utf-8").strip()
+    if installed and all(ch in "0123456789abcdefABCDEF" for ch in installed) and 7 <= len(installed) <= 64:
+        target_commit = installed.lower()
+except (OSError, UnicodeError):
+    pass
 repo_state = str(repo_status.get("state") or "").strip().lower()
 stale_running_build = refresh_running and running_build_commit and target_commit and not same_commit(running_build_commit, target_commit) and repo_state != "updating"
 reaction = "none"
@@ -238,7 +247,7 @@ payload = {
     "running_build_commit": running_build_commit,
     "target_commit": target_commit,
     "version": version,
-    "public_ready": not missing_latest and not missing_versioned,
+    "public_ready": bool(status_json) and not missing_required and not missing_latest and not missing_versioned,
 }
 status_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 PY

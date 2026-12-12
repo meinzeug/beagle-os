@@ -107,6 +107,44 @@ def test_watchdog_checks_advertised_media_and_respects_external_iso(tmp_path: Pa
     advertised["installer_iso_url"] = "https://lab.invalid/beagle-downloads/" + iso.name
     manifest.write_text(json.dumps(advertised))
     iso.touch()
+    assert check()["public_ready"] is False
     assert iso.name in " ".join(check()["findings"])
     iso.write_bytes(b"image")
     assert check()["state"] == "healthy"
+
+
+def test_watchdog_compares_build_to_installed_revision_when_stable_is_older(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    code = WATCHDOG_SCRIPT.read_text().split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"artifact_watchdog_auto_repair": False}))
+    status = tmp_path / "status.json"
+    (tmp_path / "refresh").write_text(json.dumps({"status": "running", "build_commit": "a" * 40}))
+
+    def check(current="", state="healthy"):
+        (tmp_path / "repo").write_text(json.dumps({
+            "current_commit": current, "remote_commit": "b" * 40, "state": state,
+        }))
+        subprocess.run(
+            [sys.executable, "-c", code, settings, status, tmp_path / "refresh", tmp_path / "repo",
+             tmp_path / "dist", "never-start.service"],
+            check=True, timeout=10,
+        )
+        return json.loads(status.read_text())
+
+    assert check()["reaction"] == "refresh_already_running"
+    assert check("a" * 12)["reaction"] == "refresh_already_running"
+    marker = tmp_path / ".beagle-installed-commit"
+    marker.write_text("a" * 40 + "\n")
+    held = check("b" * 40)
+    assert held["reaction"] == "refresh_already_running"
+    assert held["target_commit"] == "a" * 40
+    assert held["public_ready"] is False
+    marker.write_text("c" * 40)
+    assert check("a" * 40, "updating")["reaction"] == "refresh_already_running"
+    drift = check("a" * 40)
+    assert drift["reaction"] == "notify_only"
+    assert "stale_running_build:aaaaaaaaaaaa:cccccccccccc" in drift["findings"]
