@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -17,6 +21,45 @@ from ubuntu_beagle_provisioning import UbuntuBeagleProvisioningService
 
 
 class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
+    def test_concurrent_requests_share_download_and_retry_incomplete_boot_files(self) -> None:
+        service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            service.local_iso_storage_dir = lambda: root
+            service._safe_slug = lambda value, _: value
+            service.ubuntu_beagle_extract_dir = lambda _: root
+            service.ensure_ubuntu_beagle_autoinstall_boot_iso = lambda *_: {}
+            entered = threading.Event()
+            downloads = []
+            extracts = []
+
+            def run(args, timeout=None):
+                dest = Path(args[-1])
+                if args[0] == "curl":
+                    downloads.append(args)
+                    entered.set()
+                    time.sleep(0.1)
+                    Path(args[-2]).write_bytes(b"ubuntu")
+                else:
+                    extracts.append(args[-2])
+                    dest.write_bytes(b"partial")
+                    if args[-2] == "/casper/vmlinuz" and len(extracts) == 1:
+                        raise subprocess.CalledProcessError(1, args)
+                    dest.write_bytes(b"complete")
+
+            service._run_checked = run
+            with ThreadPoolExecutor(2) as executor:
+                first = executor.submit(service.ensure_ubuntu_beagle_iso_cached, "https://example.invalid/ubuntu.iso")
+                self.assertTrue(entered.wait(2))
+                second = executor.submit(service.ensure_ubuntu_beagle_iso_cached, "https://example.invalid/ubuntu.iso")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    first.result(timeout=3)
+                second.result(timeout=3)
+            self.assertEqual(len(downloads), 1)
+            self.assertEqual(extracts.count("/casper/vmlinuz"), 2)
+            self.assertEqual((root / "vmlinuz").read_bytes(), b"complete")
+            self.assertEqual((root / "initrd").read_bytes(), b"complete")
+
     def test_selected_pool_replaces_same_size_seed_only_after_successful_copy(self) -> None:
         service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
         service._provider = mock.Mock()

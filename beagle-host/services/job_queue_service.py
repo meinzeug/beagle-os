@@ -164,6 +164,7 @@ class JobQueueService:
         *,
         idempotency_key: str = "",
         owner: str = "",
+        reuse_active: bool = False,
     ) -> Job:
         if not name:
             raise ValueError("job name is required")
@@ -171,6 +172,11 @@ class JobQueueService:
         now = self._utcnow()
 
         with self._lock:
+            if reuse_active:
+                for job in self._jobs.values():
+                    if (job.status in {STATUS_PENDING, STATUS_RUNNING} and job.name == name
+                            and job.owner == owner and job.payload == payload):
+                        return job
             # Idempotency check
             if idempotency_key:
                 existing = self._idem.get(idempotency_key)

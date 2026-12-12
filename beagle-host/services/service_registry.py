@@ -1652,6 +1652,14 @@ def initialize_job_worker_handlers() -> None:
         )
         worker.register("cluster.maintenance_drain", handler)
 
+    if "provisioning.prepare_media" not in worker.registered_names():
+        def _prepare_media_handler(job, current_worker):
+            current_worker.update_progress(job.job_id, 5, "Installationsmedium wird vorbereitet")
+            ubuntu_beagle_provisioning_service().prepare_installation_media()
+            return {"ready": True}
+
+        worker.register("provisioning.prepare_media", _prepare_media_handler)
+
     if "vm.snapshot" not in worker.registered_names():
         def _snapshot_handler(job, current_worker):
             payload = job.payload if isinstance(job.payload, dict) else {}
@@ -4035,6 +4043,9 @@ def admin_http_surface_service() -> AdminHttpSurfaceService:
     if ADMIN_HTTP_SURFACE_SERVICE is None:
         ADMIN_HTTP_SURFACE_SERVICE = AdminHttpSurfaceService(
             create_provisioned_vm=create_provisioned_vm,
+            enqueue_media_preparation=lambda owner: job_queue_service().enqueue(
+                "provisioning.prepare_media", owner=owner, reuse_active=True,
+            ).job_id,
             create_ubuntu_beagle_vm=create_ubuntu_beagle_vm,
             delete_provisioned_vm=delete_provisioned_vm,
             delete_policy=delete_policy,

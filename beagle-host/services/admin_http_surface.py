@@ -19,7 +19,9 @@ class AdminHttpSurfaceService:
         update_ubuntu_beagle_vm: Callable[[int, dict[str, Any]], dict[str, Any]],
         utcnow: Callable[[], str],
         version: str,
+        enqueue_media_preparation: Callable[[str], str] | None = None,
     ) -> None:
+        self._enqueue_media_preparation = enqueue_media_preparation
         self._create_provisioned_vm = create_provisioned_vm
         self._create_ubuntu_beagle_vm = create_ubuntu_beagle_vm
         self._delete_provisioned_vm = delete_provisioned_vm
@@ -54,6 +56,7 @@ class AdminHttpSurfaceService:
             "/api/v1/actions/bulk",
             "/api/v1/ubuntu-beagle-vms",
             "/api/v1/provisioning/vms",
+            "/api/v1/provisioning/media/prepare",
         }
 
     @staticmethod
@@ -94,6 +97,10 @@ class AdminHttpSurfaceService:
         requester_identity: str,
     ) -> dict[str, Any]:
         payload = json_payload if isinstance(json_payload, dict) else {}
+
+        if path == "/api/v1/provisioning/media/prepare" and self._enqueue_media_preparation:
+            job_id = self._enqueue_media_preparation(requester_identity)
+            return self._json_response(HTTPStatus.ACCEPTED, self._envelope(ok=True, job_id=job_id))
 
         if path == "/api/v1/policies":
             try:

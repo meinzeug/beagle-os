@@ -388,3 +388,17 @@ def test_concurrent_enqueue_and_claim():
     p.start(); c.start(); p.join(); c.join()
     assert len(results) == n
     assert len(set(results)) == n  # all unique
+
+
+def test_reuse_active_job_is_scoped_to_owner_and_input_and_allows_retry(q):
+    def enqueue(owner="operator", payload=None):
+        return q.enqueue("provisioning.prepare_media", payload, owner=owner, reuse_active=True)
+
+    first = enqueue()
+    assert enqueue().job_id == first.job_id
+    assert enqueue("other").job_id != first.job_id
+    assert enqueue(payload={"different": True}).job_id != first.job_id
+    assert q.claim_next_pending().job_id == first.job_id
+    assert enqueue().job_id == first.job_id
+    q.fail(first.job_id, "temporary mirror error")
+    assert enqueue().job_id != first.job_id

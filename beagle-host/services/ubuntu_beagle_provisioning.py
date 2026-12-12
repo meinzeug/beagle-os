@@ -10,6 +10,7 @@ leaves the entrypoint.
 from __future__ import annotations
 
 import base64
+import fcntl
 import os
 import secrets
 import shlex
@@ -391,6 +392,7 @@ class UbuntuBeagleProvisioningService:
                 "images": images_storages,
                 "iso": iso_storages,
             },
+            "media_preparation_supported": True,
             "os_profiles": self.provisioning_os_profiles(),
             "desktop_profiles": self.provisioning_desktop_profiles(),
             "software_presets": self.provisioning_software_presets(),
@@ -652,9 +654,20 @@ class UbuntuBeagleProvisioningService:
             "boot_iso_path": str(boot_iso_path),
         }
 
+    def prepare_installation_media(self) -> None:
+        self.ensure_ubuntu_beagle_iso_cached(self._ubuntu_beagle_iso_url)
+
     def ensure_ubuntu_beagle_iso_cached(self, iso_url: str) -> dict[str, str]:
         iso_filename = self.ubuntu_beagle_iso_filename(iso_url)
         iso_path = self.local_iso_storage_dir() / iso_filename
+        # The web preflight and synchronous API clients share partial downloads
+        # and extracted boot files, including across control-plane restarts.
+        with (iso_path.parent / f".{iso_filename}.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return self._prepare_ubuntu_iso(iso_path, iso_url)
+
+    def _prepare_ubuntu_iso(self, iso_path: Path, iso_url: str) -> dict[str, str]:
+        iso_filename = iso_path.name
         partial_path = iso_path.with_suffix(iso_path.suffix + ".part")
         if not iso_path.exists() or iso_path.stat().st_size == 0:
             self._run_checked(
@@ -677,55 +690,22 @@ class UbuntuBeagleProvisioningService:
         extract_dir = self.ubuntu_beagle_extract_dir(iso_filename)
         kernel_path = extract_dir / "vmlinuz"
         initrd_path = extract_dir / "initrd"
-        if not kernel_path.exists():
-            self._run_checked(
-                [
-                    "xorriso",
-                    "-osirrox",
-                    "on",
-                    "-indev",
-                    str(iso_path),
-                    "-extract",
-                    "/casper/vmlinuz",
-                    str(kernel_path),
-                ],
-                timeout=None,
-            )
-            self._make_libvirt_readable(kernel_path)
-        if not initrd_path.exists():
-            try:
-                self._run_checked(
-                    [
-                        "xorriso",
-                        "-osirrox",
-                        "on",
-                        "-indev",
-                        str(iso_path),
-                        "-extract",
-                        "/casper/initrd",
-                        str(initrd_path),
-                    ],
-                    timeout=None,
-                )
-            except subprocess.CalledProcessError:
-                self._run_checked(
-                    [
-                        "xorriso",
-                        "-osirrox",
-                        "on",
-                        "-indev",
-                        str(iso_path),
-                        "-extract",
-                        "/casper/initrd.gz",
-                        str(initrd_path),
-                    ],
-                    timeout=None,
-                )
-            self._make_libvirt_readable(initrd_path)
-
-        # Ensure existing files are readable by the libvirt worker account.
-        self._make_libvirt_readable(kernel_path)
-        self._make_libvirt_readable(initrd_path)
+        for target in (kernel_path, initrd_path):
+            if not target.is_file() or target.stat().st_size == 0:
+                with tempfile.TemporaryDirectory(prefix=".extract-", dir=extract_dir) as temporary:
+                    staged = Path(temporary) / target.name
+                    extract = ["xorriso", "-osirrox", "on", "-indev", str(iso_path), "-extract"]
+                    try:
+                        self._run_checked([*extract, f"/casper/{target.name}", str(staged)], timeout=None)
+                    except subprocess.CalledProcessError:
+                        if target != initrd_path:
+                            raise
+                        staged.unlink(missing_ok=True)
+                        self._run_checked([*extract, "/casper/initrd.gz", str(staged)], timeout=None)
+                    if staged.stat().st_size == 0:
+                        raise ValueError(f"empty boot file: {target.name}")
+                    staged.replace(target)
+            self._make_libvirt_readable(target)
 
         boot_iso_assets = self.ensure_ubuntu_beagle_autoinstall_boot_iso(iso_path, iso_filename)
 

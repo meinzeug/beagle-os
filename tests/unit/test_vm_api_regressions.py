@@ -36,6 +36,28 @@ class Vm:
     status: str = "running"
 
 
+def test_media_preparation_only_queues_configured_media_for_the_authenticated_owner() -> None:
+    from unittest.mock import Mock
+    from authz_policy import AuthzPolicyService
+
+    enqueue = Mock(return_value="opaque-job")
+    create = Mock()
+    surface = AdminHttpSurfaceService(
+        create_provisioned_vm=create, create_ubuntu_beagle_vm=Mock(),
+        delete_provisioned_vm=Mock(), delete_policy=Mock(), queue_bulk_actions=Mock(),
+        save_policy=Mock(), service_name="test", update_ubuntu_beagle_vm=Mock(),
+        utcnow=lambda: "now", version="test", enqueue_media_preparation=enqueue,
+    )
+    path = "/api/v1/provisioning/media/prepare"
+    assert surface.handles_post(path)
+    assert AuthzPolicyService.required_permission("POST", path) == "provisioning:write"
+    response = surface.route_post(path, json_payload={"guest_password": "ignored"}, requester_identity="operator")
+    assert response["status"] == HTTPStatus.ACCEPTED
+    assert response["payload"]["job_id"] == "opaque-job"
+    enqueue.assert_called_once_with("operator")
+    create.assert_not_called()
+
+
 def test_delete_provisioned_vm_returns_deleted_payload() -> None:
     deleted: list[int] = []
 

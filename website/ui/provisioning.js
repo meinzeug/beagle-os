@@ -3,7 +3,7 @@ import {
   state
 } from './state.js';
 import { escapeHtml, formatDate, qs } from './dom.js';
-import { postJson, runSingleFlight } from './api.js';
+import { postJson, request, runSingleFlight } from './api.js';
 import { addToActivityLog as defaultAddToActivityLog } from './activity.js';
 import { parseCommaList } from './inventory.js';
 
@@ -401,6 +401,22 @@ export function setProvisionCreateButtonsDisabled(disabled) {
   }
 }
 
+async function prepareInstallationMedia() {
+  if (!state.provisioningCatalog?.media_preparation_supported) return;
+  setProvisionProgressMessage('Der Host bereitet das Installationsmedium vor. Beim ersten Start lädt er das Ubuntu-Abbild herunter.', 'info');
+  const job = await postJson('/provisioning/media/prepare', {});
+  if (!job.job_id) throw new Error('Der Host hat keine Auftrags-ID gemeldet.');
+  const path = '/jobs/' + encodeURIComponent(job.job_id);
+  while (true) {
+    const current = await request(path);
+    if (current.status === 'completed') return;
+    if (current.status !== 'pending' && current.status !== 'running') {
+      throw new Error(current.error || 'Das Installationsmedium konnte nicht vorbereitet werden.');
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 2000));
+  }
+}
+
 export function createProvisionedVmWithPrefix(idPrefix) {
   const payload = {
     node: String(qs(idPrefix + 'node') ? qs(idPrefix + 'node').value : '').trim(),
@@ -445,7 +461,10 @@ export function createProvisionedVmWithPrefix(idPrefix) {
     setProvisionProgressStep(1, 'active', 'Läuft');
     setProvisionProgressMessage('Provisioning-Request wird an den Host gesendet ...', 'info');
     provisioningHooks.setBanner('Provisioning: VM wird erstellt ...', 'info');
-    return postJson('/provisioning/vms', payload, { __timeoutMs: 180000 }).then((response) => {
+    return prepareInstallationMedia().then(() => {
+      setProvisionProgressMessage('Der Host erstellt die virtuelle Maschine …', 'info');
+      return postJson('/provisioning/vms', payload, { __timeoutMs: 180000 });
+    }).then((response) => {
       loadProvisioningCatalog(idPrefix);
       const vm = response && response.provisioned_vm ? response.provisioned_vm : {};
       const vmid = Number(vm.vmid || payload.vmid || 0);
