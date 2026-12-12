@@ -71,7 +71,7 @@ class UbuntuBeagleStaleRuntimeTests(unittest.TestCase):
                     self.assertEqual(save.call_args.args[1]["status"], "installing")
                     provisioner.assert_not_called()
 
-    def test_long_running_autoinstall_only_hands_off_after_poweroff(self) -> None:
+    def test_unconfirmed_autoinstall_keeps_installer_attached_after_poweroff(self) -> None:
         for vm_status in ("running", "paused", "unknown", "stopped"):
             with self.subTest(vm_status=vm_status):
                 latest = dict(_stale_state(), phase="autoinstall", updated_at="2020-01-01T00:00:00+00:00")
@@ -81,12 +81,11 @@ class UbuntuBeagleStaleRuntimeTests(unittest.TestCase):
                      mock.patch.object(MODULE, "save_ubuntu_beagle_state"), \
                      mock.patch.object(MODULE, "ubuntu_beagle_provisioning_service") as provisioner:
                     state.return_value.latest_for_vmid.return_value = latest
-                    MODULE.latest_ubuntu_beagle_state_for_vmid(100)
-                    handoff = provisioner.return_value.prepare_ubuntu_beagle_firstboot
+                    response = MODULE.latest_ubuntu_beagle_state_for_vmid(100)
+                    self.assertEqual(response["phase"], "autoinstall")
                     if vm_status == "stopped":
-                        handoff.assert_called_once_with(latest)
-                    else:
-                        handoff.assert_not_called()
+                        self.assertIn("ausgeschaltet", response["message"])
+                    provisioner.assert_not_called()
 
     def test_stale_firstboot_completes_when_guest_has_written_its_marker(self) -> None:
         latest = _stale_state()

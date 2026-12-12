@@ -967,6 +967,7 @@ class UbuntuBeagleProvisioningService:
                 "__IDENTITY_KEYMAP__": identity_keymap,
                 "__CALLBACK_URL__": callback_url,
                 "__PREPARE_FIRSTBOOT_URL__": callback_url.rsplit("/complete", 1)[0] + "/prepare-firstboot",
+                "__PREPARE_FIRSTBOOT_PINNED__": "1" if self._manager_pinned_pubkey else "0",
                 "__PREPARE_FIRSTBOOT_CURL_ARGS__": f'-k --pinnedpubkey "{self._manager_pinned_pubkey}"' if self._manager_pinned_pubkey else "-k",
                 "__NETWORK_MAC__": network_mac,
                 "__FIRSTBOOT_SCRIPT__": self.indent_block(firstboot_script, "          "),

@@ -2058,7 +2058,7 @@ def _ubuntu_beagle_guest_firstboot_runtime(vmid: int) -> str:
 
 
 def latest_ubuntu_beagle_state_for_vmid(vmid: int, *, include_credentials: bool = False) -> dict[str, Any] | None:
-    latest = ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=False)
+    latest = ubuntu_beagle_state_service().latest_for_vmid(vmid, include_credentials=include_credentials)
     if not isinstance(latest, dict):
         return None
 
@@ -2066,18 +2066,17 @@ def latest_ubuntu_beagle_state_for_vmid(vmid: int, *, include_credentials: bool 
     phase = str(latest.get("phase", "")).strip().lower()
     token = str(latest.get("token", "")).strip()
 
-    # The installer powers off after its late commands. A running installer
-    # can legitimately spend hours downloading packages on a slow connection.
-    if status == "installing" and phase == "autoinstall" and token:
-        vm = find_vm(int(vmid), refresh=True)
+    # A host crash and a requested stop look just like an installer poweroff.
+    # Only the late-command callback establishes that the disk is ready to boot.
+    if status == "installing" and phase == "autoinstall":
+        vm = find_vm(int(vmid))
         if str(getattr(vm, "status", "")).strip().lower() in {"stopped", "shut off"}:
-            raw_state = load_ubuntu_beagle_state(token)
-            if isinstance(raw_state, dict) and raw_state.get("phase") == phase and raw_state.get("status") == status:
-                try:
-                    ubuntu_beagle_provisioning_service().prepare_ubuntu_beagle_firstboot(raw_state)
-                    save_ubuntu_beagle_state(token, raw_state)
-                except Exception:
-                    pass
+            return {
+                **latest,
+                "message": "Der Gast ist ausgeschaltet. Die Bestätigung der Ubuntu-Installation "
+                           "steht aus. Das Installationsmedium bleibt zugeordnet.",
+            }
+        return latest
 
     # If the completion callback was lost, verify the guest's firstboot marker.
     if status == "installing" and phase == "firstboot" and token:

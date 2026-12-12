@@ -100,3 +100,24 @@ startet er die Maschine ohne beide CDs. Er prüft das Dashboard, die
 Erstanlage eines Administrators, den Login sowie die authentifizierten
 Endpunkte für Health, Inventar und Virtualisierung. Die HTTPS-Freigabe
 bindet an Loopback. Zugangsdaten und VM-Dateien existieren nur für den Test.
+
+## Unterbrochene Ubuntu-Gastinstallation
+
+Auf dem neu installierten Testhost ließ sich VM 298 in Chrome löschen und unter
+derselben ID neu anlegen. Der Medienjob meldete HTTP 202. Nach der
+Statusabfrage und dem erneuten Extrahieren der Initramfs antwortete die
+VM-Erstellung mit HTTP 201. Die neue Libvirt-UUID unterschied sich vom
+gelöschten Gast.
+
+Der Testhost reagierte während der Ubuntu-Installation nicht mehr auf SSH,
+Konsole oder ACPI. Beim nächsten Start wertete ein lesender Inventaraufruf
+den ausgeschalteten Gast als fertig installierten Gast. Er entfernte
+Installations- und Seed-CD und startete die leere Systemdisk. Sie hatte
+197.120 Byte qcow2-Metadaten und keinen geschriebenen Datenblock des Gasts.
+Für den Stillstand des Testhosts konnte das Journal keine Ursache belegen.
+
+Ein Statusabruf belässt eine unbestätigte Installation jetzt in
+`autoinstall`. Ein ausgeschalteter Gast erhält einen entsprechenden
+Hinweis. Der reguläre Übergang zu `firstboot` erfordert die Bestätigung
+des Installers. Schlägt die Übermittlung aus der Live- und der
+Zielumgebung nach allen Versuchen fehl, meldet der Installer einen Fehler.

@@ -94,5 +94,25 @@ __DESKTOP_WALLPAPER_WRITE_FILE__
   late-commands:
     # Refuse existing system identities before cloud-init creates the customer.
     - [curtin, in-target, --target=/target, --, sh, -ec, "if getent passwd \"$1\" || getent group \"$1\"; then exit 1; fi", sh, "__GUEST_USER__"]
-    - sh -c 'for attempt in $(seq 1 20); do if command -v curl >/dev/null 2>&1; then curl -fsS __PREPARE_FIRSTBOOT_CURL_ARGS__ --connect-timeout 5 --max-time 20 --retry 2 --retry-delay 2 -X POST "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v wget >/dev/null 2>&1; then wget -qO- --no-check-certificate --timeout=20 --post-data="" "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v python3 >/dev/null 2>&1; then python3 -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); req=urllib.request.Request(\"__PREPARE_FIRSTBOOT_URL__\", data=b\"\", method=\"POST\"); urllib.request.urlopen(req, timeout=20, context=ctx).read()" >/dev/null 2>&1 && exit 0; fi; sleep 5; done; exit 0'
-    - curtin in-target --target=/target -- sh -c 'for attempt in $(seq 1 20); do if command -v curl >/dev/null 2>&1; then curl -fsS __PREPARE_FIRSTBOOT_CURL_ARGS__ --connect-timeout 5 --max-time 20 --retry 2 --retry-delay 2 -X POST "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v wget >/dev/null 2>&1; then wget -qO- --no-check-certificate --timeout=20 --post-data="" "__PREPARE_FIRSTBOOT_URL__" >/dev/null && exit 0; elif command -v python3 >/dev/null 2>&1; then python3 -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); req=urllib.request.Request(\"__PREPARE_FIRSTBOOT_URL__\", data=b\"\", method=\"POST\"); urllib.request.urlopen(req, timeout=20, context=ctx).read()" >/dev/null 2>&1 && exit 0; fi; sleep 5; done; exit 0'
+    - |
+      set -eu
+      cat > /run/beagle-firstboot-callback.sh <<'CALLBACK'
+      if command -v curl >/dev/null 2>&1; then
+        exec curl -fsS __PREPARE_FIRSTBOOT_CURL_ARGS__ --connect-timeout 5 --max-time 20 -X POST "__PREPARE_FIRSTBOOT_URL__"
+      fi
+      # An endpoint with a public-key pin requires a client that enforces it.
+      if [ "__PREPARE_FIRSTBOOT_PINNED__" = 1 ]; then exit 1; fi
+      if command -v wget >/dev/null 2>&1; then
+        exec wget -qO- --no-check-certificate --timeout=20 --post-data="" "__PREPARE_FIRSTBOOT_URL__"
+      fi
+      exec python3 -c 'import ssl,urllib.request; req=urllib.request.Request("__PREPARE_FIRSTBOOT_URL__",data=b"",method="POST"); urllib.request.urlopen(req,timeout=20,context=ssl._create_unverified_context()).close()'
+      CALLBACK
+      for attempt in $(seq 1 20); do
+        if sh /run/beagle-firstboot-callback.sh >/dev/null ||
+           curtin in-target --target=/target -- sh -s </run/beagle-firstboot-callback.sh >/dev/null; then
+          exit 0
+        fi
+        sleep 5
+      done
+      echo "Beagle host did not confirm the first boot. Check connectivity to the manager." >&2
+      exit 1
