@@ -55,6 +55,41 @@ def test_cold_boot_has_no_stick_and_only_loopback_forwarding(tmp_path, private_n
     live_check = usb.desktop_check("uefi", False)
     assert "/dev/vda2 ext4" in disk_check and "test ! -d /sys/firmware/efi" in disk_check
     assert "/dev/sda1 vfat" in live_check and "test -d /sys/firmware/efi" in live_check
+    for check in (live_check, disk_check):
+        assert "ip -4 route show default" in check
+        assert "systemctl is-active --quiet beagle-netbridge-agent.service" in check
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_scratch_disk_and_usb_snapshot_share_a_private_directory(tmp_path, monkeypatch, private_network, configured):
+    stick = tmp_path / "stick.raw"
+    with stick.open("wb") as stream:
+        stream.truncate(8 * 1024**3)
+    password = tmp_path / "password"
+    password.write_text("test-only")
+    password.chmod(0o600)
+    monkeypatch.setattr(usb.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(usb.os, "umask", lambda _: None)
+    monkeypatch.setattr("sys.argv", [str(SCRIPT), "installer", str(stick), "--password-file", str(password)])
+    if configured:
+        monkeypatch.setenv("TMPDIR", str(tmp_path))
+    else:
+        monkeypatch.delenv("TMPDIR", raising=False)
+
+    def install(work, args):
+        assert work.parent == (tmp_path if configured else Path("/var/tmp"))
+        assert work.stat().st_mode & 0o077 == 0
+        target = work / "target.raw"
+        target.touch()
+        with patch.object(usb.subprocess, "Popen") as start, usb.guest(work, "bios", args.stick, target):
+            assert start.call_args.kwargs["env"]["TMPDIR"] == str(work.resolve())
+        return target
+
+    monkeypatch.setattr(usb, "install", install)
+    with patch.object(usb, "desktop") as desktop:
+        usb.main()
+    desktop.assert_called_once()
+    assert not desktop.call_args.args[0].exists()
 
 
 @pytest.mark.parametrize("fatal", usb.FATAL)

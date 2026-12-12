@@ -71,7 +71,9 @@ def guest(work: Path, firmware: str, stick: Path | None, target: Path | None, po
           *, offline_install: bool = False):
     args = qemu_args(work, firmware, stick, target, port, offline_install=offline_install)
     (work / "serial.log").write_bytes(b"")
-    with subprocess.Popen(args, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as proc:
+    # QEMU also creates a writable snapshot for the simulated USB device.
+    env = {**os.environ, "TMPDIR": str(work.resolve())}
+    with subprocess.Popen(args, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as proc:
         try:
             yield proc
         finally:
@@ -137,7 +139,9 @@ grep -qw 'pve_thin_client.mode=runtime' /proc/cmdline
 test "$(findmnt -rn -o SOURCE,FSTYPE /run/live/medium)" = "{medium}"
 test "$(hostname)" = "$(uname -n)"
 ip -4 -o addr show scope global |grep -q 'inet 10[.]0[.]2[.]'
+ip -4 route show default |grep -q '^default via 10[.]0[.]2[.]2 '
 systemctl is-active --quiet pve-thin-client-runtime.service
+systemctl is-active --quiet beagle-netbridge-agent.service
 test -x "$(command -v beagle-stream-client)"
 test -x /opt/beagle-stream-client/usr/bin/beagle-stream || test -x /opt/beagle-stream-client/usr/bin/beagle-stream-client
 pgrep -x Xorg >/dev/null
@@ -217,7 +221,10 @@ def main():
     args.stick = args.stick.resolve()
     args.password_file = args.password_file.resolve()
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="beagle-boot-") as directory:
+    # On a 4 GiB runner /tmp may be a 2 GiB tmpfs. Two simultaneous
+    # installations can fill it and silently pause QEMU on a write.
+    scratch = os.environ.get("TMPDIR") or "/var/tmp"
+    with tempfile.TemporaryDirectory(prefix="beagle-boot-", dir=scratch) as directory:
         work = Path(directory)
         target = install(work, args) if args.kind == "installer" else None
         desktop(work, args, target)

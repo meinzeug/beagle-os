@@ -195,7 +195,7 @@ einen virtuellen Ethernet-Adapter.
 
 ```bash
 umask 077
-work=$(mktemp -d)
+work=$(mktemp -d /var/tmp/beagle-usb-input.XXXXXXXX)
 sudo cp --sparse=always -- "$stick" "$work/stick.raw"
 sudo chown "$(id -u):$(id -g)" "$work/stick.raw"
 sudo systemd-run --collect --wait --pipe --uid="$(id -u)" --gid="$(id -g)" \
@@ -205,11 +205,18 @@ sudo systemd-run --collect --wait --pipe --uid="$(id -u)" --gid="$(id -g)" \
 ```
 
 QEMU erhält eine temporäre Kopie beim Schreiben und eine eigene, leere
-14-GiB-Testplatte. Der Test bestätigt ausschließlich `/dev/vda`. Im zweiten
+14-GiB-Testplatte. Beide landen in einem privaten Unterverzeichnis von
+`/var/tmp`. Für einen anderen Datenträger kann man dem Testprozess ein
+beschreibbares `TMPDIR` mitgeben. Auf dem 4-GiB-Testhost füllten zwei
+parallele Installationen das 1,9 GiB große RAM-Dateisystem unter `/tmp`.
+QEMU hielt beide Gäste mit dem Fehler `nospace` an.
+
+Der Test bestätigt ausschließlich `/dev/vda`. Im zweiten
 QEMU-Prozess fehlt der USB-Speicher. Der separate Netzwerk-Namespace
 enthält nur Loopback. QEMU stellt DHCP und eine Standardroute bereit.
 `BEAGLE_USB_DESKTOP_OK` setzt den richtigen Bootmodus, das erwartete
-Dateisystem, eine DHCP-Adresse, die aktive Laufzeit, X11, Openbox und
+Dateisystem, eine DHCP-Adresse mit Standardroute, die aktive Laufzeit,
+den NetBridge-Agenten, X11, Openbox und
 einen ausführbaren nativen Client voraus. Die Registrierung wird getrennt
 mit dem isolierten Testmanager geprüft. Nach dem Test beide privaten
 Stick-Kopien und die Zugangsdaten entfernen.
