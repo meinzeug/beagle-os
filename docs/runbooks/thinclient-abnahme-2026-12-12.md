@@ -71,3 +71,16 @@ Pflicht-Peer wurde vor dem Clientstart abgewiesen.
 Der Test ist mit `sudo scripts/test-thin-client-wireguard-peer.sh`
 wiederholbar. Das automatische Entfernen durch den nativen Client bei einem
 regulären Sitzungsende bleibt als eigener Abnahmepunkt offen.
+
+## NetBridge im Desktop von VM100
+
+Der StatusNotifierWatcher der laufenden Desktopsitzung auf Display `:0`
+führte das NetBridge-Symbol. Die über D-Bus abgefragte Prozess-ID des
+registrierten Eintrags gehörte zur laufenden Anwendung des
+Desktopbenutzers. CUPS und der NetBridge-Client waren aktiv.
+
+Die über NetBridge angelegte HP-DeskJet-2700-Warteschlange war aktiviert.
+Bei der erneuten IPP-Abfrage direkt vom Thinclient kam innerhalb von
+42 Sekunden keine Antwort. Dieselbe Abfrage von VM100 über die
+Warteschlange erhielt null Antwortbytes. Die HTTP-Gerätestatusseite des
+Druckers meldete `inPowerSave`. Ein physischer Druck bleibt offen.
