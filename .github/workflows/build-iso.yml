@@ -259,15 +259,7 @@ jobs:
           sudo rm -rf -- "$GITHUB_WORKSPACE/.build/iso"
           df -h "$RUNNER_TEMP"
           sudo apt-get install -y --no-install-recommends qemu-utils
-          npm ci --prefix website
-          runner=()
-          if test -c /dev/kvm; then
-            sudo groupadd -f kvm
-            sudo chgrp kvm /dev/kvm
-            sudo chmod g+rw /dev/kvm
-            runner=(sudo -u "$(id -un)" -g kvm -- env "PATH=$PATH")
-          fi
-          "${runner[@]}" python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso --browser-screenshot "$RUNNER_TEMP/installed-dashboard.png"
+          scripts/run-server-iso-acceptance.sh dist/iso/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png"
 
       - name: Save the dashboard after first login
         if: inputs.verify_server_install

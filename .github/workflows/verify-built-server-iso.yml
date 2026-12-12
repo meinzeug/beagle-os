@@ -1,0 +1,48 @@
+name: Verify a built server ISO
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run ID of a build-iso workflow on main
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the artifact source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq '[.path,.head_branch,.head_sha]|@tsv' > "$RUNNER_TEMP/iso-source"
+          read -r workflow branch revision < "$RUNNER_TEMP/iso-source"
+          [[ "$workflow" == .github/workflows/build-iso.yml && "$branch" == main ]]
+          echo "Testing the server ISO built from $revision"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          pattern: beagle-server-installer-*
+          merge-multiple: true
+          path: candidate
+      - name: Install the candidate and sign in
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 ovmf xorriso
+          sha256sum candidate/beagle-os-server-installer-amd64.iso
+          scripts/run-server-iso-acceptance.sh candidate/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: first-host-dashboard-${{ github.run_id }}
+          path: ${{ runner.temp }}/installed-dashboard.png
+          if-no-files-found: error
+          retention-days: 7
