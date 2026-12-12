@@ -345,3 +345,51 @@ zeitweise nur eine leere Fläche. Eine erfolgreiche WebSocket-Verbindung
 allein genügt deshalb nicht für die Desktop-Abnahme. Dieser Lauf belegt die
 Wiederherstellung des Testgasts mit Eingriffen. Für eine durchgängige
 Neuinstallation aus der korrigierten Vorlage ist ein weiterer Lauf nötig.
+
+## Wiederanlauf der korrigierten Ersteinrichtung
+
+Auf VM 299 lief die Ersteinrichtung mit den Korrekturen aus `f07a296`
+erneut. Die Testumgebung verwendete die bereits installierten Pakete und die
+ursprüngliche VM-Konfiguration. Vor dem Neustart wurden nur im Testgast die
+Abschlussdateien gesichert und zurückgesetzt.
+
+* Der zuerst gestartete Dienst konnte den Streaming-Server aktivieren,
+  während die Systemziele für den Mehrbenutzerbetrieb und die grafische
+  Oberfläche noch warteten. Die Portprüfung benutzte einen eigenen Zähler.
+* Der Testhost bestätigte sechs Fortschrittsmeldungen und um 23:34:02 UTC
+  genau einen Abschluss mit HTTP 200. Zwei Sekunden später waren die drei
+  Dateien für Abschluss, bestätigten Callback und Neustart vorhanden.
+* Der Gast startete selbstständig neu. Um 23:36 UTC lief der Streaming-Server
+  ohne Dienstneustarts. Chrome zeigte den Plasma-Desktop über noVNC erneut
+  mit 1920 × 1080 Pixeln an. Der authentifizierte Abruf des App-Katalogs auf
+  dem Gast lieferte HTTP 200 und den Eintrag `Desktop`.
+
+## VM-Lebenszyklus und Snapshots auf dem isolierten Testhost
+
+Die API-Tests liefen ausschließlich im frisch installierten Labor. VM 299
+blieb währenddessen aktiv. Der [Testablauf](../../tests/e2e/README.md)
+verwendete eine eigene kurzlebige VM 300. Weder der Name des Hosts noch
+eine feste VM-Nummer bestimmen, welche Maschine der Test löschen darf.
+
+1. Ohne ersten Start enthielt der Provider bereits einen Inventareintrag.
+   Es gab jedoch noch keine Libvirt-Domäne und keine virtuelle Platte. Der
+   Provider meldete fälschlich einen erfolgreichen Snapshot. Die neue
+   Prüfung meldet in diesem Fall einen fehlgeschlagenen Job. Der Test
+   erzeugt die Platte durch einen echten Start und stoppt die VM wieder.
+2. Die API verwarf den Namen im optionalen JSON-Body des Snapshot-Auftrags.
+   Beide Anfragen eines Tages konnten dadurch denselben Auftrag erhalten.
+   Die korrigierte API übernimmt den Namen und verwendet ihn auch beim
+   Abgleich wiederholter Anfragen. Der Provider speichert einen
+   Wiederherstellungspunkt erst nach Erfolg.
+3. Die erste Löschung der gestoppten VM mit Snapshot scheiterte mit HTTP 400.
+   Das anschließende Entfernen der Domäne samt Snapshot-Metadaten lieferte
+   um 23:52 UTC HTTP 200. Die zugehörige Platte und die persönliche
+   Installations-ISO verschwanden. Die gemeinsame Ubuntu-ISO blieb mit
+   derselben Inode-Nummer und 3 407 020 032 Bytes erhalten.
+4. Eine erneute Anlage, Start, Stopp, Snapshot und Löschung bestanden mit
+   allen neun Live-Tests. Bei einer zusätzlichen Anlage um 23:55 UTC zeigten
+   sowohl `virsh snapshot-list` als auch `qemu-img snapshot -l` beide
+   angeforderten Namen. Ein DELETE auf den zweiten Snapshot lieferte
+   HTTP 200. Beide Werkzeuge zeigten nur noch den ersten. Bislang entfernte
+   der Provider lediglich die Libvirt-Metadaten. Nach dem Löschen der VM
+   um 23:56 UTC blieben weder Testplatten noch Snapshot-XML zurück.
