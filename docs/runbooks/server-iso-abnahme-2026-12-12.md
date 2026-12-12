@@ -83,3 +83,20 @@ ihre optionalen Katalogdateien nicht prüfen, enthält die Health-Antwort
 eine Warnung. Auf dem Testgast konnten nginx und der Control-Plane-Benutzer
 die Statusdatei nach der Korrektur lesen. Die angemeldeten Aufrufe von
 Health, Inventar und Virtualisierungsübersicht lieferten jeweils HTTP 200.
+
+## Wiederholung mit einem neuen Abbild
+
+Der manuelle Lauf von `build-iso.yml` bietet für das Ziel `iso` die Option
+`verify_server_install`. Derselbe Test lässt sich auf einem Linux-Rechner
+mit QEMU, OVMF, xorriso und Internetzugang ausführen.
+
+```sh
+python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso
+```
+
+Der Test erstellt eine leere temporäre QCOW2-Disk und ein separates
+schreibgeschütztes Seed-Medium. Nach der automatischen Installation
+startet er die Maschine ohne beide CDs. Er prüft das Dashboard, die
+Erstanlage eines Administrators, den Login sowie die authentifizierten
+Endpunkte für Health, Inventar und Virtualisierung. Die HTTPS-Freigabe
+bindet an Loopback. Zugangsdaten und VM-Dateien existieren nur für den Test.

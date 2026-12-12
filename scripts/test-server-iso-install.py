@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Install a stock server ISO onto a new temporary UEFI disk and exercise first-boot HTTP endpoints."""
+import argparse
+import contextlib
+import http.client
+import json
+import os
+import secrets
+import select
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+@contextlib.contextmanager
+def guest(args):
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def install(proc, deadline):
+    started = False
+    last_poll = 0
+    tail = b""
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            if started and proc.returncode == 0:
+                return
+            raise RuntimeError(f"Installer VM exited early ({proc.returncode})")
+        if select.select([proc.stdout], [], [], 2)[0]:
+            data = os.read(proc.stdout.fileno(), 8192)
+            tail = (tail + data)[-12000:]
+        if not started and b"root@beagle-server-installer:" in tail:
+            proc.stdin.write(b"mount -o ro,nosuid,nodev /dev/disk/by-label/BEAGLESEED /media && "
+                             b"test -r /media/beagle-seed.yaml && systemd-run --unit=beagle-iso-acceptance "
+                             b"/usr/local/bin/beagle-server-installer || echo INSTALL_FAIL_$((10+7))\n")
+            proc.stdin.flush()
+            started = True
+            last_poll = time.monotonic()
+            print("Started stock installer with a separate read-only seed", flush=True)
+        if b"INSTALL_FAIL_17" in tail:
+            raise RuntimeError("Installer failed on the fresh disk")
+        if started and time.monotonic() - last_poll > 60:
+            proc.stdin.write(b"if systemctl is-failed --quiet beagle-iso-acceptance; then echo INSTALL_FAIL_$((10+7)); fi\n")
+            proc.stdin.flush()
+            last_poll = time.monotonic()
+            print("Waiting for the automatic reboot", flush=True)
+    raise TimeoutError("The installer did not reboot in time")
+
+
+def dashboard(port, proc, deadline, password):
+    def request(method, path, payload=None, token=None):
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        conn = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=12)
+        try:
+            conn.request(method, path, body=json.dumps(payload) if payload is not None else None, headers=headers)
+            response = conn.getresponse()
+            body = response.read()
+            if response.status not in (200, 201):
+                raise RuntimeError(f"{method} {path} returned {response.status}")
+            return body
+        finally:
+            conn.close()
+
+    prefix = "/beagle-api/api/v1"
+    while time.monotonic() < deadline and proc.poll() is None:
+        try:
+            # Trust only the new guest's certificate on our loopback forwarding port.
+            cert = ssl.get_server_certificate(("127.0.0.1", port), timeout=4)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.load_verify_locations(cadata=cert)
+            body = json.loads(request("GET", prefix + "/auth/onboarding/status"))
+            if body.get("ok"):
+                break
+        except (OSError, ValueError, RuntimeError, http.client.HTTPException):
+            time.sleep(3)
+    else:
+        raise TimeoutError("First-boot onboarding did not become available")
+    if b"auth-modal" not in request("GET", "/"):
+        raise RuntimeError("Dashboard login form missing")
+    if not body.get("onboarding", {}).get("pending"):
+        raise RuntimeError("Unexpected onboarding state on first boot")
+    creds = {"username": "operator", "password": password}
+    request("POST", prefix + "/auth/onboarding/complete", {**creds, "password_confirm": password})
+    token = json.loads(request("POST", prefix + "/auth/login", creds))["access_token"]
+    for path in ("/auth/me", "/health", "/vms", "/virtualization/overview"):
+        data = json.loads(request("GET", prefix + path, token=token))
+        if data.get("ok") is False:
+            raise RuntimeError(f"First-boot check failed at {path}")
+        print(f"Installed host {path} returned HTTP 200", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("iso", type=Path)
+    parser.add_argument("--timeout", type=int, default=5400, help="maximum installation time in seconds")
+    args = parser.parse_args()
+    iso = args.iso.resolve(strict=True)
+    if not iso.is_file():
+        parser.error("Expected an ISO file")
+    with tempfile.TemporaryDirectory(prefix="beagle-iso-install-") as workdir:
+        work = Path(workdir)
+        password = secrets.token_urlsafe(27)
+        (work / "beagle-seed.yaml").write_text(
+            "hostname: beagle-iso-test\nadmin_username: operator\nadmin_password: " + password +
+            "\ndisk: /dev/vda\nraid: 0\nnetwork:\n  mode: dhcp\n  interface: ens3\n"
+        )
+        subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-R", "-V", "BEAGLESEED",
+                        "-o", "seed.iso", "beagle-seed.yaml"], cwd=work, check=True)
+        disk = work / "disk.qcow2"
+        subprocess.run(["qemu-img", "create", "-f", "qcow2", str(disk), "48G"], check=True)
+        ovmf = Path("/usr/share/OVMF")
+        shutil.copyfile(ovmf / "OVMF_VARS_4M.fd", work / "vars.fd")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        qemu = ["qemu-system-x86_64", "-m", "2304", "-smp", "2", "-display", "none",
+                "-monitor", "none", "-no-reboot", "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={ovmf}/OVMF_CODE_4M.fd",
+                "-drive", f"if=pflash,format=raw,unit=1,file={work}/vars.fd",
+                "-drive", f"if=virtio,format=qcow2,file={disk}", "-netdev",
+                f"user,id=lan,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:443",
+                "-device", "virtio-net-pci,netdev=lan,addr=03.0"]
+        if os.access("/dev/kvm", os.R_OK | os.W_OK):
+            qemu.extend(["-accel", "kvm", "-cpu", "host"])
+        else:
+            qemu.extend(["-accel", "tcg"])
+        media = ["-drive", f"file={str(iso).replace(',', ',,')},media=cdrom,if=ide,index=2,readonly=on",
+                 "-drive", f"file={work}/seed.iso,media=cdrom,if=ide,index=3,readonly=on", "-boot", "once=d"]
+        with guest(qemu + media + ["-serial", "stdio"]) as proc:
+            install(proc, time.monotonic() + args.timeout)
+        print("Booting installed disk without installer or seed", flush=True)
+        with guest(qemu + ["-serial", "null"]) as proc:
+            dashboard(port, proc, time.monotonic() + 300, password)
+
+
+if __name__ == "__main__":
+    main()

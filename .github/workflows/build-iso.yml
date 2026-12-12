@@ -22,6 +22,11 @@ on:
         description: 'Optional SemVer artifact version, for example 8.0.1'
         required: false
         type: string
+      verify_server_install:
+        description: 'Install the server ISO on an empty UEFI disk and check first-boot onboarding (iso or both)'
+        required: false
+        default: false
+        type: boolean
       build_target:
         description: 'Which build target to run'
         required: false
@@ -238,6 +243,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf seabios xorriso
           bash scripts/check-server-iso-boot.sh dist/iso/beagle-os-server-installer-amd64.iso
           python3 scripts/test-server-iso-boot.py dist/iso/beagle-os-server-installer-amd64.iso
+
+      - name: Install on a fresh UEFI disk and verify the first login
+        if: inputs.verify_server_install
+        timeout-minutes: 100
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-utils
+          if test -c /dev/kvm; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+          python3 scripts/test-server-iso-install.py dist/iso/beagle-os-server-installer-amd64.iso
 
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4
