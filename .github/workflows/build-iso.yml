@@ -11,6 +11,7 @@ on:
       - 'beagle-os/**'
       - 'scripts/build-thin-client-installer.sh'
       - 'scripts/test-thin-client-iso-boot.py'
+      - 'scripts/test-thin-client-update-media.sh'
       - 'scripts/lib/stage-android-usb.sh'
       - 'scripts/lib/finalize_thinclient_rootfs.py'
       - 'scripts/build-beagle-usbip-extender.sh'
@@ -99,6 +100,7 @@ jobs:
               - 'beagle-os/**'
               - 'scripts/build-thin-client-installer.sh'
               - 'scripts/test-thin-client-iso-boot.py'
+              - 'scripts/test-thin-client-update-media.sh'
               - 'scripts/build-beagle-usbip-extender.sh'
               - 'scripts/ensure-beagle-usbip-extender.sh'
               - 'third_party/usbip-extender/**'
@@ -445,6 +447,9 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf seabios fdisk
           (cd dist/thin-client/live && sha256sum --strict -c SHA256SUMS)
+          unsquashfs -cat dist/thin-client/live/filesystem.squashfs usr/local/sbin/beagle-update-client \
+            | cmp - beagle-os/overlay/usr/local/sbin/beagle-update-client
+          sudo bash scripts/test-thin-client-update-media.sh
           unsquashfs -ll dist/thin-client/live/filesystem.squashfs > "$RUNNER_TEMP/thin-client-files"
           grep -F 'multi-user.target.wants/beagle-netbridge-agent.service -> /etc/systemd/system/beagle-netbridge-agent.service' "$RUNNER_TEMP/thin-client-files"
           if [[ -c /dev/kvm && ! -w /dev/kvm ]]; then

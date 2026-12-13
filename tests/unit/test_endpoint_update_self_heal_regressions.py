@@ -1178,3 +1178,68 @@ def test_endpoint_update_defers_reboot_when_probe_is_unavailable(monkeypatch):
 
     monkeypatch.setattr(module.subprocess, "run", missing)
     assert not module.is_idle_for_reboot()
+
+
+def test_vfat_full_device_preserves_last_slot_pointer(tmp_path, monkeypatch):
+    import errno
+
+    module = _load_update_client_module()
+    pointer = tmp_path / "current"
+    pointer.write_text("a")
+    real_write = Path.write_text
+
+    def fat(*_args):
+        raise OSError(errno.EPERM, "symlinks unsupported")
+
+    def full(*_args, **_kw):
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(module.os, "symlink", fat)
+    monkeypatch.setattr(Path, "write_text", full)
+    with pytest.raises(OSError, match="disk full"):
+        module.atomic_symlink("b", pointer)
+    assert module.linked_slot(pointer) == "a"
+    monkeypatch.setattr(Path, "write_text", real_write)
+    module.atomic_symlink("b", pointer)
+    assert module.linked_slot(pointer) == "b"
+
+
+@pytest.mark.parametrize("operation", ["apply", "rollback"])
+@pytest.mark.parametrize("failure", ["slot", "menu"])
+def test_failed_slot_switch_restores_previous_selection(tmp_path, monkeypatch, operation, failure):
+    import json
+
+    module = _load_update_client_module()
+    pending = {"installed_slot": "a", "project_version": "1.1"} if operation == "rollback" else {}
+    new_manifest = {"installed_slot": "b", "project_version": "1.2"}
+    status = {"state": "staged", "staged_slot": "b", "previous_slot": "b"}
+    pointer = tmp_path / "live/current"
+    pointer.parent.mkdir()
+    module.atomic_symlink("a", pointer)
+    if pending:
+        module.write_pending_install_manifest(tmp_path, pending)
+    monkeypatch.setattr(module, "boot_mode", lambda: "runtime")
+    monkeypatch.setattr(module, "ensure_slot_layout", lambda *a, **kw: (tmp_path, "a"))
+    monkeypatch.setattr(module, "slot_has_assets", lambda _: True)
+    monkeypatch.setattr(module, "read_install_manifest", lambda _: new_manifest)
+    monkeypatch.setattr(module, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(module, "STAGED_MANIFEST_FILE", tmp_path / "staged.json")
+    module.STATUS_FILE.write_text(json.dumps(status))
+    module.STAGED_MANIFEST_FILE.write_text(json.dumps(new_manifest))
+    switch = module.atomic_symlink
+
+    def select(target, link):
+        if failure == "slot" and target == "b":
+            raise OSError("slot write failed")
+        switch(target, link)
+
+    def fail_menu(*_a, **_kw):
+        raise OSError("menu write failed")
+
+    monkeypatch.setattr(module, "atomic_symlink", select)
+    monkeypatch.setattr(module, "write_grub_cfg", fail_menu)
+    with pytest.raises(OSError, match=f"{failure} write failed"):
+        getattr(module, operation + "_update")({})
+    assert module.linked_slot(pointer) == "a"
+    assert module.read_pending_install_manifest(tmp_path) == pending
+    assert module.load_json(module.STATUS_FILE, {}) == status

@@ -394,23 +394,19 @@ def atomic_symlink(target: str, link_path: Path) -> None:
     system works on both ext4 and FAT-based live media.
     """
     temp_path = link_path.with_name(link_path.name + ".new")
+    temp_path.unlink(missing_ok=True)
     try:
-        if temp_path.exists() or temp_path.is_symlink():
-            temp_path.unlink()
-        os.symlink(target, temp_path)
+        try:
+            os.symlink(target, temp_path)
+        except OSError as exc:
+            import errno
+            if exc.errno not in (errno.EPERM, errno.ENOTSUP):
+                raise
+            # Keep the existing FAT pointer until the replacement is complete.
+            temp_path.write_text(target, encoding="utf-8")
         temp_path.replace(link_path)
-    except OSError as exc:
-        import errno as _errno
-        if exc.errno not in (_errno.EPERM, _errno.ENOTSUP):
-            raise
-        # Filesystem (e.g. VFAT) does not support symlinks — use a plain file.
-        for p in (temp_path, link_path):
-            try:
-                p.unlink()
-            except OSError:
-                pass
-        temp_path.write_text(target, encoding="utf-8")
-        temp_path.replace(link_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def linked_slot(link_path: Path) -> str:
@@ -522,8 +518,12 @@ menuentry '{title}' {{
         return
     grub_cfg.parent.mkdir(parents=True, exist_ok=True)
     temporary = grub_cfg.with_name("grub.cfg.new")
-    temporary.write_text(content, encoding="utf-8")
-    temporary.replace(grub_cfg)
+    temporary.unlink(missing_ok=True)
+    try:
+        temporary.write_text(content, encoding="utf-8")
+        temporary.replace(grub_cfg)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def preserved_runtime_kernel_args() -> str:
@@ -1359,6 +1359,26 @@ def session_monitor(config: dict[str, str], *, once: bool = False) -> int:
         time.sleep(interval)
 
 
+def select_boot_slot(medium: Path, config: dict[str, str], current_slot: str, target_slot: str,
+                     manifest: dict[str, object]) -> None:
+    """Restore the prior selection if either boot file cannot be published."""
+    pending = read_pending_install_manifest(medium)
+    write_pending_install_manifest(medium, manifest)
+    try:
+        atomic_symlink(target_slot, medium / "live" / "current")
+        try:
+            write_grub_cfg(medium, config.get("PVE_THIN_CLIENT_HOSTNAME", "beagle-os"), target_slot)
+        except Exception:
+            atomic_symlink(current_slot, medium / "live" / "current")
+            raise
+    except Exception:
+        if pending:
+            write_pending_install_manifest(medium, pending)
+        else:
+            clear_pending_install_manifest(medium)
+        raise
+
+
 def apply_update(config: dict[str, str], *, reboot: bool = False) -> dict:
     if boot_mode() != "runtime":
         raise RuntimeError("updates can only be applied in runtime mode")
@@ -1386,9 +1406,7 @@ def apply_update(config: dict[str, str], *, reboot: bool = False) -> dict:
     if not isinstance(manifest, dict) or manifest.get("installed_slot") != target_slot:
         raise RuntimeError("staged update manifest is invalid")
 
-    write_pending_install_manifest(medium, manifest)
-    atomic_symlink(target_slot, medium / "live" / "current")
-    write_grub_cfg(medium, config.get("PVE_THIN_CLIENT_HOSTNAME", "beagle-os"), target_slot)
+    select_boot_slot(medium, config, current_slot, target_slot, manifest)
     updated = update_status(
         state="reboot-required",
         last_apply_at=utcnow(),
@@ -1499,9 +1517,7 @@ def rollback_update(config: dict[str, str], *, reboot: bool = False) -> dict:
         raise RuntimeError("previous install manifest is missing")
     if previous_manifest.get("installed_slot", previous_slot) != previous_slot or not slot_has_assets(medium / "live" / previous_slot):
         raise RuntimeError("previous install manifest does not match the rollback slot")
-    write_pending_install_manifest(medium, {**previous_manifest, "installed_slot": previous_slot})
-    atomic_symlink(previous_slot, medium / "live" / "current")
-    write_grub_cfg(medium, config.get("PVE_THIN_CLIENT_HOSTNAME", "beagle-os"), previous_slot)
+    select_boot_slot(medium, config, current_slot, previous_slot, {**previous_manifest, "installed_slot": previous_slot})
     updated = update_status(
         state="rollback-reboot-required",
         last_rollback_at=utcnow(),
