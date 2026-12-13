@@ -775,3 +775,97 @@ CI-Ausfalls nicht belegt. Ein absichtlich leeres Medium führte zum
 erwarteten Fehler mit Konsolenbild und Lesestatistik. Der
 [neue Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49057802492)
 bestand die Bootprüfungen und den Schreibtest auf Windows Server 2025.
+
+### Thinclient 8.3.22 auf Hetzner, 13. Dezember
+
+Für die Abnahme von `6313d74` kam die ISO mit SHA-256
+`46418a09c9712d47c573b8c89287970c9cb22fc7918c0c99dd273516a22d01e4`
+zum Einsatz. Die Linux-Skripte schrieben die beiden USB-Geräte über den
+virtuellen USB-Controller des Testhosts. Die Kontrolle nach dem erneuten
+Einbinden war um 03:18:20 UTC für Live und 03:20:20 für Installation
+erfolgreich. Die [Windows-Prüfung](https://github.com/meinzeug/beagle-os/actions/runs/49059067252)
+benutzte Windows PowerShell, DiskPart und zwei leere virtuelle Festplatten.
+Die verschlüsselt übertragenen Dateien wurden nach der Prüfung in
+USB-Massenspeicher für QEMU umgewandelt. Die Prüfsummen der VHD-Dateien
+vor der Umwandlung waren
+
+- Live `a239d139662c3815c527acdda1b5b77d56857f8771057fcba9b6cdbc60855c78`
+- Installation `d5e244323db94529df1c26dc099c8f4a17a92a35e9cb3fcb323d4f2903ddab36`
+
+Alle Uhrzeiten sind UTC. Bei Installationen startete eine neue QEMU-Instanz
+mit der beschriebenen Systemplatte und ohne die Installationsmedien.
+Beim Live-Betrieb prüfte der Test das Wechsellaufwerk als Startmedium.
+
+| Medium | Erster Start | Installation fertig | Desktop erreicht | Quelle des Desktops |
+|---|---|---|---|---|
+| ISO als USB, ohne Netzwerkkarte | UEFI | 03:23:46 | 03:30:11 | Platte, UEFI |
+| ISO als DVD, offline | BIOS | 03:23:46 | 03:30:24 | Platte, BIOS |
+| Linux-Installer | BIOS | 03:36:35 | 03:43:04 | Platte, UEFI |
+| Linux-Live | UEFI | entfällt | 03:37:23 | USB |
+| Windows-Installer | UEFI | 03:43:27 | 03:49:47 | Platte, BIOS |
+| Windows-Live | BIOS | entfällt | 03:50:38 | USB |
+| Windows-Installer | BIOS | 03:55:46 | 04:01:58 | Platte, UEFI |
+| Windows-Live | UEFI | entfällt | 03:57:18 | USB |
+
+Die Windows-Profile dieser Runde enthielten eine absichtlich unerreichbare
+Manageradresse. Geprüft wurden dort DHCP, Xorg, Openbox und der vorhandene
+Client. Ab 8.3.23 kam eine kontrollierte Gegenstelle mit einem eigenen
+Zertifikat zur Prüfung der Anmeldung hinzu. Das temporäre verschlüsselte
+CI-Artefakt und der dazugehörige private Schlüssel wurden gelöscht.
+
+### Wiederholung des UEFI-Fehlers mit unverändertem Datenträger
+
+Beim [ersten Versuch für 8.3.23](https://github.com/meinzeug/beagle-os/actions/runs/49060835503)
+blieb der Fehler trotz korrekter FAT32-Geometrie reproduzierbar. Die
+Firmware hatte nur 96 768 Bytes in 75 Vorgängen gelesen. Bereits der
+EFI-Loader ist 806 912 Bytes groß. Das unveränderte Prüfabbild mit SHA-256
+`2c9dbed6547dc9d7b92bec733db801168679d4ba58c5de78d8d3dc5fcebbd7a4`
+bestand `fsck.fat -n` und 15 lokale Starts. Sein EFI-Loader stimmte
+bytegenau mit dem aus dem erfolgreichen Vorgängerlauf überein.
+
+Die [Wiederholung auf den CI-Hosts](https://github.com/meinzeug/beagle-os/actions/runs/49062162625)
+blieb auf Ubuntu 26.04 mit verschachteltem KVM, QEMU 10.2.1 und OVMF
+2025.11 im vierten Versuch hängen. Mit Q35 trat der Stillstand im dritten
+Versuch auf. Auf Ubuntu 24.04 mit QEMU 8.2.2 gelangen alle 22 Versuche.
+Das grenzt die betroffene Kombination ein. Die genaue Ursache innerhalb
+des Virtualisierungsstapels ist offen.
+
+Seit `2eb42e7` verwendet die CI für USB-Starts mit UEFI die
+Softwareemulation von QEMU. Das gilt für die ISO am USB-Anschluss und für
+das FAT32-Prüfabbild. BIOS und DVD behalten die bisherige Beschleunigung.
+Beim [Vergleich mit identischem Abbild](https://github.com/meinzeug/beagle-os/actions/runs/49063156987)
+erreichten beide Hostvarianten je 24-mal in Folge das Bootmenü.
+Die eigentlichen [Build- und Schreibprüfungen](https://github.com/meinzeug/beagle-os/actions/runs/49063042937)
+liefen danach ebenfalls durch. Für fehlgeschlagene Bootversuche gibt es
+keine automatische Wiederholung.
+
+### Anmeldeprüfung mit 8.3.23
+
+Der Testhost prüfte die ISO `4baff43a3da31218a8f3a8e9cc4e618882278238fe574aea7a1d1067adab788b`
+und das Archiv für die Linux-Schreibskripte
+`71a40b4518c59b6defccb7884c90fdf7717fc9c8742ab7f39912d8162231658e`.
+Die [Windows-Skripte](https://github.com/meinzeug/beagle-os/actions/runs/49064481347)
+erstellten zwei 8-GiB-Datenträger mit echten Bootdateien. Die VHD-Dateien
+hatten folgende SHA-256-Werte.
+
+- Live `784653f56bc4071c0aa85c20ecc3ec511052b35e0a280705177d477c43a9fd80`
+- Installation `7ba47a23514f853c26f9e25d2a04e87e4c109732cb898ee003f3adbf9bf4b23d`
+
+Den vier Medien waren separate Zugangsdaten für eine isolierte
+Testverwaltung zugeordnet. Ihre TLS-Verbindung war an den öffentlichen
+Schlüssel dieser Verwaltung gebunden. Die VM-Nummer 296 in den Profilen
+bezeichnet ausschließlich eine Testzuordnung. Alle vier Anmeldungen
+lieferten HTTP 201. Beim folgenden Abgleich bestätigte die Gegenstelle
+die Gerätebindung mit HTTP 200.
+
+| Medium | Installation fertig | Desktop am 13. Dezember, UTC | Geprüftes Medium |
+|---|---|---|---|
+| Windows-Installer, UEFI | 04:25:51 | 04:32:46, BIOS | `/dev/vda2`, ext4 |
+| Windows-Live | entfällt | 04:40:27, BIOS | `/dev/sda1`, FAT32 |
+| Linux-Installer, BIOS | 04:50:21 | 04:57:58, UEFI | `/dev/vda2`, ext4 |
+| Linux-Live | entfällt | 05:07:07, UEFI | `/dev/sda1`, FAT32 |
+
+Auf beiden installierten Rechnern bestätigte das Manifest Slot A und
+Version 8.3.23. Für die Abnahme waren Xorg, Openbox und die geprüfte
+Clientdatei erforderlich. Die Testverwaltung stellt keinen Videostream
+bereit. Die Streaming-Prüfung mit echter Bildübertragung erfolgt separat.
