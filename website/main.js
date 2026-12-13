@@ -350,8 +350,17 @@ function buildUpdatesPanelHtml(update) {
   const reinstallReasons = Array.isArray(compatibility.reinstall_reasons) ? compatibility.reinstall_reasons : [];
   const migrationReasons = Array.isArray(compatibility.migration_reasons) ? compatibility.migration_reasons : [];
   const rebuildRequired = Boolean(compatibility.rebuild_recommended || compatibility.reinstall_required || compatibility.migration_required);
-  const healthFailure = Boolean(endpoint.health_failure || endpoint.rollback_recommended);
   const reportStale = Boolean(endpoint.report_stale);
+  const healthFailure = !reportStale && Boolean(endpoint.health_failure || endpoint.rollback_recommended);
+  const issueText = new Map([
+    ['beagle-stream-client target unreachable', 'Der Desktop ist nicht erreichbar. Prüfe, ob die VM läuft und der Streaming-Dienst gestartet ist.'],
+    ['beagle-stream-server api unreachable', 'Die Streaming-API antwortet nicht. Prüfe die Verbindung und die Zugangsdaten.'],
+    ['secure egress not ready', 'Der sichere Netzwerkzugang ist noch nicht bereit. Prüfe den VPN-Tunnel.'],
+    ['broker session unreachable', 'Der Manager konnte die aktuelle Desktop-Sitzung nicht bestätigen.']
+  ]);
+  const issues = !reportStale && Array.isArray(endpoint.connectivity_issues)
+    ? endpoint.connectivity_issues.map(issue => issueText.get(issue)).filter(Boolean)
+    : [];
   const channel = String(policy.channel || 'stable').trim().toLowerCase() === 'rolling' ? 'rolling' : 'stable';
   const updatesEnabled = policy.enabled !== false;
   const autoInstall = updatesEnabled && String(policy.behavior || 'prompt').trim().toLowerCase() === 'auto';
@@ -392,17 +401,28 @@ function buildUpdatesPanelHtml(update) {
         : '') +
       '</div>'
     : '<div class="banner ok">Self-Update ist fuer diesen Endpoint-Pfad freigegeben.</div>';
+  const healthReason = endpoint.health_error || (healthFailure ? endpoint.last_error : '');
   const healthBanner = healthFailure
-    ? '<div class="banner warn"><strong>Runtime-Health fehlgeschlagen.</strong><br>Rollback oder Repair ist empfohlen. Letzter Fehler: ' +
-      escapeHtml(endpoint.last_error || 'n/a') + '</div>'
+    ? '<div class="banner warn"><strong>Runtime-Health fehlgeschlagen.</strong><br>Prüfe die Installation des Thinclients. ' +
+      (endpoint.rollback_recommended ? 'Eine Reparatur oder ein Rollback kann helfen.' : '') +
+      (healthReason ? '<br>' + escapeHtml(healthReason) : '') + '</div>'
+    : '';
+  const connectionBanner = issues.length
+    ? '<div class="banner warn"><strong>Verbindung zum Desktop prüfen</strong><br>' +
+      issues.map(escapeHtml).join('<br>') + '</div>'
+    : '';
+  const updateErrorBanner = !reportStale && endpoint.last_error && endpoint.last_error !== healthReason
+    ? '<div class="banner warn"><strong>Fehler beim Update</strong><br>' + escapeHtml(endpoint.last_error) + '</div>'
     : '';
   const staleReportBanner = reportStale
-    ? '<div class="banner info"><strong>Endpoint-Report ist veraltet.</strong><br>Die letzte Runtime-Meldung ist nicht aktuell genug fuer eine Health-Warnung. Bitte aktualisieren oder auf den naechsten Endpoint-Report warten.</div>'
+    ? '<div class="banner info"><strong>Der letzte Bericht ist veraltet.</strong><br>Der Thinclient hat sich länger nicht gemeldet. Die Diagnose wird mit dem nächsten Bericht aktualisiert.</div>'
     : '';
   return (
     compatibilityBanner +
     staleReportBanner +
     healthBanner +
+    connectionBanner +
+    updateErrorBanner +
     '<div class="banner info"><strong>' + escapeHtml(channel === 'rolling' ? 'Rolling GitHub' : 'Stable Release') + '</strong><br>' +
     escapeHtml(channelAdvisory + ' Ziel: ' + (targetVersion ? formatProductVersion(targetVersion) : 'n/a') + '. ' + sourceMessage) + '</div>' +
     '<div class="detail-section">' +

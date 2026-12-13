@@ -135,7 +135,9 @@ selected_beagle_stream_server_api_url() {
 
   api_url="$(beagle_stream_server_api_url)"
   host="$(beagle_stream_client_host)"
-  connect_host="$(beagle_stream_client_connect_host)"
+  # A passive health probe already knows its target. Avoid probing or
+  # authenticating against unrelated fallback addresses in that case.
+  connect_host="${1:-$(beagle_stream_client_connect_host)}"
   effective_api_url="$(effective_beagle_stream_server_api_url "$api_url" "$host" "$connect_host" 2>/dev/null || printf '%s\n' "$api_url")"
   printf '%s\n' "$effective_api_url"
 }

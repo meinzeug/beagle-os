@@ -366,19 +366,18 @@ def test_egress_apply_can_mark_runtime_managed_wireguard_before_route_setup() ->
     assert 'write_status "pending-thinclient-runtime"' in script
 
 
-def test_healthcheck_probes_broker_allocation_without_logging_tokens() -> None:
+def test_healthcheck_reads_the_bound_session_without_allocating_or_logging_tokens() -> None:
     script = HEALTHCHECK.read_text(encoding="utf-8")
 
     assert "broker_allocation_reachable" in script
-    assert "/api/v1/streams/allocate" in script
-    assert '"pool_id": conf.get("pool_id", "")' in script
-    assert '"device_id": conf.get("device_id", "")' in script
-    assert '-H "X-Beagle-Token: ${enrollment_token}"' in script
+    assert "fetch_beagle_stream_client_current_session_via_manager" in script
+    assert "load_beagle_stream_client_session_route" in script
+    assert "/streams/allocate" not in script
+    assert "retarget_beagle_stream_client_host_from_runtime_config" not in script
     assert "socket.create_connection((host, port), timeout=3)" in script
-    assert "beagle_stream_client_target_reachable=\"1\"" in script
+    assert 'beagle_stream_client_target_reachable="1"' in script
     assert '"$broker_allocation_reachable" != "1"' in script
-    assert "echo ${enrollment_token}" not in script
-    assert "logger ${enrollment_token}" not in script
+    assert "enrollment_token" not in script
 
 
 def test_update_client_can_clear_health_failure_state() -> None:
@@ -721,6 +720,7 @@ def test_vm_update_payload_exposes_rebuild_and_health_failure(tmp_path: Path, mo
     vm = _Vm()
     downloads_file = tmp_path / "downloads.json"
     repo_status_file = tmp_path / "repo-auto-update-status.json"
+    report_age = 10
 
     def load_update_json(path: Path, default):
         if Path(path) == repo_status_file:
@@ -777,6 +777,10 @@ def test_vm_update_payload_exposes_rebuild_and_health_failure(tmp_path: Path, mo
             "update_current_version": report["update"]["current_version"],
             "update_health_failure": report["update"]["health_failure"],
             "update_rollback_recommended": report["update"]["rollback_recommended"],
+            "update_health_error": "beagle-stream-client binary missing",
+            "update_last_error": "corrupt payload",
+            "connectivity_issues": ["secure egress not ready"],
+            "report_age_seconds": report_age,
         },
         summarize_installer_prep_state=lambda item, state: {},
         usb_tunnel_ssh_user="beagle-usb",
@@ -791,6 +795,14 @@ def test_vm_update_payload_exposes_rebuild_and_health_failure(tmp_path: Path, mo
     assert update["compatibility"]["rebuild_recommended"] is True
     assert update["endpoint"]["health_failure"] is True
     assert update["endpoint"]["rollback_recommended"] is True
+    assert update["endpoint"]["health_error"] == "beagle-stream-client binary missing"
+    assert update["endpoint"]["last_error"] == "corrupt payload"
+    assert update["endpoint"]["connectivity_issues"] == ["secure egress not ready"]
+    report_age = 10**8
+    stale = surface.route_get("/api/v1/vms/100/update")["payload"]["update"]["endpoint"]
+    assert stale["report_stale"] and stale["state"] == "stale-report"
+    assert not stale["rollback_recommended"] and not stale["health_failure"]
+    assert not stale["health_error"] and not stale["last_error"] and not stale["connectivity_issues"]
     assert update["source"]["repo_url"] == "https://github.com/meinzeug/beagle-os.git"
     assert update["source"]["payload_filename"] == "pve-thin-client-usb-payload-v8.0.tar.gz"
     assert update["source"]["stable_ref"] == "v8.0.0"

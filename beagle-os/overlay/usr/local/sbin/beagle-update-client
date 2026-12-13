@@ -1541,29 +1541,59 @@ def confirm_boot(config: dict[str, str]) -> dict:
     return status
 
 
+def legacy_health_recovery() -> dict:
+    """Recover progress overwritten by older health probes, never guess a staged slot."""
+    status = load_json(STATUS_FILE, {})
+    if not isinstance(status, dict) or status.get("state") != "health-failed":
+        return {}
+    changes = {"state": "idle"}
+    reasons = {s.strip() for s in str(status.get("last_error") or "").split(";")}
+    if reasons <= {
+        "beagle-stream-client binary missing", "beagle-stream binary missing",
+        "beagle-stream-client target unreachable", "beagle-stream-server api unreachable",
+        "secure egress not ready", "healthcheck failed",
+    }:
+        changes["last_error"] = ""
+
+    target = str(status.get("next_slot") or status.get("staged_slot") or "")
+    current = str(status.get("current_slot") or "")
+    if current not in {"a", "b"} or target != inactive_slot(current):
+        return changes
+    if status.get("pending_reboot") or status.get("pending_confirm"):
+        rollback = target == status.get("previous_slot")
+        changes["state"] = "rollback-reboot-required" if rollback else "reboot-required"
+        return changes
+
+    manifest = load_json(STAGED_MANIFEST_FILE, {})
+    version = normalized_version(status.get("staged_version"))
+    digest = str(status.get("payload_sha256") or "").lower()
+    if (isinstance(manifest, dict) and status.get("staged_slot") == target
+            and manifest.get("installed_slot") == target
+            and version and version == normalized_version(manifest.get("project_version"))
+            and re.fullmatch(r"[a-f0-9]{64}", digest)
+            and digest == str(manifest.get("payload_sha256") or "").lower()):
+        # apply_update still verifies every asset before changing GRUB.
+        changes["state"] = "staged"
+    return changes
+
+
 def mark_health_failure(reason: str) -> dict:
-    status = update_status(
-        state="health-failed",
+    # Periodic health reports and the updater share a locked status file. A
+    # diagnostic must never take ownership of an update operation or its error.
+    return update_status(
+        **legacy_health_recovery(),
         last_health_failure_at=utcnow(),
-        last_error=str(reason or "healthcheck failed"),
+        health_error=str(reason or "healthcheck failed"),
         health_failure=True,
         rollback_recommended=True,
     )
-    return status
 
 
 def clear_health_failure() -> dict:
-    status = load_json(STATUS_FILE, {})
-    if not isinstance(status, dict):
-        status = {}
-    if str(status.get("state", "")).strip() == "health-failed":
-        state = "current"
-    else:
-        state = str(status.get("state", "") or "current")
     return update_status(
-        state=state,
+        **legacy_health_recovery(),
         last_health_ok_at=utcnow(),
-        last_error="",
+        health_error="",
         health_failure=False,
         rollback_recommended=False,
     )
@@ -1764,10 +1794,11 @@ def main() -> int:
         return 1
     except Exception as exc:
         log(f"command={args.command} error={exc}")
-        try:
-            update_status(last_error=str(exc), last_error_at=utcnow())
-        except Exception:
-            pass
+        if args.command not in {"mark-health-failed", "clear-health-failed"}:
+            try:
+                update_status(last_error=str(exc), last_error_at=utcnow())
+            except Exception:
+                pass
         print(f"beagle-update-client: {exc}", file=sys.stderr)
         return 1
     finally:

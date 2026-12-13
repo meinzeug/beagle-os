@@ -67,115 +67,122 @@ identity_keymap="$(awk -F= '$1 == "keymap" {print substr($0, index($0, "=") + 1)
 client_mode="${PVE_THIN_CLIENT_CLIENT_MODE:-$(cmdline_var pve_thin_client.client_mode 2>/dev/null || true)}"
 kiosk_state="$(systemctl is-active beagle-kiosk.service 2>/dev/null || true)"
 
-if declare -F beagle_stream_client_host >/dev/null 2>&1; then
-  resolved_beagle_stream_client_host="$(beagle_stream_client_host 2>/dev/null || true)"
-  if [[ -n "$resolved_beagle_stream_client_host" ]]; then
-    beagle_stream_client_host="$resolved_beagle_stream_client_host"
-  fi
-fi
-if declare -F selected_beagle_stream_server_api_url >/dev/null 2>&1; then
-  resolved_beagle_stream_server_api_url="$(selected_beagle_stream_server_api_url 2>/dev/null || true)"
-  if [[ -n "$resolved_beagle_stream_server_api_url" ]]; then
-    beagle_stream_server_api_url="$resolved_beagle_stream_server_api_url"
-  fi
-fi
-
+health_failure_reasons=()
+connectivity_issues=()
 if command -v beagle-stream-client >/dev/null 2>&1; then
   beagle_stream_client_binary="1"
 fi
 if command -v beagle-stream >/dev/null 2>&1; then
   beagle_stream_binary="1"
 fi
-if [[ -z "$beagle_stream_client_host" && -r /etc/beagle/enrollment.conf ]] \
-  && grep -q '^control_plane=' /etc/beagle/enrollment.conf \
-  && grep -q '^enrollment_token=' /etc/beagle/enrollment.conf \
-  && grep -q '^device_id=' /etc/beagle/enrollment.conf \
-  && grep -q '^pool_id=' /etc/beagle/enrollment.conf; then
-  beagle_stream_hostless="1"
-fi
 
-if [[ "$beagle_stream_hostless" == "1" ]]; then
-  broker_allocation_response="$(mktemp)"
-  if python3 - /etc/beagle/enrollment.conf "${broker_allocation_response}.payload" <<'PY'
-import json
-import shlex
-import sys
-from pathlib import Path
-
-conf = {}
-for line in Path(sys.argv[1]).read_text(encoding="utf-8", errors="ignore").splitlines():
-    if "=" not in line:
-        continue
-    key, value = line.split("=", 1)
-    conf[key.strip()] = shlex.split(value.strip())[0] if value.strip() else ""
-payload = {
-    "pool_id": conf.get("pool_id", ""),
-    "device_id": conf.get("device_id", ""),
-    "user_id": "",
+# Use the same authenticated, VM-scoped session as the launcher. A periodic
+# health probe must never allocate a pool desktop or rewrite the paired client.
+read_broker_target() {
+  local response status=1 helper
+  for helper in beagle_stream_client_remote_api.sh beagle_stream_client_manager_registration.sh; do
+    [[ -r "${RUNTIME_SCRIPT_DIR:-}/$helper" ]] || return 1
+    # shellcheck disable=SC1090
+    source "$RUNTIME_SCRIPT_DIR/$helper"
+  done
+  response="$(mktemp)" || return 1
+  if fetch_beagle_stream_client_current_session_via_manager "$response" 2>/dev/null \
+      && load_beagle_stream_client_session_route "$response" 2>/dev/null; then
+    status=0
+  fi
+  rm -f "$response"
+  return "$status"
 }
-Path(sys.argv[2]).write_text(json.dumps(payload), encoding="utf-8")
-PY
-  then
-    enrollment_control_plane="$(awk -F= '$1 == "control_plane" {print substr($0, index($0, "=") + 1); exit}' /etc/beagle/enrollment.conf | sed -e 's/^"//' -e 's/"$//' || true)"
-    enrollment_token="$(awk -F= '$1 == "enrollment_token" {print substr($0, index($0, "=") + 1); exit}' /etc/beagle/enrollment.conf | sed -e 's/^"//' -e 's/"$//' || true)"
-    if [[ -n "$enrollment_control_plane" && -n "$enrollment_token" ]]; then
-      mapfile -t tls_args < <(beagle_curl_tls_args "${enrollment_control_plane%/}/api/v1/streams/allocate" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY:-}" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_CA_CERT:-}")
-      if curl -fsS --connect-timeout 3 --max-time 8 \
-        "${tls_args[@]}" \
-        -H "Content-Type: application/json" \
-        -H "X-Beagle-Token: ${enrollment_token}" \
-        --data @"${broker_allocation_response}.payload" \
-        "${enrollment_control_plane%/}/api/v1/streams/allocate" >"$broker_allocation_response" 2>/dev/null; then
-        if python3 - "$broker_allocation_response" <<'PY'
-import json
+
+probe_desktop() {
+  local host port basic
+  local -a curl_args tls_args
+  if declare -F beagle_stream_client_host >/dev/null 2>&1; then
+    host="$(beagle_stream_client_host 2>/dev/null || true)"
+    beagle_stream_client_host="${host:-$beagle_stream_client_host}"
+  fi
+  host="$beagle_stream_client_host"
+  if beagle_stream_client_wireguard_required 2>/dev/null; then
+    host="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LOCAL_HOST:-$host}"
+  fi
+  if [[ -n "$host" ]]; then
+    port="$(beagle_stream_client_port 2>/dev/null || true)"
+    port="${port:-${BEAGLE_ENDPOINT_BEAGLE_STREAM_CLIENT_PORT:-50000}}"
+    # ICMP can be filtered on a healthy desktop or answered by a stopped service's host.
+    if timeout 4 python3 - "$host" "$port" <<'PY'
 import socket
 import sys
-from pathlib import Path
 
+host = sys.argv[1].removeprefix("[").removesuffix("]")
 try:
-    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-except Exception:
-    raise SystemExit(1)
-allocation = payload.get("allocation") if isinstance(payload.get("allocation"), dict) else payload
-host = str(allocation.get("host_ip") or "").strip()
-try:
-    port = int(allocation.get("port") or 0)
-except Exception:
-    port = 0
-if not host or port <= 0:
-    raise SystemExit(1)
-try:
+    port = int(sys.argv[2])
+    if not 0 < port <= 65535:
+        raise ValueError()
     with socket.create_connection((host, port), timeout=3):
         pass
-except OSError:
+except (OSError, ValueError):
     raise SystemExit(1)
 PY
-        then
-          broker_allocation_reachable="1"
-          beagle_stream_client_target_reachable="1"
-        fi
+    then
+      beagle_stream_client_target_reachable="1"
+      if [[ "$broker_session" == "1" ]]; then
+        broker_allocation_reachable="1"
       fi
+    else
+      connectivity_issues+=("beagle-stream-client target unreachable")
     fi
   fi
-  rm -f "$broker_allocation_response" "${broker_allocation_response}.payload"
-fi
-
-if [[ -n "$beagle_stream_client_host" ]]; then
-  if ping -c 1 -W 2 "$beagle_stream_client_host" >/dev/null 2>&1; then
-    beagle_stream_client_target_reachable="1"
+  if [[ -n "$host" ]] && declare -F selected_beagle_stream_server_api_url >/dev/null 2>&1; then
+    resolved_beagle_stream_server_api_url="$(selected_beagle_stream_server_api_url "$host" 2>/dev/null || true)"
+    beagle_stream_server_api_url="${resolved_beagle_stream_server_api_url:-$beagle_stream_server_api_url}"
   fi
-fi
-
-if [[ -n "$beagle_stream_server_api_url" ]]; then
+  [[ -n "$beagle_stream_server_api_url" ]] || return 0
   curl_args=(-fsS --connect-timeout 2 --max-time 4 -o /dev/null)
   mapfile -t tls_args < <(beagle_curl_tls_args "$beagle_stream_server_api_url" "${PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_PINNED_PUBKEY:-}" "${PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_CA_CERT:-}")
   curl_args+=("${tls_args[@]}")
+  basic=""
   if [[ -n "$beagle_stream_server_username" && -n "$beagle_stream_server_password" ]]; then
-    curl_args+=(--user "${beagle_stream_server_username}:${beagle_stream_server_password}")
+    basic="$(printf '%s:%s' "$beagle_stream_server_username" "$beagle_stream_server_password" | base64 -w0)"
+    curl_args+=(--header @-)
   fi
-  if curl "${curl_args[@]}" "${beagle_stream_server_api_url%/}/api/apps"; then
+  if printf 'Authorization: Basic %s\n' "$basic" | curl "${curl_args[@]}" "${beagle_stream_server_api_url%/}/api/apps" 2>/dev/null; then
     beagle_stream_server_api_reachable="1"
+  else
+    connectivity_issues+=("beagle-stream-server api unreachable")
   fi
+}
+
+if [[ "${PVE_THIN_CLIENT_MODE:-BEAGLE_STREAM_CLIENT}" == "BEAGLE_STREAM_CLIENT" ]]; then
+  if [[ -r "${RUNTIME_SCRIPT_DIR:-}/beagle_stream_client_enrollment.sh" ]]; then
+    # shellcheck disable=SC1090
+    source "$RUNTIME_SCRIPT_DIR/beagle_stream_client_enrollment.sh"
+    if beagle_stream_hostless_enabled; then
+      beagle_stream_hostless="1"
+    fi
+  fi
+  if [[ "$beagle_stream_client_binary" != "1" && "$beagle_stream_binary" != "1" ]]; then
+    health_failure_reasons+=("beagle-stream-client binary missing")
+  elif [[ "$beagle_stream_hostless" == "1" && "$beagle_stream_binary" != "1" ]]; then
+    health_failure_reasons+=("beagle-stream binary missing")
+  fi
+
+  broker_session=0
+  if beagle_stream_broker_connection 2>/dev/null || [[ "$beagle_stream_hostless" == "1" ]]; then
+    broker_session=1
+    if read_broker_target; then
+      probe_desktop
+    else
+      connectivity_issues+=("broker session unreachable")
+    fi
+  else
+    probe_desktop
+  fi
+fi
+if [[ "${egress_mode:-direct}" != "direct" && "$broker_allocation_reachable" != "1" ]]; then
+  case "${egress_state:-unknown}" in
+    ready|ok|active|managed-by-thinclient-runtime) ;;
+    *) connectivity_issues+=("secure egress not ready") ;;
+  esac
 fi
 
 cat >"$HEALTH_FILE" <<EOF
@@ -190,6 +197,7 @@ beagle_stream_client_binary=$beagle_stream_client_binary
 beagle_stream_binary=$beagle_stream_binary
 beagle_stream_hostless=$beagle_stream_hostless
 broker_allocation_reachable=$broker_allocation_reachable
+connectivity_issues=$(IFS=';'; printf '%s' "${connectivity_issues[*]}")
 beagle_stream_client_target_reachable=$beagle_stream_client_target_reachable
 beagle_stream_server_api_reachable=$beagle_stream_server_api_reachable
 networkmanager_state=${network_state:-unknown}
@@ -216,23 +224,6 @@ monitor_summary=${monitor_summary:-UNSET}
 EOF
 
 cp "$HEALTH_FILE" "$LOG_DIR/health.status"
-
-health_failure_reasons=()
-if [[ "$beagle_stream_client_binary" != "1" && "$beagle_stream_binary" != "1" ]]; then
-  health_failure_reasons+=("beagle-stream-client binary missing")
-fi
-if [[ "$beagle_stream_hostless" == "1" && "$beagle_stream_binary" != "1" ]]; then
-  health_failure_reasons+=("beagle-stream binary missing")
-fi
-if [[ -n "$beagle_stream_client_host" && "$beagle_stream_client_target_reachable" != "1" ]]; then
-  health_failure_reasons+=("beagle-stream-client target unreachable")
-fi
-if [[ -n "$beagle_stream_server_api_url" && "$beagle_stream_server_api_reachable" != "1" ]]; then
-  health_failure_reasons+=("beagle-stream-server api unreachable")
-fi
-if [[ "${egress_mode:-direct}" != "direct" && "${egress_state:-unknown}" != "ready" && "${egress_state:-unknown}" != "ok" && "${egress_state:-unknown}" != "active" && "${egress_state:-unknown}" != "managed-by-thinclient-runtime" && "$broker_allocation_reachable" != "1" ]]; then
-  health_failure_reasons+=("secure egress not ready")
-fi
 
 if (( ${#health_failure_reasons[@]} > 0 )) && [[ -x /usr/local/sbin/beagle-update-client ]]; then
   reason="$(IFS='; '; printf '%s' "${health_failure_reasons[*]}")"

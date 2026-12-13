@@ -279,6 +279,8 @@ class VmHttpSurfaceService:
                     "pending_reboot": endpoint.get("update_pending_reboot", False),
                     "last_scan_at": endpoint.get("update_last_scan_at", ""),
                     "last_error": "" if endpoint_report_stale else endpoint.get("update_last_error", ""),
+                    "connectivity_issues": [] if endpoint_report_stale else endpoint.get("connectivity_issues", []),
+                    "health_error": "" if endpoint_report_stale else endpoint.get("update_health_error", ""),
                     "health_failure": False if endpoint_report_stale else endpoint.get("update_health_failure", False),
                     "rollback_recommended": False if endpoint_report_stale else endpoint.get("update_rollback_recommended", False),
                     "last_health_failure_at": "" if endpoint_report_stale else endpoint.get("update_last_health_failure_at", ""),

@@ -18,6 +18,9 @@ class MockState:
     seen_api_calls: list[str] = field(default_factory=list)
     recent_requests: list[dict[str, Any]] = field(default_factory=list)
     next_vmid: int = 990
+    update_status: dict[str, Any] = field(default_factory=lambda: {
+        "state": "staged", "connectivity_issues": ["beagle-stream-client target unreachable"],
+    })
     vms: list[dict[str, Any]] = field(
         default_factory=lambda: [
             {
@@ -105,6 +108,10 @@ def _route_api(route, state: MockState) -> bool:
             vm = _find_vm(state, vmid)
             if vm is None:
                 route.fulfill(status=404, content_type="application/json", body=_ok({"error": "not found"}))
+                return True
+            if parts[2:] == ["update"]:
+                payload = {"endpoint": state.update_status, "compatibility": {"self_update_supported": True}}
+                route.fulfill(status=200, content_type="application/json", body=_ok({"update": payload}))
                 return True
             if len(parts) == 2:
                 route.fulfill(status=200, content_type="application/json", body=_ok({"vm": vm, **vm}))
@@ -328,6 +335,15 @@ def run(args: argparse.Namespace) -> int:
         page.locator("#overview-vms .machine-name").filter(has_text="baseline-vm").click()
         expect(page.locator("#detail-title")).to_have_text("baseline-vm")
         expect(page.locator("#inventory-section")).to_be_hidden()
+        updates = page.locator('.detail-panel[data-detail-panel="updates"]')
+        expect(updates).to_contain_text("Desktop ist nicht erreichbar")
+        expect(updates).to_contain_text("staged")
+        expect(updates).not_to_contain_text("Rollback")
+        state.update_status = {
+            "health_failure": True, "rollback_recommended": True,
+            "health_error": "beagle-stream binary missing",
+            "last_error": "Fehler <img src=x>",
+        }
         page.go_back()
         expect(page.locator("#overview-section")).to_be_visible()
         expect(page.locator("#vm-detail-page")).to_be_hidden()
@@ -336,6 +352,12 @@ def run(args: argparse.Namespace) -> int:
         expect(page.locator("#command-results [role=option]")).to_have_count(1)
         page.keyboard.press("Enter")
         expect(page.locator("#vm-detail-page")).to_be_visible()
+        page.locator('button[data-detail-panel="updates"]').click()
+        expect(updates).to_be_visible()
+        expect(updates).to_contain_text("Rollback")
+        expect(updates).to_contain_text("beagle-stream binary missing")
+        expect(updates).to_contain_text("Fehler <img src=x>")
+        expect(updates.locator("img")).to_have_count(0)
         page.locator("#vdp-back").click()
         cards = page.locator("#inventory-body .vm-card")
         expect(cards).to_have_count(2)

@@ -238,7 +238,7 @@ PY
   return 0
 }
 
-retarget_beagle_stream_client_host_from_session_broker_response() {
+load_beagle_stream_client_session_route() {
   local response_file="${1:-}" host local_host port current_node previous_node api_host
   local -a broker_values
 
@@ -312,6 +312,11 @@ PY
   if [[ -n "$current_node" ]]; then
     export PVE_THIN_CLIENT_SESSION_CURRENT_NODE="$current_node"
   fi
+  return 0
+}
+
+retarget_beagle_stream_client_host_from_session_broker_response() {
+  load_beagle_stream_client_session_route "$1" || return 1
   # The hostless client can start without a paired legacy registry. The
   # authenticated runtime route is authoritative in either case.
   retarget_beagle_stream_client_host_from_runtime_config || true

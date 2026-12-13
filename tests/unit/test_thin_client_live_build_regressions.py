@@ -359,13 +359,15 @@ def test_hostless_beagle_stream_runtime_uses_enrollment_without_static_host() ->
     launch_session_text = LAUNCH_SESSION.read_text(encoding="utf-8")
     targeting_text = BEAGLE_STREAM_CLIENT_TARGETING.read_text(encoding="utf-8")
 
-    assert "beagle_stream_hostless_enabled()" in runtime_text
+    enrollment = BEAGLE_STREAM_CLIENT_RUNTIME_EXEC.with_name("beagle_stream_client_enrollment.sh").read_text()
+    assert 'source "$SCRIPT_DIR/beagle_stream_client_enrollment.sh"' in runtime_text
+    assert "beagle_stream_hostless_enabled()" in enrollment
     assert 'printf \'%s\\n\' "beagle-stream"' in runtime_text
     assert 'out_ref=("$(beagle_stream_client_bin)" stream "$target" "$app")' in runtime_text
     assert 'out_ref=("$(beagle_stream_client_bin)" stream "$app")' in runtime_text
-    assert 'pool_id="$(beagle_stream_enrollment_value pool_id' not in runtime_text
-    assert '[[ -n "$control_plane" && -n "$token" && -n "$device_id" ]] || return 1' in runtime_text
-    assert 'if beagle_stream_broker_connection; then' in runtime_text
+    assert 'pool_id="$(beagle_stream_enrollment_value pool_id' not in enrollment
+    assert '[[ -n "$control_plane" && -n "$token" && -n "$device_id" ]] || return 1' in enrollment
+    assert 'if beagle_stream_broker_connection; then' in enrollment
     assert 'if beagle_stream_broker_connection; then' in targeting_text
     assert 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST' in targeting_text
     assert 'hostless_beagle_stream=1' in launcher_text

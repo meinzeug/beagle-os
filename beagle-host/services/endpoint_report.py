@@ -7,6 +7,43 @@ from typing import Any, Callable
 from core.persistence.json_state_store import JsonStateStore
 
 
+_CONNECTIVITY_ISSUES = frozenset({
+    "beagle-stream-client target unreachable",
+    "beagle-stream-server api unreachable",
+    "secure egress not ready",
+    "broker session unreachable",
+})
+
+
+def _update_diagnostics(update: dict, health: dict) -> dict:
+    state = update.get("state", "")
+    last_error = str(update.get("last_error") or "")
+    health_error = str(update.get("health_error") or "")
+    failure = bool(update.get("health_failure"))
+    rollback = bool(update.get("rollback_recommended"))
+    reasons = [item.strip() for item in str(health.get("connectivity_issues") or "").split(";")]
+
+    # Older agents put both local and remote failures in the updater's error
+    # field. Suppress repair advice only for a strictly network-only report.
+    if state == "health-failed" and not health_error and (failure or rollback):
+        legacy = [item.strip() for item in last_error.split(";") if item.strip()]
+        reasons.extend(legacy)
+        if legacy and set(legacy) <= _CONNECTIVITY_ISSUES:
+            failure = rollback = False
+            last_error = ""
+            state = "reboot-required" if update.get("pending_reboot") else "unknown"
+        else:
+            health_error = last_error
+    return {
+        "update_state": state,
+        "update_last_error": last_error,
+        "update_health_error": health_error,
+        "update_health_failure": failure,
+        "update_rollback_recommended": rollback,
+        "connectivity_issues": list(dict.fromkeys(r for r in reasons if r in _CONNECTIVITY_ISSUES)),
+    }
+
+
 class EndpointReportService:
     def __init__(
         self,
@@ -99,7 +136,7 @@ class EndpointReportService:
             "install_initrd_sha256": install.get("initrd_sha256", ""),
             "install_bootstrap_manifest_version": install.get("bootstrap_manifest_version", ""),
             "install_installed_at": install.get("installed_at", ""),
-            "update_state": update.get("state", ""),
+            **_update_diagnostics(update, health),
             "update_current_version": update.get("current_version", "")
             or install.get("project_version", "")
             or software.get("version", ""),
@@ -110,9 +147,6 @@ class EndpointReportService:
             "update_available": bool(update.get("available", False)),
             "update_pending_reboot": bool(update.get("pending_reboot", False)),
             "update_last_scan_at": update.get("last_scan_at", ""),
-            "update_last_error": update.get("last_error", ""),
-            "update_health_failure": bool(update.get("health_failure", False)),
-            "update_rollback_recommended": bool(update.get("rollback_recommended", False)),
             "update_last_health_failure_at": update.get("last_health_failure_at", ""),
             "update_client": update.get("client", ""),
             "update_client_version": update.get("client_version", ""),
