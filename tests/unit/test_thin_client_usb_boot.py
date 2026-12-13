@@ -160,3 +160,65 @@ def test_wrong_menu_cannot_trigger_offline_disk_confirmation(tmp_path, monkeypat
             usb.install(tmp_path, args)
         assert launch.call_args.kwargs["offline_install"] is True
         proc.stdin.write.assert_called_once_with(b"1\n")
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_health_probe_allows_unreachable_broker_but_rejects_bad_runtime_and_wrong_slot(tmp_path, installed):
+    import json
+    import subprocess
+    import sys
+
+    def write(name, content):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    def verify():
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", usb.HEALTH_PROBE, str(tmp_path), "disk" if installed else "live"],
+            capture_output=True, timeout=5,
+        )
+        return result.returncode == 0
+
+    status = {
+        "state": "current" if installed else "disabled", "health_failure": False,
+        "rollback_recommended": False, "current_version": "8.3.20", "current_slot": "a",
+        "pending_reboot": False, "pending_confirm": False,
+    }
+    health = ("autologin_state=active\nbeagle_stream_client_binary=1\nbeagle_stream_binary=1\n"
+              "connectivity_issues=broker session unreachable\n")
+    manifest = "run/live/medium/pve-thin-client/state/install-manifest.json"
+    write("etc/beagle-os/build-info", "PROJECT_VERSION=8.3.20\n")
+    write("var/lib/beagle-os/update/status.json", json.dumps(status))
+    if installed:
+        write(manifest, json.dumps({"installed_slot": "a", "project_version": "8.3.20"}))
+    assert not verify()
+    write("var/lib/beagle-os/health.status", health)
+    if status["state"] == "disabled":
+        updater = "usr/local/sbin/beagle-update-client"
+        assert not verify()
+        fake_config = (
+            "def load_config(): return None, {'PVE_THIN_CLIENT_BEAGLE_UPDATE_ENABLED': '%s'}\n"
+            "def bool_from_config(value, default): return value == '1'\n"
+        )
+        write(updater, fake_config % "1")
+        assert not verify()
+        write(updater, fake_config % "0")
+    assert verify()
+    for old, new in (("active", "inactive"), ("client_binary=1", "client_binary=0"), ("stream_binary=1", "stream_binary=0")):
+        write("var/lib/beagle-os/health.status", health.replace(old, new))
+        assert not verify()
+    write("var/lib/beagle-os/health.status", health)
+    for change in ({"health_failure": True}, {"rollback_recommended": True}, {"health_error": "broken"},
+                   {"state": "health-failed"}, {"pending_confirm": True}, {"pending_reboot": True},
+                   {"current_version": "8.3.19"}):
+        write("var/lib/beagle-os/update/status.json", json.dumps({**status, **change}))
+        assert not verify()
+    write("var/lib/beagle-os/update/status.json", json.dumps(status))
+    if installed:
+        for slot, version in (("b", "8.3.20"), ("a", "8.3.19")):
+            write(manifest, json.dumps({"installed_slot": slot, "project_version": version}))
+            assert not verify()
+    command = usb.desktop_check("bios", installed, verify_health=True)
+    assert command.index("sudo -n") < command.index("echo BEAGLE_USB_DESKTOP_OK")
+    assert "sudo -n" not in usb.desktop_check("bios", installed)

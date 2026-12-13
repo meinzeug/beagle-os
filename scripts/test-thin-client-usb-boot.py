@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import os
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -130,7 +131,47 @@ def install(work: Path, args) -> Path:
     return target
 
 
-def desktop_check(firmware: str, installed: bool) -> str:
+# Run in the disposable guest. Only the exit code crosses the SSH boundary.
+# Test it against an isolated directory tree without starting a virtual machine.
+HEALTH_PROBE = """
+import json
+from pathlib import Path
+import runpy
+import sys
+
+root = Path(sys.argv[1])
+def read_pairs(path):
+    return dict(line.split("=", 1) for line in (root / path).read_text().splitlines() if "=" in line)
+
+health = read_pairs("var/lib/beagle-os/health.status")
+status = json.loads((root / "var/lib/beagle-os/update/status.json").read_text())
+version = read_pairs("etc/beagle-os/build-info").get("PROJECT_VERSION")
+# The private network deliberately lacks a streaming target.
+ok = (health.get("autologin_state") == "active"
+      and health.get("beagle_stream_client_binary") == "1"
+      and health.get("beagle_stream_binary") == "1"
+      and status.get("health_failure") is False
+      and status.get("rollback_recommended") is False
+      and not status.get("health_error")
+      and status.get("state") in {"current", "idle", "disabled"}
+      and version and version == status.get("current_version")
+      and status.get("pending_reboot") is False and status.get("pending_confirm") is False)
+if status.get("state") == "disabled":
+    updater = runpy.run_path(str(root / "usr/local/sbin/beagle-update-client"))
+    _, config = updater["load_config"]()
+    ok = ok and not updater["bool_from_config"](config.get("PVE_THIN_CLIENT_BEAGLE_UPDATE_ENABLED", "1"), True)
+if sys.argv[2] == "disk":
+    manifest = json.loads((root / "run/live/medium/pve-thin-client/state/install-manifest.json").read_text())
+    ok = (ok and version == manifest.get("project_version")
+          and manifest.get("installed_slot") == status.get("current_slot") == "a")
+sys.exit(0 if ok else 1)
+"""
+
+
+def desktop_check(firmware: str, installed: bool, *, verify_health: bool = False) -> str:
+    probe = ""
+    if verify_health:
+        probe = shlex.join(["sudo", "-n", "python3", "-I", "-c", HEALTH_PROBE, "/", "disk" if installed else "live"])
     medium = "/dev/vda2 ext4" if installed else "/dev/sda1 vfat"
     firmware_test = "test -d /sys/firmware/efi" if firmware == "uefi" else "test ! -d /sys/firmware/efi"
     return f"""set -eu
@@ -146,6 +187,7 @@ test -x "$(command -v beagle-stream-client)"
 test -x /opt/beagle-stream-client/usr/bin/beagle-stream || test -x /opt/beagle-stream-client/usr/bin/beagle-stream-client
 pgrep -x Xorg >/dev/null
 pgrep -x openbox >/dev/null
+{probe}
 echo BEAGLE_USB_DESKTOP_OK
 """
 
@@ -167,7 +209,8 @@ def desktop(work: Path, args, target: Path | None) -> None:
         "-o", "ConnectTimeout=35", "-o", "StrictHostKeyChecking=accept-new",
         "-o", f"UserKnownHostsFile={work / 'known_hosts'}", "-o", "PubkeyAuthentication=no",
         "-o", "NumberOfPasswordPrompts=1", "-o", "PasswordAuthentication=yes", "-n",
-        "-p", str(port), "thinclient@127.0.0.1", desktop_check(firmware, bool(target)),
+        "-p", str(port), "thinclient@127.0.0.1",
+        desktop_check(firmware, bool(target), verify_health=args.verify_health),
     ]
     with guest(work, firmware, None if target else args.stick, target, port) as proc:
         deadline = time.monotonic() + args.timeout
@@ -187,7 +230,8 @@ def desktop(work: Path, args, target: Path | None) -> None:
                 continue
             if result.returncode == 0 and b"BEAGLE_USB_DESKTOP_OK" in result.stdout.splitlines():
                 console(work)
-                print(f"BEAGLE_USB_DESKTOP_OK {args.kind} {firmware} DHCP Xorg Openbox client", flush=True)
+                extra = " health" if args.verify_health else ""
+                print(f"BEAGLE_USB_DESKTOP_OK {args.kind} {firmware} DHCP Xorg Openbox client{extra}", flush=True)
                 return
             if result.returncode in (5, 6, 7):
                 raise RuntimeError("The test login or host key was rejected")
@@ -202,6 +246,8 @@ def main():
     parser.add_argument("--disk-firmware", choices=FIRMWARE, help="optional firmware for the cold boot")
     parser.add_argument("--offline-install", action="store_true",
                         help="omit the network adapter during installation, then check DHCP after the cold boot")
+    parser.add_argument("--verify-health", action="store_true",
+                        help="also check autologin, local health and fresh disk slot via the test user's sudo access")
     parser.add_argument("--password-file", type=Path, required=True, help="private test-only thinclient password file")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per boot")
     args = parser.parse_args()
