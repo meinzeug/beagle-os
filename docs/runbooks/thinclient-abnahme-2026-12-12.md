@@ -201,7 +201,7 @@ sudo chown "$(id -u):$(id -g)" "$work/stick.raw"
 sudo systemd-run --collect --wait --pipe --uid="$(id -u)" --gid="$(id -g)" \
   -p PrivateNetwork=yes -p NoNewPrivileges=yes --working-directory="$PWD" \
   /usr/bin/python3 -u scripts/test-thin-client-usb-boot.py installer "$work/stick.raw" \
-  --firmware uefi --disk-firmware bios --password-file "$HOME/test-password"
+  --firmware uefi --disk-firmware bios --verify-health --password-file "$HOME/test-password"
 ```
 
 QEMU erhält eine temporäre Kopie beim Schreiben und eine eigene, leere
@@ -216,10 +216,19 @@ QEMU-Prozess fehlt der USB-Speicher. Der separate Netzwerk-Namespace
 enthält nur Loopback. QEMU stellt DHCP und eine Standardroute bereit.
 `BEAGLE_USB_DESKTOP_OK` setzt den richtigen Bootmodus, das erwartete
 Dateisystem, eine DHCP-Adresse mit Standardroute, die aktive Laufzeit,
-den NetBridge-Agenten, X11, Openbox und
-einen ausführbaren nativen Client voraus. Die Registrierung wird getrennt
-mit dem isolierten Testmanager geprüft. Nach dem Test beide privaten
-Stick-Kopien und die Zugangsdaten entfernen.
+den NetBridge-Agenten, X11, Openbox und einen ausführbaren nativen Client
+voraus. Mit `--verify-health` liest der Test zusätzlich über `sudo -n` im
+Gast den Autologin sowie den lokalen Gesundheits- und Updatezustand aus.
+Auf beiden Medien muss die laufende Version der Build-Version entsprechen.
+Ein ausstehender Neustart oder eine unbestätigte Aktualisierung schlägt
+fehl. Bei deaktivierten Updates muss der Updater die entsprechende
+Profileinstellung bestätigen. Nach einer Installation müssen auch
+Manifest und Slot A stimmen. Ein fehlendes Stream-Ziel ist im privaten Netz zu
+erwarten. Die Prüfung schlägt fehl, wenn der Updater deshalb eine Reparatur
+oder Rückkehr zur vorherigen Version empfiehlt. Bei älteren Images ohne
+getrennte Zustandsmeldungen kann man die Option weglassen.
+Die Registrierung wird getrennt mit dem isolierten Testmanager geprüft.
+Nach dem Test beide privaten Stick-Kopien und die Zugangsdaten entfernen.
 
 Für das generische ISO die unveränderte VM-spezifische Installerdatei
 aus dem Dashboard auf einen zweiten FAT-Stick kopieren. Nach dem Start
@@ -976,3 +985,66 @@ Beide Tests bestätigten `/dev/vda2` mit ext4, Slot A, Version 8.3.24,
 Xorg und Openbox. Auch hier führte der fehlende Stream beim Test-Broker
 zu einem Verbindungshinweis. Der Updatezustand blieb `current` ohne
 Gesundheitsfehler oder Rollback-Empfehlung.
+
+### Autologin im unveränderten Image 8.3.25
+
+[CI für `99eb5af`](https://github.com/meinzeug/beagle-os/actions/runs/49072451394)
+erzeugte das Testimage mit der Korrektur für `getty@tty1`. Die Nummer
+8.3.25 diente der Unterscheidung der Testläufe. Das Projekt auf `main`
+blieb bei 8.3.20. Der Testhost verglich die Bootdateien der ISO mit den
+Live-Dateien des CI-Archivs, prüfte die Windows-Bootdateien und las das
+SquashFS ohne Änderung aus. Dreizehn installierte Programme und Skripte
+stimmten mit dem Quellstand überein. Die SHA-256-Prüfsumme des AppImage war
+`c74c67da3a57de0e2fbc42b4548a620874156156291fe55ec6f226cfff11deb3`.
+
+| Medium | SHA-256 |
+|---|---|
+| Thinclient-ISO | `13267b09366ba93b764ab2eac81a7068c67220bdd5452ea3fcc44efd1d765c9a` |
+| daraus gepacktes USB-Archiv | `0ddbc6d2c72512aaf72c0b4618b76aef9c42f36238f66fb5b93df28bcbcaabc4` |
+| Windows-VHD, Installation | `b6a5b1706244853d9ccba900e2f143afdbda9aa3a0ba40dbc4e3656ac8141de5` |
+| Windows-VHD, Live | `54811583f29f8f4547622ebd14397897a940d6e3967dd28d01aaa0e734921d24` |
+
+Die Shell-Skripte schrieben wieder getrennte 8-GiB-Sticks. Die
+Leseprüfungen nach dem erneuten Einbinden bestanden um 06:17:13 UTC
+für Live und um 06:19:10 UTC für Installation. Die beiden
+[Windows-Datenträger](https://github.com/meinzeug/beagle-os/actions/runs/49073961285)
+wurden erst nach der Prüfung mit Windows PowerShell und DiskPart
+ausgehängt, verschlüsselt übertragen, auf Hetzner entschlüsselt und
+als USB-Massenspeicher vorbereitet. Für beide stimmten SHA-256, FAT,
+Bootdateien und VM-Profil.
+
+Am 13. Dezember 2026 startete die ISO direkt als UEFI-USB-Medium ohne
+Netzwerkkarte sowie als BIOS-DVD. Beide Installationen nutzten den
+lokalen Inhalt mit separatem VM-Profil. Der UEFI-Installer meldete den
+Abschluss um 06:23:13 UTC, der BIOS-Installer um 06:23:32 UTC. Ohne
+Installations- und Profilmedium erreichten die Systeme um 06:30:38 UTC
+und 06:30:11 UTC den Desktop. Beide liefen von `/dev/vda2` mit ext4,
+Slot A und Version 8.3.25. Beide hatten Xorg und Openbox, meldeten
+`autologin_state=active`, beide Clientprogramme und keinen Reparaturbedarf.
+Die Anmeldung lieferte zweimal HTTP 201, der gerätegebundene Abgleich
+jeweils HTTP 200. Der Testmanager deaktivierte beim Abgleich automatische
+Updates. Die BIOS-Installation meldete nach der Abfrage `disabled` und
+der unveränderte Updater bestätigte die zugehörige Profileinstellung.
+
+Nach der ISO folgten vier unabhängige Starts von USB-Massenspeichern
+auf demselben Hetzner-Testhost. Alle Zeiten gelten für den 13. Dezember
+2026 in UTC. Bei den Installationen startete im zweiten QEMU-Prozess
+ausschließlich die zuvor leere Zielplatte. Die Live-Tests hatten keine
+Zielplatte.
+
+| Skript und Modus | Firmware am Stick | Installation beendet | Desktop erreicht | Aktives Medium |
+|---|---|---|---|---|
+| Linux, Installation | BIOS | 06:38:00 | 06:45:38 mit UEFI | `/dev/vda2` ext4 |
+| Windows PowerShell, Installation | UEFI | 06:39:18 | 06:46:47 mit BIOS | `/dev/vda2` ext4 |
+| Linux, Live | UEFI | entfällt | 06:52:55 | `/dev/sda1` FAT32 |
+| Windows PowerShell, Live | BIOS | entfällt | 06:54:52 | `/dev/sda1` FAT32 |
+
+Die vier Systeme meldeten Version 8.3.25, eine aktive automatische
+Anmeldung, beide ausführbaren Clientprogramme und einen laufenden
+NetBridge-Agenten. Die Disk-Manifeste bestätigten Slot A. Die Registrierung
+und der authentifizierte Abgleich mit dem Testmanager gelangen. Der bewusst
+unerreichbare Stream-Broker löste auf keinem Gerät einen lokalen
+Laufzeitfehler oder eine Rollback-Empfehlung aus. Zusätzlich bestand
+der SSH-Prüfbefehl des USB-Testskripts als Benutzer `thinclient` auf
+beiden Live-Systemen. Damit ist der Start bis zum Desktop belegt.
+Die Bildübertragung zu einem echten Stream-Ziel ist ein eigener Test.
