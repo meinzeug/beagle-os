@@ -582,12 +582,17 @@ def test_migration_and_route_over_mutual_tls_with_role_check(hosts, tmp_path):
         server.server_close()
 
 
-def test_public_stream_port_cannot_collide_after_a_roundtrip(hosts, monkeypatch):
+def test_public_stream_port_cannot_collide_after_a_roundtrip(hosts, monkeypatch, tmp_path):
     import importlib.util
     from unittest.mock import patch
     from migration_registration import StreamRouteUnavailable
 
     a, b = hosts
+    # Constructing the real endpoint surface also opens the device registry.
+    # Isolate both paths before the registry captures its module-level defaults.
+    manager = tmp_path / "manager"
+    monkeypatch.setenv("BEAGLE_MANAGER_DATA_DIR", str(manager))
+    monkeypatch.setenv("BEAGLE_STATE_DB_PATH", str(manager / "state.db"))
     monkeypatch.syspath_prepend(str(ROOT / "beagle-host" / "bin"))
     spec = importlib.util.spec_from_file_location(
         "service_registry_migration", ROOT / "beagle-host" / "services" / "service_registry.py",
@@ -599,6 +604,7 @@ def test_public_stream_port_cannot_collide_after_a_roundtrip(hosts, monkeypatch)
 
     assert registry.endpoint_http_surface_service()._build_vm_profile is registry._desktop_stream_profile
     assert registry.stream_http_surface_service()._build_vm_profile is registry._desktop_stream_profile
+    assert (manager / "state.db").is_file()
     monkeypatch.setattr(registry, "MIGRATION_REGISTRATION", a.service)
     monkeypatch.setattr(registry, "current_public_stream_host", lambda: "node-a.example.org")
     monkeypatch.setattr(registry, "resolve_public_stream_host", lambda host: host)
