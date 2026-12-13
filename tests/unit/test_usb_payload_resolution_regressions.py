@@ -69,11 +69,136 @@ def test_plain_iso_resolves_complete_boot_assets_without_writer_manifest(tmp_pat
     assert subprocess.check_output(command, text=True).strip() == str(live)
 
 
-def test_install_payload_assets_reuses_bootstrap_cache_before_redownloading() -> None:
-    script = (ROOT_DIR / "thin-client-assistant" / "usb" / "install_payload_assets.sh").read_text(encoding="utf-8")
+def test_install_payload_assets_reuses_verified_cache_and_refreshes_stale_bundle(tmp_path: Path) -> None:
+    import tarfile
 
-    assert "PVE_DCV_BOOTSTRAP_CACHE_DIR" in script
-    assert "reusing cached payload tarball" in script
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    live = tmp_path / "tree/dist/pve-thin-client-installer/live"
+    live.mkdir(parents=True)
+    names = ("vmlinuz", "initrd.img", "filesystem.squashfs")
+    for name in names:
+        (live / name).write_bytes(name.encode())
+    (live / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in names))
+    bundle = remote / "pve-thin-client-usb-payload-latest.tar.gz"
+    with tarfile.open(bundle, "w:gz") as archive:
+        archive.add(live, arcname=str(live.relative_to(tmp_path / "tree")))
+    data = bundle.read_bytes()
+    (cache / bundle.name).write_bytes(b"x" * len(data))
+    (remote / "SHA256SUMS").write_text(f"{hashlib.sha256(data).hexdigest()}  {bundle.name}\n")
+    script = WRITE_STAGE.with_name("install_payload_assets.sh")
+    run = r"""
+        source "$1"
+        PVE_DCV_BOOTSTRAP_CACHE_DIR=$2
+        PVE_THIN_CLIENT_INSTALL_PAYLOAD_URL=$3
+        LOG_FILE=$4
+        ROOT_DIR=$5
+        log_msg() { echo "$*"; }
+        download_install_payload_from_server
+        test -n "$REMOTE_PAYLOAD_TMP_DIR"
+        [[ "$REMOTE_PAYLOAD_TMP_DIR" == /tmp/pve-thin-client-install-payload.* ]]
+        trap 'rm -rf -- "$REMOTE_PAYLOAD_TMP_DIR"' EXIT
+        verify_install_assets "$INSTALL_LIVE_ASSET_DIR" "$INSTALL_LIVE_ASSET_DIR/SHA256SUMS"
+    """
+    command = ["bash", "-eu", "-c", run, "bash", str(script), str(cache), bundle.as_uri(),
+               str(tmp_path / "log"), str(ROOT_DIR)]
+    subprocess.run(command, capture_output=True, check=True, timeout=15)
+    assert (cache / bundle.name).read_bytes() == data
+    bundle.unlink()
+    subprocess.run(command, capture_output=True, check=True, timeout=15)
+    assert "Using verified cached" in (tmp_path / "log").read_text()
+
+
+def test_iso_cache_rejects_bad_or_missing_manifest_and_preserves_good_output(tmp_path: Path) -> None:
+    remote = tmp_path / "remote"
+    cached = tmp_path / "cache/iso"
+    work = tmp_path / "work"
+    for folder in (remote, cached, work):
+        folder.mkdir(parents=True)
+    name = "beagle-os-installer-amd64.iso"
+    (cached / name).write_bytes(b"old")
+    (remote / name).write_bytes(b"new")
+    manifest = remote / "SHA256SUMS"
+    digest = hashlib.sha256(b"new").hexdigest()
+    entry = f"{digest}  {name}\n"
+    command = ["bash", "-eu", "-c", r"""
+        source "$1"
+        require_tool() { :; }
+        BOOTSTRAP_CACHE_DIR=$2
+        BOOTSTRAP_DIR=$3
+        RELEASE_ISO_URL=$4
+        REQUIRE_CHECKSUMS=1
+        download_installer_iso
+    """, "bash", str(WRITE_STAGE.with_name("usb_writer_bootstrap.sh")), str(cached.parent), str(work),
+               (remote / name).as_uri()]
+    manifest.write_text(entry + f"{'0' * 64}  {name}.sig\n")
+    result = subprocess.run(command, capture_output=True, check=True, text=True, timeout=15)
+    assert Path(result.stdout.strip()) == work / name
+    assert (work / name).read_bytes() == (cached / name).read_bytes() == b"new"
+    for invalid in ("", entry + entry, entry.replace(digest, "bad"),
+                    entry.replace(name, name + ".sig"), entry.replace(digest, "0" * 64)):
+        manifest.write_text(invalid)
+        failed = subprocess.run(command, capture_output=True, timeout=15)
+        assert failed.returncode != 0, (invalid, failed)
+        assert not failed.stdout
+        assert (work / name).read_bytes() == (cached / name).read_bytes() == b"new"
+        assert not list(work.glob(".beagle-download.*"))
+        assert not list(cached.glob(".beagle-cache.*"))
+
+
+def test_standalone_usb_writer_retries_after_partial_transfer_without_mixing_revisions(tmp_path: Path) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import os
+    import threading
+
+    name = "payload-latest.tar.gz"
+    data = bytes(range(256)) * 512
+    offset = len(data) // 2
+    expected = hashlib.sha256(data).hexdigest()
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/SHA256SUMS":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(f"{expected}  {name}\n".encode())
+                return
+            assert self.path == f"/{name}"
+            requests.append(self.headers.get("Range"))
+            start = offset if requests[-1] == f"bytes={offset}-" else 0
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(data) - start))
+            if start:
+                self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+            self.end_headers()
+            self.wfile.write(data[start:offset] if len(requests) == 1 else data[start:])
+
+        def log_message(self, *_args):
+            pass
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / name).write_bytes(b"x" * offset)
+    writer = WRITE_STAGE.with_name("pve-thin-client-usb-installer.sh")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/{name}"
+            command = ["bash", "-eu", "-c", r"""
+                source "$1" --beagle-download-library
+                sleep() { :; }
+                REQUIRE_CHECKSUMS=1 beagle_usb_fetch "$2" "$3" "$4"
+            """, "bash", str(writer), url, str(tmp_path / name), str(cache)]
+            subprocess.run(command, capture_output=True, check=True, timeout=12, env=dict(os.environ, NO_PROXY="*", no_proxy="*"))
+        finally:
+            server.shutdown()
+            thread.join(5)
+    assert requests == [None, f"bytes={offset}-"]
+    assert (tmp_path / name).read_bytes() == (cache / name).read_bytes() == data
 
 
 def test_live_menu_prefers_payload_source_url_for_api_defaults() -> None:
@@ -154,3 +279,48 @@ release_auto_install_lock
 flock -n "$AUTO_INSTALL_LOCK_FILE" true
 """
     subprocess.run(["bash", "-euc", command, "bash", str(tmp_path)], check=True, capture_output=True)
+
+
+def test_iso_extraction_checks_new_files_before_replacing_existing_live_assets(tmp_path: Path) -> None:
+    import shutil
+    import pytest
+
+    if not shutil.which("xorriso"):
+        pytest.skip("install xorriso to run the ISO extraction check")
+    source = tmp_path / "source/live"
+    dist = tmp_path / "beagle-downloads"
+    work = tmp_path / "writer"
+    assets = work / "live"
+    for folder in (source, dist, assets):
+        folder.mkdir(parents=True)
+    names = ("vmlinuz", "initrd.img", "filesystem.squashfs")
+    for name in names:
+        (source / name).write_bytes(name.encode())
+        (assets / name).write_bytes(b"previous")
+    manifest = "".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in names)
+    image = dist / "beagle-os-installer-amd64.iso"
+    helper = WRITE_STAGE.with_name("usb_writer_bootstrap.sh")
+    run = r"""
+        source "$1"
+        require_tool() { command -v "$1" >/dev/null; }
+        BOOTSTRAP_CACHE_DIR=""
+        BOOTSTRAP_DIR=$2
+        ASSET_DIR=$2/live
+        RELEASE_ISO_URL=$3
+        REQUIRE_CHECKSUMS=0
+        populate_live_assets_from_iso
+    """
+    cmd = ["bash", "-eu", "-c", run, "bash", str(helper), str(work), image.as_uri()]
+    for case in ("missing-outer", "invalid-inner", "valid"):
+        (source / "SHA256SUMS").write_text(manifest if case != "invalid-inner" else manifest.splitlines(True)[0])
+        image.unlink(missing_ok=True)
+        subprocess.run(["xorriso", "-as", "mkisofs", "-R", "-o", str(image), str(source.parent)],
+                       check=True, capture_output=True, timeout=15)
+        entry = f"{hashlib.sha256(image.read_bytes()).hexdigest()}  {image.name}\n"
+        (dist / "SHA256SUMS").write_text(entry if case != "missing-outer" else "")
+        result = subprocess.run(cmd, capture_output=True, timeout=15)
+        assert (result.returncode == 0) == (case == "valid"), result.stderr
+        for name in names:
+            assert (assets / name).read_bytes() == (name.encode() if case == "valid" else b"previous")
+        assert not list(assets.glob(".beagle-live.*"))
+    assert (assets / "SHA256SUMS").read_text() == manifest

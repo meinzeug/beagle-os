@@ -1,7 +1,105 @@
 #!/usr/bin/env bash
+# Keep this function in the standalone file. A new writer has to fetch its
+# first bundle before any external shell helpers are available.
+beagle_usb_fetch() (
+  set -euo pipefail
+  local url="$1" destination="$2" cache_dir="${3:-}"
+  local name="${destination##*/}" base="${url%%\?*}"
+  local expected="" cached="" staged="" attempt result status
+  local -a headers=()
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$name" == "${base##*/}" ]] || {
+    echo "Invalid USB download filename." >&2
+    return 1
+  }
+  if [[ "${BOOTSTRAP_DISABLE_CACHE:-0}" == 1 ]]; then
+    cache_dir=""
+    headers=(-H 'Cache-Control: no-cache' -H 'Pragma: no-cache')
+  fi
+
+  local temporary
+  temporary="$(mktemp -d -- "${destination%/*}/.beagle-download.XXXXXXXX")" || return 1
+  trap 'rm -rf -- "$temporary"; if [[ -n "$staged" ]]; then rm -f -- "$staged"; fi' EXIT
+  if curl -fsSL --retry 2 --retry-delay 1 --max-time 60 "${headers[@]}" \
+      -o "$temporary/SHA256SUMS" -- "${base%/*}/SHA256SUMS"; then
+    # Match the entire filename. Similar aliases, signatures and duplicate
+    # entries must never be treated as the requested artifact.
+    expected="$(awk -v file="$name" '
+      $2 == file || $2 == "*" file {
+        count++
+        if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-fA-F]+$/) bad=1
+        hash=tolower($1)
+      }
+      END { if (bad || count > 1) exit 1; if (count == 1) print hash }
+    ' "$temporary/SHA256SUMS")" || {
+      echo "Invalid or duplicate checksum for $name." >&2
+      return 1
+    }
+  fi
+  if [[ -z "$expected" ]]; then
+    if [[ "${REQUIRE_CHECKSUMS:-0}" == 1 || "$base" == */beagle-downloads/* ]]; then
+      echo "Checksum verification is required but SHA256SUMS has no usable entry for $name." >&2
+      return 1
+    fi
+    echo "Warning: no checksum for $name. Bypassing the download cache." >&2
+    cache_dir=""
+  fi
+
+  if [[ -n "$cache_dir" ]] && mkdir -p -- "$cache_dir" 2>/dev/null; then
+    cached="$cache_dir/$name"
+    if [[ -f "$cached" && ! -L "$cached" ]] &&
+        cp --reflink=auto -- "$cached" "$temporary/data" &&
+        (cd "$temporary" && printf '%s  data\n' "$expected" | sha256sum --strict -c --status -); then
+      echo "Using verified cached $name." >&2
+      mv -fT -- "$temporary/data" "$destination" || return 1
+      if declare -F beagle_installer_log_event >/dev/null; then
+        beagle_installer_log_event "bootstrap_cache_hit" "bootstrap" "ok" "$cached"
+      fi
+      return 0
+    fi
+    # Never resume a different build, even if it has exactly the same size.
+    rm -f -- "$temporary/data" || return 1
+  fi
+
+  for attempt in 1 2 3 4; do
+    # A separate invocation reads the new offset after a timeout or EOF.
+    if status="$(curl -fSL --connect-timeout 15 --speed-limit 1024 --speed-time 90 \
+        --continue-at - "${headers[@]}" --write-out '%{http_code}' \
+        -o "$temporary/data" -- "$url")"; then
+      break
+    else
+      result=$?
+    fi
+    case "$result:$status" in
+      33:*|36:*|22:416) rm -f -- "$temporary/data" || return 1 ;;
+      5:*|6:*|7:*|16:*|18:*|28:*|52:*|55:*|56:*|92:*|22:408|22:429|22:500|22:502|22:503|22:504) ;;
+      *) return "$result" ;;
+    esac
+    if [[ "$attempt" == 4 ]]; then return "$result"; fi
+    sleep 2
+  done
+  [[ -s "$temporary/data" ]] || return 1
+  if [[ -n "$expected" ]] && ! (cd "$temporary" && printf '%s  data\n' "$expected" | sha256sum --strict -c --status -); then
+    echo "Checksum mismatch for $name. The previous cache was preserved." >&2
+    return 1
+  fi
+  mv -fT -- "$temporary/data" "$destination" || return 1
+  # The cache is optional. Only publish complete, verified files by rename.
+  if [[ -n "$cached" ]] && staged="$(mktemp -- "$cache_dir/.beagle-cache.XXXXXXXX" 2>/dev/null)"; then
+    if cp --reflink=auto -- "$destination" "$staged" && mv -fT -- "$staged" "$cached"; then
+      staged=""
+    else
+      echo "Warning: failed to cache $name." >&2
+    fi
+  fi
+)
+
+# A previously downloaded writer may have extracted a more recent helper.
+if [[ "${BASH_SOURCE[0]}" != "$0" && "${1:-}" == --beagle-download-library ]]; then
+  return 0
+fi
+
 set -euo pipefail
 
-SCRIPT_DIR="${PVE_THIN_CLIENT_USB_SCRIPT_DIR:-/usr/local/lib/pve-thin-client/usb}"
 SCRIPT_BASENAME="$(basename "${BASH_SOURCE[0]}")"
 REPO_ROOT="${PVE_THIN_CLIENT_REPO_ROOT:-/usr/local/lib}"
 USB_MANIFEST_HELPER_RELATIVE="thin-client-assistant/usb/usb_manifest.py"
@@ -165,22 +263,7 @@ allocate_helper_bootstrap_dir() {
 }
 
 bootstrap_usb_writer_helpers() {
-  local bootstrap_url=""
-  local payload_name=""
-  local tarball=""
-  local extracted=""
-  local checksum_url=""
-  local checksum_file=""
-  local checksum_entry=""
-  local checksum_log=""
-  local cache_dir=""
-  local cached_tarball=""
-  local bootstrap_is_latest="0"
-  local download_target=""
-  local used_cached="0"
-  local checksum_entry_found="0"
-  local checksum_ok="0"
-  local -a checksum_curl_args download_curl_args
+  local bootstrap_url payload_name tarball extracted cache_dir
 
   if have_usb_writer_helpers; then
     validate_usb_writer_helpers
@@ -226,98 +309,14 @@ bootstrap_usb_writer_helpers() {
 
   payload_name="$(basename "${bootstrap_url%%\?*}")"
   [[ -n "$payload_name" ]] || payload_name="pve-thin-client-usb-bootstrap.tar.gz"
-  if [[ "$payload_name" == *-latest.tar.gz ]]; then
-    bootstrap_is_latest="1"
-  fi
   tarball="$BOOTSTRAP_DIR/$payload_name"
   cache_dir="$BOOTSTRAP_CACHE_DIR"
-
-  checksum_curl_args=(--fail --silent --location --retry 2 --retry-delay 1)
-  download_curl_args=(--fail --show-error --location --retry 3 --retry-delay 2)
-  if [[ "$BOOTSTRAP_DISABLE_CACHE" == "1" ]]; then
+  if [[ "$payload_name" == *-latest.tar.gz && "$BOOTSTRAP_ALLOW_LATEST_CACHE" != "1" ]]; then
     cache_dir=""
-    checksum_curl_args+=(-H 'Cache-Control: no-cache' -H 'Pragma: no-cache')
-    download_curl_args+=(-H 'Cache-Control: no-cache' -H 'Pragma: no-cache')
-  else
-    download_curl_args+=(--continue-at -)
   fi
-
-  if [[ -n "$cache_dir" ]] && mkdir -p "$cache_dir" 2>/dev/null; then
-    cached_tarball="$cache_dir/$payload_name"
-  fi
-
-  # Never trust cached *-latest bootstrap bundles by default.
-  # They can become stale when intermediate proxies/CDNs serve outdated bytes.
-  if [[ "$bootstrap_is_latest" == "1" && "$BOOTSTRAP_ALLOW_LATEST_CACHE" != "1" ]]; then
-    cached_tarball=""
-  fi
-
-  if [[ -n "$cached_tarball" && -f "$cached_tarball" ]]; then
-    cp -f "$cached_tarball" "$tarball"
-    used_cached="1"
-  fi
-
   echo "Bootstrapping USB installer helpers from $bootstrap_url ..." >&2
   beagle_installer_log_event "bootstrap_download_started" "bootstrap" "running" "$bootstrap_url"
-
-  checksum_url="${bootstrap_url%/*}/SHA256SUMS"
-  checksum_file="$BOOTSTRAP_DIR/SHA256SUMS"
-  checksum_log="$BOOTSTRAP_DIR/checksum-download.log"
-  if curl "${checksum_curl_args[@]}" "$checksum_url" -o "$checksum_file" 2>"$checksum_log"; then
-    checksum_entry="$BOOTSTRAP_DIR/payload.sha256"
-    if grep -F " ${payload_name}" "$checksum_file" >"$checksum_entry"; then
-      checksum_entry_found="1"
-      if [[ "$used_cached" == "1" ]]; then
-        if (
-          cd "$BOOTSTRAP_DIR"
-          sha256sum -c "$(basename "$checksum_entry")" >/dev/null
-        ); then
-          checksum_ok="1"
-        fi
-      fi
-    elif [[ "$REQUIRE_CHECKSUMS" == "1" ]]; then
-      echo "Checksum verification is required but SHA256SUMS has no entry for $payload_name." >&2
-      exit 1
-    fi
-  elif [[ "$REQUIRE_CHECKSUMS" == "1" ]]; then
-    echo "Checksum verification is required but SHA256SUMS could not be downloaded from $checksum_url." >&2
-    if [[ -s "$checksum_log" ]]; then
-      cat "$checksum_log" >&2
-    fi
-    exit 1
-  fi
-
-  if [[ "$used_cached" == "1" ]]; then
-    if [[ "$checksum_entry_found" == "1" && "$checksum_ok" == "1" ]]; then
-      beagle_installer_log_event "bootstrap_cache_hit" "bootstrap" "ok" "$cached_tarball"
-    elif [[ "$checksum_entry_found" == "1" ]]; then
-      used_cached="0"
-    else
-      # If SHA256SUMS has no matching entry, cached payload freshness cannot be proven.
-      used_cached="0"
-    fi
-  fi
-
-  if [[ "$used_cached" != "1" ]]; then
-    download_target="$tarball"
-    if [[ -n "$cached_tarball" ]]; then
-      download_target="$cached_tarball"
-    fi
-    curl "${download_curl_args[@]}" "$bootstrap_url" -o "$download_target"
-    if [[ "$download_target" != "$tarball" ]]; then
-      cp -f "$download_target" "$tarball"
-    fi
-    if [[ -n "$cached_tarball" ]]; then
-      cp -f "$tarball" "$cached_tarball"
-    fi
-
-    if [[ "$checksum_entry_found" == "1" ]]; then
-      (
-        cd "$BOOTSTRAP_DIR"
-        sha256sum -c "$(basename "$checksum_entry")" >/dev/null
-      )
-    fi
-  fi
+  beagle_usb_fetch "$bootstrap_url" "$tarball" "$cache_dir" || return 1
 
   tar -xzf "$tarball" -C "$extracted"
   REPO_ROOT="$extracted"
@@ -692,13 +691,13 @@ usb_writer_device_selection_helper() {
   printf '%s\n' "$REPO_ROOT/$USB_WRITER_DEVICE_SELECTION_HELPER_RELATIVE"
 }
 
-# shellcheck disable=SC1090
+# shellcheck source=./usb_writer_sources.sh
 source "$(usb_writer_sources_helper)"
-# shellcheck disable=SC1090
+# shellcheck source=./usb_writer_bootstrap.sh
 source "$(usb_writer_bootstrap_helper)"
-# shellcheck disable=SC1090
+# shellcheck source=./usb_writer_write_stage.sh
 source "$(usb_writer_write_stage_helper)"
-# shellcheck disable=SC1090
+# shellcheck source=./usb_writer_device_selection.sh
 source "$(usb_writer_device_selection_helper)"
 
 beagle_installer_log_event "arguments_parsed" "argument_parse" "ok" "arguments parsed"

@@ -19,12 +19,7 @@ download_install_payload_from_server() {
   local payload_name=""
   local tmp_dir=""
   local tarball=""
-  local cached_tarball=""
-  local checksum_url=""
-  local checksum_file=""
-  local asset_dir=""
-  local remote_root_dir=""
-  local use_cached_tarball="0"
+  local asset_dir remote_root_dir
   local bootstrap_cache_dir="${PVE_DCV_BOOTSTRAP_CACHE_DIR:-${BOOTSTRAP_CACHE_DIR:-}}"
 
   payload_url="${PVE_THIN_CLIENT_INSTALL_PAYLOAD_URL:-}"
@@ -36,45 +31,19 @@ download_install_payload_from_server() {
     return 1
   fi
 
-  payload_name="$(basename "$payload_url")"
-  [[ -n "$payload_name" ]] || {
-    log_msg "download_install_payload_from_server: invalid payload URL basename: $payload_url"
-    return 1
-  }
-
-  if [[ -n "$bootstrap_cache_dir" ]]; then
-    cached_tarball="$bootstrap_cache_dir/$payload_name"
-    if [[ -f "$cached_tarball" ]]; then
-      use_cached_tarball="1"
-    fi
+  payload_name="$(basename "${payload_url%%\?*}")"
+  if ! declare -F beagle_usb_fetch >/dev/null; then
+    # shellcheck disable=SC1091
+    source "$(dirname "${BASH_SOURCE[0]}")/pve-thin-client-usb-installer.sh" --beagle-download-library || return 1
   fi
-
-  tmp_dir="$(mktemp -d /tmp/pve-thin-client-install-payload.XXXXXX)"
+  tmp_dir="$(mktemp -d /tmp/pve-thin-client-install-payload.XXXXXX)" || return 1
   tarball="$tmp_dir/$payload_name"
-  if [[ "$use_cached_tarball" == "1" ]]; then
-    log_msg "download_install_payload_from_server: reusing cached payload tarball $cached_tarball"
-    cp -f "$cached_tarball" "$tarball"
-  else
-    log_msg "download_install_payload_from_server: downloading $payload_url"
-    if ! curl --fail --show-error --location --retry 3 --retry-delay 2 "$payload_url" -o "$tarball"; then
-      log_msg "download_install_payload_from_server: payload download failed from $payload_url"
-      rm -rf "$tmp_dir" >/dev/null 2>&1 || true
-      return 1
-    fi
-  fi
-
-  checksum_url="${payload_url%/*}/SHA256SUMS"
-  checksum_file="$tmp_dir/SHA256SUMS"
-  if curl --fail --silent --location --retry 2 --retry-delay 1 "$checksum_url" -o "$checksum_file"; then
-    if grep -F " ${payload_name}" "$checksum_file" >"$tmp_dir/payload.sha256"; then
-      if ! ( cd "$tmp_dir" && sha256sum -c payload.sha256 >/dev/null ); then
-        log_msg "download_install_payload_from_server: payload checksum mismatch for $payload_name"
-        rm -rf "$tmp_dir" >/dev/null 2>&1 || true
-        return 1
-      fi
-    fi
-  else
-    log_msg "download_install_payload_from_server: unable to download companion SHA256SUMS from $checksum_url (continuing)"
+  # This archive can supply installer executables. Use the bundled assets
+  # when the remote archive cannot be authenticated against its manifest.
+  if ! REQUIRE_CHECKSUMS=1 beagle_usb_fetch "$payload_url" "$tarball" "$bootstrap_cache_dir" >>"$LOG_FILE" 2>&1; then
+    log_msg "download_install_payload_from_server: unable to verify $payload_name"
+    rm -rf -- "$tmp_dir"
+    return 1
   fi
 
   if ! tar -xzf "$tarball" -C "$tmp_dir" >>"$LOG_FILE" 2>&1; then
@@ -91,12 +60,10 @@ download_install_payload_from_server() {
     return 1
   fi
 
-  if [[ -f "$asset_dir/SHA256SUMS" ]]; then
-    if ! ( cd "$asset_dir" && sha256sum -c SHA256SUMS >/dev/null ); then
-      log_msg "download_install_payload_from_server: live asset checksum validation failed for extracted payload"
-      rm -rf "$tmp_dir" >/dev/null 2>&1 || true
-      return 1
-    fi
+  if ! verify_install_assets "$asset_dir" "$asset_dir/SHA256SUMS" >>"$LOG_FILE" 2>&1; then
+    log_msg "download_install_payload_from_server: live asset checksum validation failed for extracted payload"
+    rm -rf -- "$tmp_dir"
+    return 1
   fi
 
   REMOTE_PAYLOAD_TMP_DIR="$tmp_dir"

@@ -977,6 +977,7 @@ python3 "$PREPARE_HOST_DOWNLOADS_HELPER" generate-vm-installers-metadata \
 
 CHECKSUM_FILE="$DIST_DIR/SHA256SUMS"
 checksum_entries=(
+  "pve-thin-client-usb-bootstrap-latest.tar.gz"
   "beagle-extension-v${VERSION}.zip"
   "beagle-os-v${VERSION}.tar.gz"
   "beagle-os-latest.tar.gz"
