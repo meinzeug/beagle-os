@@ -183,6 +183,8 @@ def test_launcher_restores_wireguard_peer_with_base64_padding_from_state_file(tm
     env = os.environ.copy()
     env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
     env["XDG_RUNTIME_DIR"] = str(xdg_runtime_dir)
+    # Concurrent runners must not consume the real launcher's single-instance lock.
+    env["PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LOCK_FILE"] = str(xdg_runtime_dir / "launcher.lock")
     env["WG_SET_LOG"] = str(wg_set_log)
     env["BEAGLE_WG_PEER_RESTORE_STATE_FILE"] = str(peer_state)
     env["PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_MAX_RESTARTS"] = "1"
