@@ -161,6 +161,41 @@ class SessionManagerService:
             return session
         return None
 
+    def confirm_vm_location(
+        self, vmid: int, sources: tuple[str, ...], target: str, migration_id: str
+    ) -> None:
+        """Follow an acknowledged domain move without restoring a checkpoint."""
+        if not target or not migration_id or (self._session_repo is None and not self._store.exists()):
+            return
+        moved = []
+
+        def redirect(state):
+            for session in state["sessions"].values():
+                if session.get("status") != "active" or int(session.get("vm_id") or 0) != vmid:
+                    continue
+                source = session.get("current_node") or ""
+                if source == target or (source and source not in sources):
+                    continue
+                history = session.setdefault("transfers", [])
+                if any(entry.get("migration_id") == migration_id for entry in history):
+                    continue
+                session["current_node"] = target
+                session.pop("last_checkpoint", None)
+                event = {
+                    "kind": "vm_migration", "migration_id": migration_id,
+                    "session_id": session["session_id"], "vm_id": vmid,
+                    "pool_id": session.get("pool_id", ""), "user_id": session.get("user_id", ""),
+                    "source_node": source, "target_node": target, "status": "completed",
+                    "completed_at": self._utcnow(),
+                }
+                history.append(event)
+                state["handover_events"].append(event)
+                moved.append(session["session_id"])
+
+        self._update(redirect)
+        for _ in moved:
+            self._emit_audit("session_vm_migration_confirmed", "success")
+
     def set_session_geo_routing(self, session_id: str, geo_routing: dict[str, Any] | None) -> dict[str, Any]:
         key = str(session_id or "").strip()
 

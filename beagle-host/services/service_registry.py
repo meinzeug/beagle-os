@@ -3314,6 +3314,11 @@ def _cluster_remote_snapshots() -> list[dict[str, Any]]:
 MIGRATION_REGISTRATION: MigrationRegistrationService | None = None
 
 
+def _confirm_desktop_location(vmid: int, sources: tuple[str, ...], target: str, migration_id: str) -> None:
+    pool_manager_service().confirm_vm_location(vmid, sources, target)
+    session_manager_service().confirm_vm_location(vmid, sources, target, migration_id)
+
+
 def migration_registration_service() -> MigrationRegistrationService:
     global MIGRATION_REGISTRATION
     if MIGRATION_REGISTRATION is None:
@@ -3321,6 +3326,7 @@ def migration_registration_service() -> MigrationRegistrationService:
             provider=HOST_PROVIDER, membership=cluster_membership_service(),
             credentials=_cluster_local_rpc_credentials, invalidate=invalidate_vm_cache, persist_location=persist_vm_node,
             in_maintenance=lambda node: maintenance_service().is_node_in_maintenance(node),
+            confirm_location=_confirm_desktop_location,
         )
     return MIGRATION_REGISTRATION
 

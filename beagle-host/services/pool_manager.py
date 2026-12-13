@@ -1011,6 +1011,20 @@ class PoolManagerService:
         self._save(state)
         return self._make_lease(pool_id, vm, mode)
 
+    def confirm_vm_location(self, vmid: int, sources: tuple[str, ...], target: str) -> None:
+        """Publish the new placement for current and future leases of this VM."""
+        if not target or not self._store.exists():
+            return
+
+        def place(state):
+            slot = state.get("vms", {}).get(str(vmid))
+            if not slot or slot.get("state") == _STATE_PENDING_GPU:
+                return
+            if not slot.get("node") or slot["node"] in sources:
+                slot["node"] = target
+
+        self._store.update(place)
+
     def list_desktops(self, pool_id: str) -> list[dict[str, Any]]:
         """Return all VM slot states for a pool."""
         state = self._load()

@@ -13,7 +13,8 @@ LOG = logging.getLogger(__name__)
 
 class MigrationRegistrationService:
     def __init__(self, *, provider, membership, credentials, invalidate, persist_location,
-                 request=ClusterRpcService.request_json, in_maintenance=lambda node: False):
+                 request=ClusterRpcService.request_json, in_maintenance=lambda node: False,
+                 confirm_location=None):
         self.provider = provider
         self.membership = membership
         self.credentials = credentials
@@ -21,11 +22,28 @@ class MigrationRegistrationService:
         self.persist_location = persist_location
         self.request = request
         self.in_maintenance = in_maintenance
+        self.confirm_location = confirm_location
         self._lock = threading.Lock()
         self._timer = None
 
     def _peer(self, name):
         return next((m for m in self.membership.remote_members() if m.get("name") == name), None)
+
+    def _confirmed_arrival(self, vmid, source, target, migration_id):
+        self.invalidate(vmid, target)
+        if self.confirm_location:
+            self.confirm_location(vmid, (source,), target, migration_id)
+
+    def _confirmed_departure(self, identity, source):
+        # A local VM can be registered under the provider node (beagle-0)
+        # or the cluster member name. Keep the durable departure pending
+        # until both the pool and the broker have acknowledged the move.
+        vmid, target = identity["vmid"], identity["target"]
+        if self.confirm_location:
+            member = (self.membership.local_member() or {}).get("name")
+            sources = tuple(node for node in {source, member} if node and node != target)
+            self.confirm_location(vmid, sources, target, identity["migration_id"])
+        self.provider.settle_departure(vmid, identity["migration_id"], forwarded=True)
 
     def _notify(self, identity, operation, **data):
         member = self._peer(identity["target"])
@@ -85,7 +103,7 @@ class MigrationRegistrationService:
         committed = self.provider.finish_migration(vmid, source=source, domain_uuid=domain_uuid,
                                                   migration_id=migration_id, cancel=operation == "cancel")
         if committed:
-            self.invalidate(vmid, target)
+            self._confirmed_arrival(vmid, source, target, migration_id)
         return {"committed": committed, "reserved": self.provider.has_incoming_migration(vmid)}
 
     def schedule_recovery(self):
@@ -101,7 +119,8 @@ class MigrationRegistrationService:
     def _recover_incoming(self, vmid, source, domain_uuid, migration_id):
         offer = dict(source=source, domain_uuid=domain_uuid, migration_id=migration_id)
         if self.provider.finish_migration(vmid, **offer):
-            self.invalidate(vmid, (self.membership.local_member() or {}).get("name", ""))
+            target = (self.membership.local_member() or {}).get("name", "")
+            self._confirmed_arrival(vmid, source, target, migration_id)
             return
         identity = dict(vmid=vmid, target=source, domain_uuid=domain_uuid, migration_id=migration_id)
         if self._notify(identity, "source-status").get("released"):
@@ -120,7 +139,7 @@ class MigrationRegistrationService:
             result = self._notify(identity, "repair", record=data["record"], config=data["config"])
         if result.get("committed") and state == "absent":
             self.persist_location(vmid, departure["source"], target)
-            self.provider.settle_departure(vmid, identity["migration_id"], forwarded=True)
+            self._confirmed_departure(identity, departure["source"])
             self.invalidate(vmid, departure["source"])
             self.invalidate(vmid, target)
         elif state == "idle" and not result.get("committed") and not result["reserved"]:
@@ -234,6 +253,6 @@ class MigrationRegistrationService:
                     raise RuntimeError(f"VM {vmid} moved to {target}. Inventory confirmation is pending.") from exc
                 if not committed:
                     raise RuntimeError(f"VM {vmid} moved to {target}. Waiting for its persistent domain.")
-                self.provider.settle_departure(vmid, identity["migration_id"], forwarded=True)
+                self._confirmed_departure(identity, source)
             finally:
                 self.schedule_recovery()

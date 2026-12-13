@@ -13,8 +13,11 @@ sys.path[:0] = [str(ROOT / "beagle-host" / subdir) for subdir in ("providers", "
 from beagle_host_provider import BeagleHostProvider
 from cluster_rpc import ClusterRpcError
 from migration_registration import MigrationRegistrationService
+from pool_manager import PoolManagerService
+from session_manager import SessionManagerService
 from core.persistence.sqlite_db import BeagleDb
 from core.repository.vm_repository import VmRepository
+from core.virtualization.desktop_pool import DesktopPoolMode, DesktopPoolSpec
 
 VMID = 297
 UUID = str(uuid.UUID(int=297))
@@ -33,6 +36,8 @@ class Host:
         self.repo = VmRepository(db)
         self.provider = BeagleHostProvider(state_dir=str(path), vm_repository=self.repo)
         self.provider._run_virsh = self.virsh
+        self.broker = SessionManagerService(state_file=path / "sessions.json", checkpoint_dir=path / "checkpoints")
+        self.pools = PoolManagerService(state_file=path / "desktop-pools.json", vm_node_of=lambda _: "beagle-0")
         self.members = SimpleNamespace(local_member=lambda: {"name": name},
                                        remote_members=lambda: [{"name": peer_name, "rpc_url": peer_name}])
         self.service = self.new_service()
@@ -42,9 +47,14 @@ class Host:
         service = MigrationRegistrationService(
             provider=self.provider, membership=self.members, credentials=lambda: ("cert", "key", "ca"),
             persist_location=self.persist, invalidate=Mock(), request=self.request,
+            confirm_location=self.confirm_location,
         )
         service.schedule_recovery = Mock()
         return service
+
+    def confirm_location(self, vmid, sources, target, migration_id):
+        self.pools.confirm_vm_location(vmid, sources, target)
+        self.broker.confirm_vm_location(vmid, sources, target, migration_id)
 
     def virsh(self, *args):
         if args == ("list", "--all", "--name"):
@@ -129,6 +139,81 @@ def test_lost_finish_reply_is_idempotent_after_restart(hosts):
     a.new_service()._recover()
     assert a.provider.departure(VMID)["forwarded"]
     assert len(b.provider.list_vms()) == 1
+
+
+def _session(host, sid="pool:297", node="beagle-0", vmid=VMID):
+    return host.broker.register_session(session_id=sid, pool_id="pool", user_id="alice", vm_id=vmid, node_id=node)
+
+
+def test_confirmed_roundtrip_follows_owner_on_original_broker_and_next_lease(hosts):
+    a, b = hosts
+    a.pools.create_pool(DesktopPoolSpec("pool", "template", DesktopPoolMode.FLOATING_PERSISTENT,
+                                      1, 2, 0, 2, 2048, "default"))
+    a.pools.register_vm("pool", VMID)
+    a.pools.allocate_desktop("pool", "alice")
+    _session(a)
+    _session(a, "canonical", a.name)
+    _session(a, "ended")
+    a.broker.end_session("ended")
+    _session(a, "other-vm", vmid=298)
+    _session(a, "other-node", "node-c")
+    a.broker.checkpoint_session("pool:297")
+    with a.migration():
+        assert a.broker.get_current_node("pool:297") == "beagle-0"
+        assert not a.broker.list_handover_events()
+    session = a.broker.find_active_session(vm_id=VMID)
+    assert session["current_node"] == b.name
+    assert "last_checkpoint" not in session
+    assert a.broker.get_current_node("canonical") == b.name
+    assert a.broker.get_current_node("ended") == a.broker.get_current_node("other-vm") == "beagle-0"
+    assert a.broker.get_current_node("other-node") == "node-c"
+    assert a.pools.list_desktops("pool")[0]["node"] == b.name
+    assert a.pools.list_active_sessions()[0]["user_id"] == "alice"
+    assert not b.broker.list_sessions()
+    with b.migration():
+        assert a.broker.get_current_node("pool:297") == b.name
+    assert a.pools.list_desktops("pool")[0]["node"] == a.name
+    assert a.broker.get_current_node("pool:297") == a.name
+    events = a.broker.list_handover_events(session_id="pool:297")
+    assert len(events) == len({e["migration_id"] for e in events}) == 2
+    assert {e["kind"] for e in events} == {"vm_migration"}
+    assert {e["target_node"] for e in events} == {a.name, b.name}
+
+
+def test_session_route_only_changes_after_confirmed_persistent_domain(hosts):
+    a, b = hosts
+    _session(a)
+    with pytest.raises(RuntimeError, match="move failed"), a.migration():
+        raise RuntimeError("move failed")
+    assert a.broker.get_current_node("pool:297") == "beagle-0"
+    b.persistent = False
+    with pytest.raises(RuntimeError, match="Waiting for its persistent domain"), a.migration():
+        pass
+    assert not a.broker.list_handover_events()
+    b.persistent = True
+    a.new_service()._recover()
+    assert a.broker.get_current_node("pool:297") == b.name
+    assert len(a.broker.list_handover_events()) == 1
+
+
+def test_broker_write_failure_retries_without_duplicating_handover(hosts):
+    a, b = hosts
+    _session(a)
+    a.service.confirm_location = Mock(side_effect=OSError("disk full"))
+    with pytest.raises(OSError), a.migration():
+        pass
+    assert not a.provider.departure(VMID)["forwarded"]
+    assert a.broker.get_current_node("pool:297") == "beagle-0"
+    a.service = a.new_service()
+    a.service._recover()
+    assert a.provider.departure(VMID)["forwarded"]
+    b.drop_finish = True
+    with pytest.raises(RuntimeError, match="confirmation is pending"), b.migration():
+        pass
+    assert a.broker.get_current_node("pool:297") == a.name
+    b.drop_finish = False
+    b.new_service()._recover()
+    assert len(a.broker.list_handover_events()) == 2
 
 
 def test_recover_after_virsh_finished_before_source_metadata_write(hosts):
