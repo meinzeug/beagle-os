@@ -869,3 +869,110 @@ Auf beiden installierten Rechnern bestätigte das Manifest Slot A und
 Version 8.3.23. Für die Abnahme waren Xorg, Openbox und die geprüfte
 Clientdatei erforderlich. Die Testverwaltung stellt keinen Videostream
 bereit. Die Streaming-Prüfung mit echter Bildübertragung erfolgt separat.
+
+### Aktualisierung und Rückkehr mit unverändertem Updater
+
+Die aus dem Linux-Installationsstick 8.3.22 installierte Platte blieb für
+alle drei Starts dieselbe. Nur im Arbeitsspeicher der Test-VM wurde der
+abgesicherte Update-Kanal des Labors für diesen Versuch freigegeben.
+Auf dem Medium waren Updates zunächst deaktiviert. Weder der Updater noch
+die Startdateien wurden von Hand ausgetauscht.
+
+| Stand am 13. Dezember, UTC | Firmware | Kernelparameter | Bestätigtes System |
+|---|---|---|---|
+| 04:09:23 | UEFI | `live-media-path=/live/a` | 8.3.22, Slot A |
+| 05:28:33 | BIOS | `live-media-path=/live/b` | 8.3.23, Slot B |
+| 05:47:04 | UEFI | `live-media-path=/live/a` | 8.3.22, Slot A |
+
+Der erste Download brach nach 900 Sekunden bei 785 301 504 von
+1 111 495 381 Bytes ab. Die Gegenstelle protokollierte die Fortsetzung ab
+genau diesem Offset. Der Updater prüfte das Paket und schrieb Slot B.
+Vor jedem Ausschalten stimmten der nächste Startslot und der Link
+`/live/current` überein. Nach jedem Wechsel wurde die Installation
+automatisch bestätigt. Im laufenden System stimmten Build-Version,
+Kernelparameter, Installationsmanifest und Slot überein. Das vorherige
+Manifest gehörte jeweils zum anderen Slot. Beide Felder `pending_reboot`
+und `pending_confirm` waren anschließend `false`. Xorg und Openbox liefen
+bei jedem Start ohne angeschlossenes Installationsmedium.
+
+In 8.3.23 löste die nicht erreichbare Stream-Gegenstelle trotz vorhandener
+Clientprogramme noch `health-failed` aus. Der folgende Rollback wurde für
+den Test bewusst angefordert. Er erfolgte nicht automatisch.
+
+### USB-Skripte und Zustandsmeldung in 8.3.24
+
+Die [Testversion aus `cdd0314`](https://github.com/meinzeug/beagle-os/actions/runs/49067037401)
+enthält den überarbeiteten Gesundheitscheck. Der SHA-256-Abgleich auf
+dem Hetzner-Host umfasste das Archiv aus der CI, die Bootdateien und die
+im SquashFS enthaltenen Prüf-, Anmelde- und Updateprogramme.
+
+| Datei | SHA-256 |
+|---|---|
+| Thinclient-ISO | `559d5bba293761a0f71899ed5a86472854365cd52947e2993caebfb154eb14be` |
+| USB-Paket | `2eb3e1e74ebe2f8c0fde8ccc3d8eeb2d1135fde365fc152e63b400764d5993ec` |
+| Windows-VHD, Installation | `61c24460bbece776983cdd04c387d25f09005a1c28cf52f78b7ee4bc43bf7c4c` |
+| Windows-VHD, Live | `92d529ca01c65c1a4a50ed2ab40f6d21bb7e4115b5a4f385cb1f010dbedf42f4` |
+
+Die Shell-Skripte beschrieben je ein simuliertes 8-GiB-USB-Gerät.
+Der erneute Lesezugriff nach dem Einbinden bestand für Live um 05:08:04
+UTC und für Installation um 05:09:53 UTC. Der
+[Windows-Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49068473159)
+verwendete Windows PowerShell 5.1 und DiskPart auf Windows Server 2025.
+Beide VHDs waren verschlüsselt übertragen worden. Nach dem Entschlüsseln
+stimmten die Dateihashes, der FAT-Inhalt und das zugeordnete VM-Profil.
+QEMU erhielt die konvertierten Abbilder als USB-Massenspeicher.
+
+| Quelle und Firmware | Installation fertig | Desktop am 13. Dezember, UTC | Eingebundenes Startmedium |
+|---|---|---|---|
+| Windows-Installer, UEFI | 05:14:04 | 05:21:03, BIOS | `/dev/vda2`, ext4 |
+| Windows-Live, BIOS | entfällt | 05:29:07, BIOS | `/dev/sda1`, FAT32 |
+| Linux-Installer, BIOS | 05:40:53 | 05:48:03, UEFI | `/dev/vda2`, ext4 |
+| Linux-Live, UEFI | entfällt | 05:56:04, UEFI | `/dev/sda1`, FAT32 |
+
+Jeder der vier Clients erhielt HTTP 201 für die Anmeldung und HTTP 200
+für den gerätegebundenen Abgleich. Der Test-Broker lieferte absichtlich
+kein Stream-Ziel. Nach dem Abschluss des Gesundheitschecks meldeten alle
+vier Clients `broker session unreachable` und beide Clientprogramme als
+vorhanden. `health_failure` und `rollback_recommended` waren `false`.
+Bei den Installationen blieb der Updatezustand `current`, beim Live-Betrieb
+war die automatische Aktualisierung deaktiviert.
+
+### Autologin und Geräteverwaltung
+
+Der Windows-Live-Stick meldete trotz Xorg und Openbox den Autologin als
+inaktiv. Der Desktop startete über die Beagle-Anpassung von
+`getty@tty1.service`. Die alte Prüfung fragte nur `beagle-autologin.service`
+ab. Nach dem unveränderten Start wurde `99eb5af` im Arbeitsspeicher
+dieser Test-VM geprüft. Die Restart-Funktion des Geräteskripts ersetzte
+die Xorg- und Openbox-Prozesse, die alte Xorg-PID war verschwunden und
+die Prüfung meldete `active`. Dieser Versuch rief die Funktion lokal auf.
+
+Auf dem physischen Thinclient von VM100 blieb der Prozess des laufenden
+Streams bei der Aktualisierung der flüchtigen Laufzeitdateien unverändert.
+Am 13. Dezember gegen 05:43 UTC bestätigte auch der bei srv1 gespeicherte
+Bericht den aktiven Autologin, die vorhandene Laufzeit und die
+Erreichbarkeit beider Ziele. Auf eine Meldung `skipped-streaming` folgte
+nach `ed54ed1` wieder `ready`. Zwei Regressionstests reproduzieren das
+falsche Erkennen von GeForce NOW anhand eines Dateinamens in einem
+Prozessargument oder eines ähnlich benannten Programms. Der physische
+Rechner lief weiter von Slot A mit 8.3.20. Der Test ersetzt keinen
+Kaltstart des physischen Gerätes mit neuem Medium.
+
+### Installation von der ISO 8.3.24 mit getrenntem Profil
+
+Für diese beiden Installationen war die ISO selbst das Startmedium. Das
+Menü `Load VM profile from USB` las das VM-Profil von einem separaten
+FAT-Datenträger ein. Der UEFI-Installer startete ohne Netzwerkkarte.
+Beide Installationen liefen nach der Bestätigung von `/dev/vda` zu Ende.
+Danach entfernte der Test sämtliche Installations- und Profilmedien und
+startete den Rechner mit der installierten Platte und Netzwerkkarte neu.
+
+| Quelle und Firmware | Profil | Installation fertig | Desktop am 13. Dezember, UTC |
+|---|---|---|---|
+| ISO als USB, UEFI | Shell | 05:55:54 | 06:02:34 |
+| ISO als DVD, BIOS | PowerShell | 06:04:09 | 06:10:48 |
+
+Beide Tests bestätigten `/dev/vda2` mit ext4, Slot A, Version 8.3.24,
+Xorg und Openbox. Auch hier führte der fehlende Stream beim Test-Broker
+zu einem Verbindungshinweis. Der Updatezustand blieb `current` ohne
+Gesundheitsfehler oder Rollback-Empfehlung.
