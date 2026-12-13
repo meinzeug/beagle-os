@@ -896,7 +896,8 @@ else
       exit 1
     fi
   fi
-  apt-get install -y --allow-downgrades "\$tmpdir/beagle-stream-server.deb"
+  # The verified package may have the same Debian version as the installed one.
+  apt-get install -y --allow-downgrades --reinstall "\$tmpdir/beagle-stream-server.deb"
 fi
 install -d -m 0755 /etc/beagle
 cat > /etc/beagle/stream-runtime.env <<RUNTIMEENV
@@ -917,6 +918,15 @@ fi
 configure_system_locale
 configure_keyboard_layout
 install_google_chrome
+
+if [[ "\$DESKTOP_ID" == plasma* || "\$DESKTOP_SESSION" == plasma ]]; then
+  # The stock five-second limit can expire on the first cold launch after installation.
+  install -d -m 0755 /etc/systemd/user/plasma-krunner.service.d
+  cat > /etc/systemd/user/plasma-krunner.service.d/60-beagle-start.conf <<'KRUNNER'
+[Service]
+TimeoutStartSec=30s
+KRUNNER
+fi
 
 install -d -m 0755 /etc/lightdm/lightdm.conf.d
 rm -f /etc/lightdm/lightdm.conf.d/60-pve-thin-client.conf

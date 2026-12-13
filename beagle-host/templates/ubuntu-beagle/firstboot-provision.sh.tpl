@@ -1010,6 +1010,12 @@ configure_plasma_profile() {
   local look_and_feel="org.kde.breeze.desktop"
 
   [[ "$DESKTOP_ID" == plasma* ]] || return 0
+  # The stock five-second limit can expire on the first cold launch after installation.
+  install -d -m 0755 /etc/systemd/user/plasma-krunner.service.d
+  cat > /etc/systemd/user/plasma-krunner.service.d/60-beagle-start.conf <<'KRUNNER'
+[Service]
+TimeoutStartSec=30s
+KRUNNER
   if [[ "$DESKTOP_THEME_VARIANT" == "cyberpunk" ]]; then
     look_and_feel="org.kde.breezedark.desktop"
   fi
@@ -2088,7 +2094,8 @@ if [[ ! -f "$DONE_FILE" ]]; then
       exit 1
     fi
   fi
-  apt_retry apt-get install -y --no-install-recommends "$TMPDIR_WORK/beagle-stream-server.deb"
+  # Commit-specific packages can share a Debian version. Always install the verified bytes.
+  apt_retry apt-get install -y --no-install-recommends --reinstall "$TMPDIR_WORK/beagle-stream-server.deb"
   repair_interrupted_dpkg
   write_stream_runtime_status "$stream_runtime_variant" "$stream_runtime_package_url"
   if [[ -x /usr/bin/beagle-stream-server ]]; then

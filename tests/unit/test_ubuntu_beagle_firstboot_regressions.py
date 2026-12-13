@@ -24,7 +24,7 @@ def test_firstboot_repairs_dpkg_after_each_desktop_install_phase() -> None:
     assert "fonts-hack-ttf\n  repair_interrupted_dpkg\n  if [[ -n \"$DESKTOP_PACKAGES\" ]]; then" in script
     assert "apt_retry apt-get install -y --fix-missing --no-install-recommends ${DESKTOP_PACKAGES}\n    repair_interrupted_dpkg" in script
     assert "apt_retry apt-get install -y --fix-missing --no-install-recommends ${SOFTWARE_PACKAGES}\n    repair_interrupted_dpkg" in script
-    assert "apt_retry apt-get install -y --no-install-recommends \"$TMPDIR_WORK/beagle-stream-server.deb\"\n  repair_interrupted_dpkg" in script
+    assert "apt_retry apt-get install -y --no-install-recommends --reinstall \"$TMPDIR_WORK/beagle-stream-server.deb\"\n  repair_interrupted_dpkg" in script
 
 
 def test_firstboot_installs_guest_agent_before_heavy_desktop_payload() -> None:

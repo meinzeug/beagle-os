@@ -159,3 +159,16 @@ def test_invalid_manager_pin_cannot_replace_broker_configuration(tmp_path, inval
     result = run_reconfigure_env(tmp_path, "--beagle-manager-pinned-pubkey", invalid)
     assert result.returncode != 0
     assert target.read_text() == "unchanged\n"
+
+
+def test_plasma_startup_budget_and_same_version_server_repair(tmp_path):
+    install = render_seed(tmp_path, "customer", "$6$synthetic")
+    script = install["user-data"]["write_files"][0]["content"]
+    repair = RECONFIGURE.read_text()
+    for guest in (script, repair):
+        assert "/etc/systemd/user/plasma-krunner.service.d/60-beagle-start.conf" in guest
+        assert "[Service]\nTimeoutStartSec=30s\n" in guest
+        install_line, = [line for line in guest.splitlines()
+                         if "apt-get install" in line and "beagle-stream-server.deb" in line]
+        assert "--reinstall" in install_line
+        assert guest.index("Checksum mismatch for beagle-stream-server package") < guest.index(install_line)
