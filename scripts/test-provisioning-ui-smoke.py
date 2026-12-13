@@ -344,8 +344,10 @@ def _check_login_while_host_busy(browser, args: argparse.Namespace) -> None:
         expect(page.locator("#auth-modal")).to_be_hidden()
         expect(page.locator("#auth-password")).to_have_value("")
         assert me_calls == 0 and len(pending) == 1
+        state.vms[1]["status"] = state.vms[1]["profile"]["status"] = "installing"
         pending.pop().fulfill(json={"vms": state.vms})
         expect(page.locator("#stat-vms")).to_have_text("2")
+        expect(page.locator("#stat-vms-meta")).to_have_text("1 laufend · 1 wird installiert")
         assert "GET /cluster/status" not in state.seen_api_calls
         page.click("#avatar-toggle")
         expect(page.locator("#session-chip")).to_have_text("operator")
@@ -424,6 +426,7 @@ def run(args: argparse.Namespace) -> int:
             )
 
         expect(page.locator("#stat-vms")).to_have_text("2")
+        expect(page.locator("#stat-vms-meta")).to_have_text("1 laufend · 1 gestoppt")
         expect(page.locator("#host-cpu-value")).to_have_text("10 %")
         expect(page.locator("#host-memory-value")).to_have_text("Keine Daten")
         expect(page.locator("#host-memory")).to_be_hidden()

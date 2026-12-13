@@ -64,6 +64,28 @@ export function renderManagerStatus(online, detail) {
   text('stat-manager-meta', detail);
 }
 
+function machineSummary(profiles) {
+  const counts = { running: 0, stopped: 0, installing: 0, paused: 0, failed: 0, other: 0 };
+  for (const vm of profiles) {
+    switch (String(vm.status || '').trim().toLowerCase()) {
+      case 'running': counts.running++; break;
+      case 'stopped': case 'shut off': counts.stopped++; break;
+      case 'installing': counts.installing++; break;
+      case 'paused': case 'suspended': counts.paused++; break;
+      case 'failed': case 'error': counts.failed++; break;
+      default: counts.other++;
+    }
+  }
+  return [
+    counts.running && counts.running + ' laufend',
+    counts.stopped && counts.stopped + ' gestoppt',
+    counts.installing && (counts.installing === 1 ? '1 wird installiert' : counts.installing + ' werden installiert'),
+    counts.paused && counts.paused + ' pausiert',
+    counts.failed && counts.failed + ' mit Fehler',
+    counts.other && counts.other + ' mit anderem Status'
+  ].filter(Boolean).join(' · ') || 'Keine VMs';
+}
+
 export function renderOverview() {
   const health = state.healthPayload || {};
   const overview = state.virtualizationOverview;
@@ -89,10 +111,8 @@ export function renderOverview() {
   showUsage('memory', node?.mem, node?.maxmem, true);
   showUsage('storage', storage?.used, storage?.total, true);
 
-  const running = profiles.filter(vm => vm.status === 'running').length;
-  const stopped = profiles.filter(vm => vm.status === 'stopped' || vm.status === 'shut off').length;
   text('stat-vms', state.inventoryUnavailable ? '–' : profiles.length);
-  text('stat-vms-meta', state.inventoryUnavailable ? 'Inventar nicht verfügbar' : running + ' laufend · ' + stopped + ' gestoppt');
+  text('stat-vms-meta', state.inventoryUnavailable ? 'Inventar nicht verfügbar' : machineSummary(profiles));
   text('stat-endpoints', health.endpoint_count ?? '–');
   const lastReport = state.endpointReports.reduce((latest, report) => {
     const time = Date.parse(report.reported_at || report.updated_at);
