@@ -16,6 +16,7 @@ Neue Eintraege benoetigen Code-Review-Genehmigung.
 | 9 | `scripts/ops/reset-srv1-admin-password.sh` | ~72 | Lokales Admin-Reset-Skript gegen die lokale Control-Plane auf `https://localhost`. | Cleanup: nur fuer Wartung auf dem Zielhost; mittelfristig durch signierte lokale CA absichern. |
 | 10 | `scripts/test-streaming-quality-smoke.py` | ~234 | Guest-exec Loopback-Smoke gegen Beagle Stream Server auf `127.0.0.1` mit self-signed TLS. | Cleanup: sobald Beagle Stream Server intern signiert ist, `--insecure` entfernen. |
 | 11 | `scripts/configure-beagle-stream-server-guest.sh` | ~1087 | Guard/Health-Checks gegen lokalen Beagle Stream Server API-Loopback auf `127.0.0.1` mit self-signed TLS. | Cleanup: sobald der Guest-API-Pfad auf interne CA oder Pubkey-Pinning migriert ist, `-k` entfernen. |
+| 12 | `beagle-host/bin/beagle-guest-updater` | `curl_json` | Der Gast akzeptiert selbstsignierte Manager nur mit expliziter Freigabe und fest hinterlegtem Schlüssel. Ohne Pin gilt die normale Zertifikatsprüfung. | Bei zentraler CA-Verteilung Freigabe abschalten. Der Integrationstest prüft korrekte, fehlende und falsche Pins. |
 
 ## Hinweis zur CI-Pruefung
 

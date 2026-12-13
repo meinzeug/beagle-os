@@ -529,6 +529,65 @@ repair_interrupted_dpkg() {
   [[ -z "${audit_output//[[:space:]]/}" ]]
 }
 
+ensure_desktop_snap_content() {
+  # Ubuntu's transitional deb can be configured even after snapd loses a
+  # download. A listed application with an unconnected runtime cannot start.
+  local app="$1" snap_root="${2:-/snap}" wrappers="${3:-/usr/bin}"
+  local meta="$snap_root/$app/current/meta/snap.yaml"
+  local attempt provider requirements connections plug failed
+  case "$app" in thunderbird|firefox) ;; *) return 1 ;; esac
+  if [[ ! -r "$meta" && -x "$wrappers/$app" && "$(readlink -f "$wrappers/$app")" != /usr/bin/snap ]] &&
+     ! grep -qF "/snap/bin/$app" "$wrappers/$app"; then
+    return 0  # Native deb installation.
+  fi
+  for attempt in 1 2 3 4; do
+    if [[ ! -r "$meta" ]]; then
+      snap install "$app" || true
+    fi
+    if [[ -r "$meta" ]]; then
+      requirements="$(python3 - "$meta" <<'PY'
+import re
+import sys
+import yaml
+
+with open(sys.argv[1], encoding="utf-8") as file:
+    plugs = yaml.safe_load(file).get("plugs") or {}
+for name, plug in plugs.items():
+    if not isinstance(plug, dict) or plug.get("interface") != "content" or not plug.get("default-provider"):
+        continue
+    provider = plug["default-provider"].partition(":")[0]
+    if not all(re.fullmatch(r"[a-z0-9][a-z0-9-]*", value) for value in (name, provider)):
+        sys.exit("Invalid snap content declaration")
+    print(name, provider)
+PY
+)" || return 1
+      [[ -n "$requirements" ]] || return 0
+      failed=0
+      while IFS= read -r provider; do
+        if [[ ! -r "$snap_root/$provider/current/meta/snap.yaml" ]]; then
+          snap install "$provider" || failed=1
+        fi
+      done < <(awk '{print $2}' <<<"$requirements" | sort -u)
+      if [[ "$failed" == 0 ]] && connections="$(LC_ALL=C snap connections "$app")"; then
+        while read -r plug provider; do
+          if ! awk -v plug="$app:$plug" '$1 ~ /^content/ && $2==plug && $3!="" && $3!="-" {connected=1}
+                END {exit !connected}' <<<"$connections"; then
+            printf 'Missing snap content for %s (%s)\n' "$app" "$plug" >&2
+            failed=1
+          fi
+        done <<<"$requirements"
+        [[ "$failed" == 0 ]] && return 0
+      fi
+    fi
+    if (( attempt < 4 )); then
+      sleep $((attempt * 5))
+      ensure_dns_resolution || true
+    fi
+  done
+  printf 'Unable to provision the required snap runtime for %s\n' "$app" >&2
+  return 1
+}
+
 configure_system_locale() {
   local locale="${IDENTITY_LOCALE:-de_DE.UTF-8}"
   local language="${IDENTITY_LANGUAGE:-de_DE:de}"
@@ -957,6 +1016,7 @@ configure_plasma_profile() {
     "/home/$GUEST_USER/.config" \
     "/home/$GUEST_USER/.config/autostart" \
     "/home/$GUEST_USER/.local/bin" \
+    "/home/$GUEST_USER/.local/share" \
     "/home/$GUEST_USER/.local/state/beagle" \
     "/home/$GUEST_USER/.local/share/color-schemes"
 
@@ -1940,6 +2000,7 @@ if [[ ! -f "$DONE_FILE" ]]; then
   report_progress system
   apt_retry apt-get install -y --fix-missing --no-install-recommends \
     qemu-guest-agent \
+    python3-yaml \
     linux-generic linux-tools-generic \
     ffmpeg v4l2loopback-dkms v4l2loopback-utils \
     openssh-server \
@@ -1977,6 +2038,11 @@ if [[ ! -f "$DONE_FILE" ]]; then
   if [[ -n "$SOFTWARE_PACKAGES" ]]; then
     apt_retry apt-get install -y --fix-missing --no-install-recommends ${SOFTWARE_PACKAGES}
     repair_interrupted_dpkg
+    for desktop_snap in thunderbird firefox; do
+      if [[ " $SOFTWARE_PACKAGES " == *" $desktop_snap "* ]]; then
+        ensure_desktop_snap_content "$desktop_snap"
+      fi
+    done
   fi
   configure_flatpak_flathub
   resolve_desktop_session
@@ -2885,7 +2951,9 @@ if ! command -v pactl >/dev/null 2>&1; then
   exit 0
 fi
 
-bridge_source="$(pactl list short sources 2>/dev/null | awk '$2 == "beagle_tc_microphone" {print $2; exit}')"
+# The timer may run before the first user audio session has started.
+sources="$(pactl list short sources 2>/dev/null)" || exit 0
+bridge_source="$(awk '$2 == "beagle_tc_microphone" {print $2; exit}' <<<"$sources")"
 if [[ -n "$bridge_source" ]]; then
   pactl set-default-source "$bridge_source" >/dev/null 2>&1 || true
   pactl set-source-mute "$bridge_source" 0 >/dev/null 2>&1 || true
@@ -2893,7 +2961,7 @@ if [[ -n "$bridge_source" ]]; then
   exit 0
 fi
 
-source_name="$(pactl list short sources 2>/dev/null | awk '$2 ~ /^alsa_input\.usb-/ && $2 !~ /\.monitor$/ {print $2; exit}')"
+source_name="$(awk '$2 ~ /^alsa_input\.usb-/ && $2 !~ /\.monitor$/ {print $2; exit}' <<<"$sources")"
 if [[ -z "$source_name" ]]; then
   exit 0
 fi

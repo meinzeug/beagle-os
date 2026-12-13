@@ -1496,3 +1496,114 @@ def test_manual_boot_cannot_confirm_or_overwrite_a_different_selected_slot(ab_me
             action({})
     assert c.load_json(c.STATUS_FILE, {}) == status
     assert c.linked_slot(tmp_path / "live/current") == "a"
+
+
+def test_guest_actions_on_a_self_signed_host_require_the_provisioned_pin(tmp_path, monkeypatch):
+    import base64
+    import hashlib
+    import json
+    import ssl
+    import subprocess
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    guest = _load_guest_updater_module()
+    key, cert = tmp_path / "key.pem", tmp_path / "cert.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+    public = subprocess.check_output(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"])
+    pin = "sha256//" + base64.b64encode(hashlib.sha256(public).digest()).decode()
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append((self.headers.get("Authorization"), json.loads(data)))
+            response = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, *_):
+            pass
+
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert, key)
+    real_run = subprocess.run
+
+    def inspect_args(argv, **kwargs):
+        assert all("test-credential" not in arg for arg in argv)
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(guest.subprocess, "run", inspect_args)
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        url = f"https://127.0.0.1:{server.server_port}/check-in"
+        config = {"BEAGLE_ENDPOINT_TOKEN": "test-credential", "BEAGLE_MANAGER_ALLOW_INSECURE_TLS": "1"}
+        try:
+            with pytest.raises(RuntimeError, match="exit 60"):
+                guest.curl_json(config, "POST", url)
+            config["BEAGLE_MANAGER_PINNED_PUBKEY"] = "sha256//" + base64.b64encode(bytes(32)).decode()
+            with pytest.raises(RuntimeError, match="exit 90"):
+                guest.curl_json(config, "POST", url)
+            config["BEAGLE_MANAGER_PINNED_PUBKEY"] = pin
+            with pytest.raises(RuntimeError, match="exit 60"):
+                guest.curl_json({**config, "BEAGLE_MANAGER_ALLOW_INSECURE_TLS": "0"}, "POST", url)
+            assert requests == []
+            assert guest.curl_json(config, "POST", url, {"vmid": 299}) == {"ok": True}
+            assert requests == [("Bearer test-credential", {"vmid": 299})]
+        finally:
+            server.shutdown()
+            worker.join(timeout=3)
+
+
+def test_desktop_update_action_poll_does_not_replace_an_os_update_failure(tmp_path, monkeypatch):
+    agent = _load_guest_updater_module()
+    monkeypatch.setattr(agent, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(agent, "VERSION_FILE", tmp_path / "version")
+    monkeypatch.setattr(agent, "load_env", lambda *args: {"BEAGLE_GUEST_VERSION": "8.3.20"})
+    monkeypatch.setattr(agent, "check_in", lambda _: {})
+    monkeypatch.setattr(sys, "argv", ["guest-updater", "poll-actions"])
+    agent.status_payload({}, state="error", last_error="profile failed")
+    monkeypatch.setattr(agent, "pull_actions", lambda _: (_ for _ in ()).throw(RuntimeError("connection closed")))
+    assert agent.main() == 1
+    failure = agent.load_json(agent.STATUS_FILE, {})
+    assert failure["last_error"] == "profile failed"
+    assert failure["last_action_poll_error"] == "connection closed"
+    monkeypatch.setattr(agent, "pull_actions", lambda _: [])
+    assert agent.main() == 0
+    restored = agent.load_json(agent.STATUS_FILE, {})
+    assert restored["state"] == "error" and restored["last_error"] == "profile failed"
+    assert restored["last_action_poll_at"] and not restored["last_action_poll_error"]
+
+
+def test_desktop_update_keeps_concurrent_status_and_poll_writes(tmp_path, monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    agent = _load_guest_updater_module()
+    monkeypatch.setattr(agent, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(agent, "VERSION_FILE", tmp_path / "version")
+    original_load = agent.load_json
+
+    def slow_load(*args):
+        data = original_load(*args)
+        time.sleep(0.01)
+        return data
+
+    monkeypatch.setattr(agent, "load_json", slow_load)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        writers = [pool.submit(agent.status_payload, {"BEAGLE_GUEST_VERSION": "8.3.20"}, **{f"field{n}": n})
+                   for n in range(12)]
+        for writer in writers:
+            writer.result(timeout=3)
+    status = original_load(agent.STATUS_FILE, {})
+    assert all(status.get(f"field{n}") == n for n in range(12))
+    assert status["current_version"] == "8.3.20"
+    assert not list(tmp_path.glob("*.tmp"))

@@ -101,3 +101,111 @@ download() { echo attempt; return 100; }
     proc = subprocess.run(["bash", "-c", script], check=False, capture_output=True, text=True, timeout=4)
     assert proc.stdout.splitlines() == ["attempt"] * 4
     assert proc.returncode == 100
+
+
+@pytest.mark.parametrize("scenario", [
+    "native", "wrapper", "download", "disconnected", "missing", "no_default", "invalid", "no_connections",
+])
+def test_firstboot_requires_only_the_selected_app_snap_runtimes(tmp_path, scenario):
+    template = (TEMPLATES / "firstboot-provision.sh.tpl").read_text()
+    function = template[template.index("ensure_desktop_snap_content() {"):template.index("configure_system_locale() {")]
+    assert template.index('ensure_desktop_snap_content "$desktop_snap"') < template.index("\n  configure_flatpak_flathub\n")
+    assert "python3-yaml" in template
+    wrapper = tmp_path / "thunderbird"
+    wrapper.write_text("#!/bin/sh\n" + ("exit 0\n" if scenario == "native" else "exec /snap/bin/thunderbird\n"))
+    wrapper.chmod(0o755)
+    root = tmp_path / "snap"
+    meta = root / "thunderbird/current/meta/snap.yaml"
+    plugs = {
+        "gpu-2404": {"interface": "content", "default-provider": "mesa-2404:gpu-2404"},
+        "gtk": {"interface": "content", "default-provider": "gtk-common-themes"},
+        "icon": {"interface": "content", "default-provider": "gtk-common-themes"},
+        "optional": {"interface": "content"},
+        "network": None,
+    }
+    if scenario == "no_default":
+        plugs = {"optional": plugs["optional"]}
+    elif scenario == "invalid":
+        plugs["bad"] = {"interface": "content", "default-provider": "-x"}
+    source = tmp_path / "app.yml"
+    source.write_text(yaml.safe_dump({"plugs": plugs}))
+    if scenario not in {"native", "wrapper"}:
+        meta.parent.mkdir(parents=True)
+        meta.write_bytes(source.read_bytes())
+    # No real Snap commands, sleeps or DNS changes on the test machine.
+    script = r"""
+set -eu -o pipefail
+sleep() { :; }
+ensure_dns_resolution() { :; }
+snap() {
+  echo "$*" >>"$WORK/calls"
+  case "$1" in
+    install)
+      if [[ "$SCENARIO" == "download" && "$2" == "mesa-2404" && ! -e "$WORK/failed" ]]; then
+        touch "$WORK/failed"
+        return 2
+      fi
+      mkdir -p "$WORK/snap/$2/current/meta"
+      cp "$WORK/app.yml" "$WORK/snap/$2/current/meta/snap.yaml";;
+    connections)
+      [[ "$SCENARIO" != "no_connections" ]] || return 2
+      echo 'content[gtk] thunderbird:gtk gtk-common-themes:gtk -'
+      echo 'content[icon] thunderbird:icon gtk-common-themes:icon -'
+      echo 'content[optional] thunderbird:optional - -'
+      echo 'content[gpu-2404] other:gpu-2404 mesa-2404:gpu-2404 -'
+      if [[ "$SCENARIO" == "disconnected" ]]; then
+        echo 'content[gpu-2404] thunderbird:gpu-2404 - -'
+      elif [[ "$SCENARIO" != "missing" ]]; then
+        echo 'content[gpu-2404] thunderbird:gpu-2404 mesa-2404:gpu-2404 -'
+      fi;;
+    *) return 3;;
+  esac
+}
+""" + function + '\nensure_desktop_snap_content thunderbird "$WORK/snap" "$WORK"\n'
+    result = subprocess.run(["bash", "-c", script], env=dict(os.environ, WORK=str(tmp_path), SCENARIO=scenario),
+                            capture_output=True, timeout=8, text=True)
+    calls = (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").exists() else []
+    if scenario in {"disconnected", "missing", "no_connections"}:
+        assert result.returncode == 1
+        assert calls.count("connections thunderbird") == 4
+        assert "Unable to provision" in result.stderr
+    elif scenario == "invalid":
+        assert result.returncode != 0 and not calls
+        assert "Invalid snap" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        if scenario in {"native", "no_default"}:
+            assert not calls
+        else:
+            assert calls.count("install thunderbird") == int(scenario == "wrapper")
+            assert calls.count("install mesa-2404") == (2 if scenario == "download" else 1)
+            assert calls.count("install gtk-common-themes") == 1
+            assert calls[-1] == "connections thunderbird"
+
+
+@pytest.mark.parametrize("scenario", ["no_session", "bridge", "physical", "monitor_only"])
+def test_microphone_timer_survives_login_and_prefers_the_remote_source(tmp_path, scenario):
+    template = (TEMPLATES / "firstboot-provision.sh.tpl").read_text()
+    direct = (TEMPLATES.parents[2] / "scripts/configure-beagle-stream-server-guest.sh").read_text()
+    script = template.split("beagle-normalize-usb-microphones <<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    repair = direct.split("beagle-normalize-usb-microphones <<'MICNORM'\n", 1)[1].split("\nMICNORM\n", 1)[0]
+    assert repair.replace(r"\$", "$") == script
+    pactl = tmp_path / "pactl"
+    pactl.write_text("""#!/bin/sh
+echo "$*" >> "$CALLS"
+if test "$1" = list; then
+  test "$SCENARIO" != no_session || exit 1
+  echo '1 alsa_input.usb-bad.monitor'
+  if test "$SCENARIO" != monitor_only; then echo '2 alsa_input.usb-good'; fi
+  if test "$SCENARIO" = bridge; then echo '3 beagle_tc_microphone'; fi
+fi
+""")
+    pactl.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = dict(PATH=f"{tmp_path}:/bin:/usr/bin", CALLS=str(calls), SCENARIO=scenario)
+    subprocess.run(["bash", "-c", script], env=env, check=True, timeout=4)
+    expected = ["list short sources"]
+    if scenario in {"bridge", "physical"}:
+        name, volume = ("beagle_tc_microphone", "100%") if scenario == "bridge" else ("alsa_input.usb-good", "250%")
+        expected += [f"set-default-source {name}", f"set-source-mute {name} 0", f"set-source-volume {name} {volume}"]
+    assert calls.read_text().splitlines() == expected

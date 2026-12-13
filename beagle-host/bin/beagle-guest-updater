@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import ipaddress
 import json
 import os
@@ -59,9 +60,15 @@ def load_json(path: Path, default):
 
 def write_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
-    tmp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    tmp_path.replace(path)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
+        tmp_path = Path(tmp.name)
+        try:
+            json.dump(payload, tmp, indent=2, sort_keys=True)
+            tmp.write("\n")
+            tmp.flush()
+            tmp_path.replace(path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
 
 def config_value(config: dict[str, str], key: str, default: str = "") -> str:
@@ -103,29 +110,33 @@ def curl_json(config: dict[str, str], method: str, url: str, payload: dict | Non
     token = config_value(config, "BEAGLE_ENDPOINT_TOKEN") or config_value(config, "BEAGLE_MANAGER_TOKEN")
     if not token:
         raise RuntimeError("BEAGLE_ENDPOINT_TOKEN missing")
+    if "\r" in token or "\n" in token:
+        raise RuntimeError("Invalid endpoint credential")
     command = [
         "curl",
+        "--disable",
         "-fsS",
         "--connect-timeout",
         "10",
         "--max-time",
         "120",
         "-H",
-        f"Authorization: Bearer {token}",
+        "@-",
         "-H",
         "Content-Type: application/json",
     ]
     pinned_pubkey = config_value(config, "BEAGLE_MANAGER_PINNED_PUBKEY")
     if pinned_pubkey:
         command.extend(["--pinnedpubkey", pinned_pubkey])
-    elif url.startswith("https://") and config_value(config, "BEAGLE_MANAGER_ALLOW_INSECURE_TLS", "1") == "1":
-        command.append("-k")
+        if url.startswith("https://") and config_value(config, "BEAGLE_MANAGER_ALLOW_INSECURE_TLS", "0") == "1":
+            # tls-bypass-allowlist: self-signed host with the provisioned public key pin.
+            command.append("--insecure")
     if method.upper() == "POST":
         command.extend(["-X", "POST", "--data-binary", json.dumps(payload or {})])
     command.append(url)
-    completed = subprocess.run(command, capture_output=True, text=True)
+    completed = subprocess.run(command, input=f"Authorization: Bearer {token}\n", capture_output=True, text=True)
     if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "request failed").strip().splitlines()[-1:]
+        detail = (completed.stderr or completed.stdout or "request failed").strip().splitlines()[:1]
         raise RuntimeError(
             f"HTTP {method.upper()} {url.split('?', 1)[0]} failed with exit {completed.returncode}: "
             f"{detail[0] if detail else 'request failed'}"
@@ -136,18 +147,21 @@ def curl_json(config: dict[str, str], method: str, url: str, payload: dict | Non
 
 
 def status_payload(config: dict[str, str], **updates) -> dict:
-    status = load_json(STATUS_FILE, {})
-    if not isinstance(status, dict):
-        status = {}
-    status.setdefault("client", CLIENT_TYPE)
-    status.setdefault("client_version", AGENT_VERSION)
-    status.setdefault("current_version", current_version(config))
-    status.update(updates)
-    status["client"] = CLIENT_TYPE
-    status["client_version"] = AGENT_VERSION
-    status["updated_at"] = utcnow()
-    write_json(STATUS_FILE, status)
-    return status
+    # The 30-second action timer, update scan and desktop can run at once.
+    # Lock only the read/modify/write cycle, never network or package work.
+    STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with STATUS_FILE.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        status = load_json(STATUS_FILE, {})
+        if not isinstance(status, dict):
+            status = {}
+        status.setdefault("current_version", current_version(config))
+        status.update(updates)
+        status["client"] = CLIENT_TYPE
+        status["client_version"] = AGENT_VERSION
+        status["updated_at"] = utcnow()
+        write_json(STATUS_FILE, status)
+        return status
 
 
 def update_feed(config: dict[str, str]) -> dict:
@@ -666,7 +680,7 @@ def poll_actions(config: dict[str, str]) -> dict:
     for action in actions:
         if isinstance(action, dict):
             handle_action(config, action)
-    return status_payload(config, last_action_poll_at=utcnow())
+    return status_payload(config, last_action_poll_at=utcnow(), last_action_poll_error="")
 
 
 def print_json(payload: dict) -> None:
@@ -733,7 +747,10 @@ def main() -> int:
             print_json(status_payload(config))
         return 0
     except Exception as exc:
-        status_payload(config, state="error", last_error=str(exc), pending_reboot=Path("/var/run/reboot-required").exists())
+        if args.command == "poll-actions":
+            status_payload(config, last_action_poll_error=str(exc))
+        else:
+            status_payload(config, state="error", last_error=str(exc), pending_reboot=Path("/var/run/reboot-required").exists())
         print(f"beagle-guest-updater: {exc}", file=sys.stderr)
         return 1
 
