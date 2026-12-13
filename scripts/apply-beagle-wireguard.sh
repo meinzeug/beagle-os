@@ -5,20 +5,6 @@ CONFIG_DIR="${BEAGLE_CONFIG_DIR:-/etc/beagle}"
 MANAGER_ENV_FILE="${BEAGLE_MANAGER_ENV_FILE:-$CONFIG_DIR/beagle-manager.env}"
 HOST_ENV_FILE="${BEAGLE_HOST_ENV_FILE:-$CONFIG_DIR/host.env}"
 WG_STATE_DIR="${BEAGLE_WIREGUARD_STATE_DIR:-$CONFIG_DIR/wireguard}"
-WG_IFACE="${BEAGLE_WIREGUARD_INTERFACE:-wg-beagle}"
-WG_PORT="${BEAGLE_WIREGUARD_PORT:-51820}"
-WG_SUBNET="${BEAGLE_WIREGUARD_SUBNET:-10.88.0.0/16}"
-WG_ADDRESS="${BEAGLE_WIREGUARD_ADDRESS:-10.88.0.1/16}"
-WG_CONF="${BEAGLE_WIREGUARD_CONF:-/etc/wireguard/${WG_IFACE}.conf}"
-WG_MTU="${BEAGLE_WIREGUARD_MTU:-1280}"
-WG_NFT_FILE="${BEAGLE_WIREGUARD_NFT_FILE:-$CONFIG_DIR/beagle-wireguard.nft}"
-WG_NFT_TABLE="${BEAGLE_WIREGUARD_NFT_TABLE:-beagle_wireguard_nat}"
-WG_CLIENT_DNS="${BEAGLE_WIREGUARD_CLIENT_DNS:-1.1.1.1}"
-WG_ALLOWED_IPS="${BEAGLE_WIREGUARD_ALLOWED_IPS:-10.88.0.0/16,192.168.123.0/24}"
-WG_VM_BRIDGE_CIDRS="${BEAGLE_WIREGUARD_VM_BRIDGE_CIDRS:-192.168.123.0/24,192.168.122.0/24}"
-WG_MESH_STATE_FILE="${BEAGLE_WIREGUARD_MESH_STATE_FILE:-/var/lib/beagle/beagle-manager/wireguard-mesh/mesh-state.json}"
-WG_UPLINK_IFACE="${BEAGLE_WIREGUARD_UPLINK_IFACE:-}"
-WG_PUBLIC_HOST="${BEAGLE_WIREGUARD_PUBLIC_HOST:-}"
 ACTION="${1:---enable}"
 
 source_env_file() {
@@ -33,7 +19,11 @@ write_env_key() {
   local file="$1"
   local key="$2"
   local value="$3"
-  local tmp dir
+  local tmp dir assignment
+  printf -v assignment '%s=%q' "$key" "$value"
+  if [[ -f "$file" ]] && grep -Fxq -- "$assignment" "$file"; then
+    return 0
+  fi
   dir="$(dirname "$file")"
   install -d -m 0755 "$dir"
   tmp="$(mktemp -p "$dir" .beagle-env-XXXXXXXX)"
@@ -310,6 +300,8 @@ enable_wireguard() {
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_ENABLED" "1"
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_INTERFACE" "$WG_IFACE"
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_PORT" "$WG_PORT"
+  write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_ADDRESS" "$WG_ADDRESS"
+  write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_MTU" "$WG_MTU"
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_SUBNET" "$WG_SUBNET"
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_CLIENT_DNS" "$WG_CLIENT_DNS"
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_ALLOWED_IPS" "$WG_ALLOWED_IPS"
@@ -318,7 +310,7 @@ enable_wireguard() {
 }
 
 disable_wireguard() {
-  systemctl stop "wg-quick@${WG_IFACE}" >/dev/null 2>&1 || true
+  systemctl disable --now "wg-quick@${WG_IFACE}" >/dev/null 2>&1 || true
   nft delete table ip "$WG_NFT_TABLE" >/dev/null 2>&1 || true
   write_env_key "$MANAGER_ENV_FILE" "BEAGLE_WIREGUARD_ENABLED" "0"
 }
@@ -331,27 +323,76 @@ status_wireguard() {
   fi
 }
 
+case "$ACTION" in
+  --enable|enable|--reconcile|--disable|disable)
+    install -d -m 0700 "$WG_STATE_DIR"
+    exec 8>"$WG_STATE_DIR/apply.lock"
+    flock -x 8
+    ;;
+esac
+
+gateway_settings() {
+  WG_IFACE="${BEAGLE_WIREGUARD_INTERFACE:-wg-beagle}"
+  WG_PORT="${BEAGLE_WIREGUARD_PORT:-51820}"
+  WG_SUBNET="${BEAGLE_WIREGUARD_SUBNET:-10.88.0.0/16}"
+  WG_ADDRESS="${BEAGLE_WIREGUARD_ADDRESS:-10.88.0.1/16}"
+  WG_CONF="${BEAGLE_WIREGUARD_CONF:-/etc/wireguard/${WG_IFACE}.conf}"
+  WG_MTU="${BEAGLE_WIREGUARD_MTU:-1280}"
+  WG_NFT_FILE="${BEAGLE_WIREGUARD_NFT_FILE:-$CONFIG_DIR/beagle-wireguard.nft}"
+  WG_NFT_TABLE="${BEAGLE_WIREGUARD_NFT_TABLE:-beagle_wireguard_nat}"
+  WG_CLIENT_DNS="${BEAGLE_WIREGUARD_CLIENT_DNS:-1.1.1.1}"
+  WG_ALLOWED_IPS="${BEAGLE_WIREGUARD_ALLOWED_IPS:-10.88.0.0/16,192.168.123.0/24}"
+  WG_VM_BRIDGE_CIDRS="${BEAGLE_WIREGUARD_VM_BRIDGE_CIDRS:-192.168.123.0/24,192.168.122.0/24}"
+  WG_MESH_STATE_FILE="${BEAGLE_WIREGUARD_MESH_STATE_FILE:-/var/lib/beagle/beagle-manager/wireguard-mesh/mesh-state.json}"
+  WG_UPLINK_IFACE="${BEAGLE_WIREGUARD_UPLINK_IFACE:-}"
+  WG_PUBLIC_HOST="${BEAGLE_WIREGUARD_PUBLIC_HOST:-}"
+}
+
+# An explicit enable accepts operator overrides. A boot or peer update must
+# instead use the address, interface and port persisted by the last setup.
+if [[ "$ACTION" == --enable || "$ACTION" == enable ]]; then
+  gateway_settings
+fi
 source_env_file "$HOST_ENV_FILE"
 source_env_file "$MANAGER_ENV_FILE"
+if [[ "$ACTION" != --enable && "$ACTION" != enable ]]; then
+  gateway_settings
+fi
 
 case "$ACTION" in
-  --enable|enable)
-    install -d -m 0700 "$WG_STATE_DIR"
-    exec 8>"$WG_STATE_DIR/apply.lock"
-    flock -x 8
+  --enable|enable|--reconcile)
+    pending="$CONFIG_DIR/wireguard-firstboot.pending"
+    if [[ "$ACTION" == --reconcile ]]; then
+      # On reboot, restore forwarding for an existing gateway. Only the
+      # offline installer may request initialization without a prior setting.
+      case "${BEAGLE_WIREGUARD_ENABLED:-}" in
+        1|true|yes|on) ;;
+        0|false|no|off)
+          rm -f -- "$pending"
+          exit 0
+          ;;
+        "") [[ -f "$pending" ]] || exit 0 ;;
+        *) echo "Invalid gateway setting" >&2; exit 1 ;;
+      esac
+    fi
     enable_wireguard
+    if [[ "$ACTION" == --reconcile && -f "$pending" ]]; then
+      # The offline nftables file predates the gateway and lacks its UDP
+      # listener. Only rebuild that initial baseline, never on a peer change.
+      if [[ "$(cat "$pending")" == 1 ]]; then
+        PVE_DCV_CONFIG_DIR="$CONFIG_DIR" "$(dirname "$0")/apply-beagle-firewall.sh" --enable
+      fi
+      rm -f -- "$pending"
+    fi
     ;;
   --disable|disable)
-    install -d -m 0700 "$WG_STATE_DIR"
-    exec 8>"$WG_STATE_DIR/apply.lock"
-    flock -x 8
     disable_wireguard
     ;;
   --status|status)
     status_wireguard
     ;;
   *)
-    echo "Usage: $0 [--enable|--disable|--status]" >&2
+    echo "Usage: $0 [--enable|--disable|--reconcile|--status]" >&2
     exit 2
     ;;
 esac

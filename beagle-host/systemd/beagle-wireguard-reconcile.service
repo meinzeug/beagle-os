@@ -1,14 +1,19 @@
 [Unit]
-Description=Reconcile Beagle WireGuard peers
-After=network-online.target
+Description=Restore the Beagle WireGuard gateway and reconcile peers
+After=network-online.target nftables.service libvirtd.service beagle-libvirt-firstboot.service
 Wants=network-online.target
+Before=beagle-control-plane.service
 
 [Service]
 Type=oneshot
-ExecStart=__INSTALL_DIR__/scripts/apply-beagle-wireguard.sh --enable
+ExecStart=__INSTALL_DIR__/scripts/apply-beagle-wireguard.sh --reconcile
 ExecStartPost=__INSTALL_DIR__/beagle-host/bin/beagle-rental-network
-EnvironmentFile=-/etc/beagle/host.env
+EnvironmentFile=-__CONFIG_DIR__/host.env
+Environment=BEAGLE_CONFIG_DIR=__CONFIG_DIR__
 User=root
 Group=root
 UMask=0077
 NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

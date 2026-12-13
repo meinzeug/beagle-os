@@ -1011,6 +1011,9 @@ if [[ "$BEAGLE_HOST_PROVIDER" == "beagle" ]]; then
     configure_libvirt_resources
   elif [[ "${BEAGLE_IN_CHROOT_INSTALL:-0}" == "1" ]]; then
     touch "$CONFIG_DIR/libvirt-firstboot.pending"
+    # Generate the gateway identity on the installed host, once its real
+    # uplink and guest bridge exist. Preserve the installer firewall choice.
+    normalize_bool_flag "$BEAGLE_FIREWALL_DEFAULT_ENABLED" > "$CONFIG_DIR/wireguard-firstboot.pending"
     systemctl enable beagle-libvirt-firstboot.service
   else
     echo "Skipping libvirt network/storage bootstrap during offline/chroot install" >&2
@@ -1183,6 +1186,7 @@ else
   systemctl stop "$BEAGLE_PUBLIC_STREAM_TIMER" "$BEAGLE_PUBLIC_STREAM_SERVICE" 2>/dev/null || true
 fi
 systemctl enable "$BEAGLE_WIREGUARD_RECONCILE_PATH" 2>/dev/null || true
+systemctl enable "$BEAGLE_WIREGUARD_RECONCILE_SERVICE"
 if [[ "$BEAGLE_HOST_PROVIDER" == "beagle" ]]; then
   systemctl enable "$BEAGLE_NOVNC_PROXY_SERVICE" 2>/dev/null || true
   systemctl start "$BEAGLE_NOVNC_PROXY_SERVICE" 2>/dev/null || true
@@ -1190,6 +1194,20 @@ else
   systemctl disable "$BEAGLE_NOVNC_PROXY_SERVICE" 2>/dev/null || true
   systemctl stop "$BEAGLE_NOVNC_PROXY_SERVICE" 2>/dev/null || true
 fi
+# The manager reads its gateway settings only when its process starts.
+if can_manage_libvirt_system; then
+  systemctl enable --now beagle-rental-network.service beagle-rental-network.path
+  if [[ -x "$INSTALL_DIR/scripts/apply-beagle-wireguard.sh" ]]; then
+    gateway_action=--enable
+    if [[ -n "$(read_env_value "$BEAGLE_CONTROL_ENV_FILE" BEAGLE_WIREGUARD_ENABLED || true)" ]]; then
+      # Restore the existing configuration, including an explicit opt-out.
+      gateway_action=--reconcile
+    fi
+    BEAGLE_CONFIG_DIR="$CONFIG_DIR" "$INSTALL_DIR/scripts/apply-beagle-wireguard.sh" "$gateway_action" ||
+      echo "Warning: Beagle WireGuard gateway could not be applied" >&2
+  fi
+fi
+
 start_units=("$TIMER_NAME" "$BEAGLE_CONTROL_SERVICE" "$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE" "$BEAGLE_WIREGUARD_RECONCILE_PATH")
 if [[ "${BEAGLE_PUBLIC_STREAMS_ENABLED:-0}" =~ ^(1|true|yes|on)$ ]]; then
   start_units+=("$BEAGLE_PUBLIC_STREAM_TIMER" "$BEAGLE_PUBLIC_STREAM_SERVICE")
@@ -1205,18 +1223,6 @@ if has_ui_reapply_units; then
   systemctl start "${start_units[@]}" 2>/dev/null || true
 else
   systemctl start "${start_units[@]}" 2>/dev/null || true
-fi
-
-if can_manage_libvirt_system; then
-  systemctl enable --now beagle-rental-network.service beagle-rental-network.path
-fi
-
-if [[ -x "$INSTALL_DIR/scripts/apply-beagle-wireguard.sh" ]]; then
-  if can_manage_libvirt_system; then
-    "$INSTALL_DIR/scripts/apply-beagle-wireguard.sh" --enable || echo "Warning: Beagle WireGuard gateway could not be applied" >&2
-  else
-    echo "Warning: Beagle WireGuard gateway was not applied because root networking privileges are unavailable" >&2
-  fi
 fi
 
 if [[ -x "$INSTALL_DIR/scripts/apply-beagle-firewall.sh" ]]; then

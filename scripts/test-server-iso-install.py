@@ -172,12 +172,30 @@ lines = Path('/etc/beagle/beagle-manager.env').read_text().splitlines()
 callback = next(line.partition('=')[2].strip(chr(34) + chr(39)) for line in lines if line.startswith('BEAGLE_INTERNAL_CALLBACK_HOST='))
 assert callback == gateway
 assert not Path('/etc/beagle/libvirt-firstboot.pending').exists()
+assert not Path('/etc/beagle/wireguard-firstboot.pending').exists()
+assert subprocess.check_output(['systemctl', 'is-enabled', 'beagle-wireguard-reconcile.service'],
+                               text=True).strip() == 'enabled'
+# Check what the running manager received. An environment file written after
+# the API started would leave the first enrolled thin client without a route.
+pid = int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'beagle-control-plane.service']))
+assert pid > 1
+env = dict(entry.split(b'=', 1) for entry in Path(f'/proc/{pid}/environ').read_bytes().split(bytes([0])) if b'=' in entry)
+assert env.get(b'BEAGLE_WIREGUARD_ENABLED') == b'1'
+iface = env[b'BEAGLE_WIREGUARD_INTERFACE'].decode()
+port = subprocess.check_output(['wg', 'show', iface, 'listen-port']).strip()
+assert port == env[b'BEAGLE_WIREGUARD_PORT'] and int(port) > 0
+assert env[b'BEAGLE_WIREGUARD_SERVER_ENDPOINT'].endswith(b':' + port)
+assert env[b'BEAGLE_WIREGUARD_SERVER_PUBLIC_KEY'] == subprocess.check_output(['wg', 'show', iface, 'public-key']).strip()
+guard = subprocess.check_output(['nft', '-nn', 'list', 'table', 'inet', 'beagle_guard'])
+assert b'udp dport ' + port + b' ' in guard
+assert b'masquerade' in subprocess.check_output(['nft', 'list', 'table', 'ip', 'beagle_wireguard_nat'])
 """)
     network = subprocess.run([*ssh[:-1], network_check], input=password + "\n", capture_output=True,
                              text=True, env=env, timeout=45)
     if network.returncode:
-        raise RuntimeError(f"First-boot guest network, pool or callback check failed ({network.returncode})")
+        raise RuntimeError(f"First-boot guest network, pool, callback or WireGuard check failed ({network.returncode})")
     print("First-boot guest network, local storage pool and callback gateway verified", flush=True)
+    print("WireGuard verified in the running API, kernel and firewall", flush=True)
     if not full_check:
         return
     for attempt in range(1, 4):

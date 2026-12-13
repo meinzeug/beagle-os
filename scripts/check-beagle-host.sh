@@ -559,6 +559,40 @@ check_installimage_bootstrap() {
   return 1
 }
 
+check_beagle_wireguard() {
+  local iface="${BEAGLE_WIREGUARD_INTERFACE:-wg-beagle}"
+  local port="${BEAGLE_WIREGUARD_PORT:-51820}"
+  local endpoint="${BEAGLE_WIREGUARD_SERVER_ENDPOINT:-}"
+  local rules nat
+  if [[ -f "$CONFIG_DIR/wireguard-firstboot.pending" ]]; then
+    echo "ERR vpn   WireGuard setup is still pending"
+  elif [[ "${BEAGLE_WIREGUARD_ENABLED:-}" =~ ^(0|false|no|off)$ ]]; then
+    echo "SKIP vpn  WireGuard is explicitly disabled"
+    return 0
+  elif [[ ! "${BEAGLE_WIREGUARD_ENABLED:-}" =~ ^(1|true|yes|on)$ ]]; then
+    echo "ERR vpn   WireGuard gateway is not configured"
+  elif [[ ! "$port" =~ ^[0-9]{1,5}$ || "$endpoint" != ?*:"$port" ||
+          "$(wg show "$iface" listen-port 2>/dev/null || true)" != "$port" ]]; then
+    echo "ERR vpn   WireGuard listener does not match the advertised endpoint"
+  elif [[ -z "${BEAGLE_WIREGUARD_SERVER_PUBLIC_KEY:-}" ||
+          "$(wg show "$iface" public-key 2>/dev/null || true)" != "$BEAGLE_WIREGUARD_SERVER_PUBLIC_KEY" ]]; then
+    echo "ERR vpn   WireGuard server identity mismatch"
+  else
+    rules="$(nft -nn list table inet beagle_guard 2>/dev/null || true)"
+    nat="$(nft -nn list table ip "${BEAGLE_WIREGUARD_NFT_TABLE:-beagle_wireguard_nat}" 2>/dev/null || true)"
+    if ! grep -Eq "udp dport $port .*accept" <<<"$rules" ||
+       ! grep -Fq "iifname \"$iface\" accept" <<<"$rules"; then
+      echo "ERR vpn   WireGuard listener or forwarding missing from the host firewall"
+    elif ! grep -F 'oifname' <<<"$nat" | grep -q 'masquerade'; then
+      echo "ERR vpn   WireGuard source NAT is missing"
+    else
+      echo "OK  vpn   WireGuard identity, listener, forwarding and source NAT verified"
+      return 0
+    fi
+  fi
+  record_failure
+}
+
 check_beagle_firewall() {
   local rules=""
   local nft_service=""
@@ -658,6 +692,7 @@ check_service_active "beagle-control-plane"
 if [[ "$(host_provider_kind)" == "beagle" ]]; then
   check_service_active "nginx"
   check_local_control_plane_health
+  check_beagle_wireguard
   check_endpoint_media
   check_http "${HOST_ORIGIN_URL}/beagle-api/healthz" "" "GET"
 else
