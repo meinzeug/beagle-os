@@ -193,7 +193,7 @@ any_source_newer_than() {
 populate_live_rootfs_stage_from_repo() {
   local rootfs_stage="$1"
   local rsync_chown="${2:-0}"
-  local android_usb_extender
+  local android_usb_extender script_path unit_path
   local -a rsync_args
 
   rsync_args=(-a --delete)
@@ -205,44 +205,44 @@ populate_live_rootfs_stage_from_repo() {
     "$rootfs_stage/usr/local/lib/pve-thin-client/runtime" \
     "$rootfs_stage/usr/local/lib/pve-thin-client/installer" \
     "$rootfs_stage/usr/local/lib/pve-thin-client/usb" \
-    "$rootfs_stage/usr/local/lib/pve-thin-client/templates"
+    "$rootfs_stage/usr/local/lib/pve-thin-client/templates" || return 1
 
   rsync "${rsync_args[@]}" \
     "$ROOT_DIR/thin-client-assistant/runtime/" \
-    "$rootfs_stage/usr/local/lib/pve-thin-client/runtime/"
+    "$rootfs_stage/usr/local/lib/pve-thin-client/runtime/" || return 1
   rsync "${rsync_args[@]}" \
     "$ROOT_DIR/thin-client-assistant/installer/" \
-    "$rootfs_stage/usr/local/lib/pve-thin-client/installer/"
+    "$rootfs_stage/usr/local/lib/pve-thin-client/installer/" || return 1
   rsync "${rsync_args[@]}" \
     "$ROOT_DIR/thin-client-assistant/usb/" \
-    "$rootfs_stage/usr/local/lib/pve-thin-client/usb/"
+    "$rootfs_stage/usr/local/lib/pve-thin-client/usb/" || return 1
   rsync "${rsync_args[@]}" \
     "$ROOT_DIR/thin-client-assistant/templates/" \
-    "$rootfs_stage/usr/local/lib/pve-thin-client/templates/"
+    "$rootfs_stage/usr/local/lib/pve-thin-client/templates/" || return 1
 
   install -D -m 0755 \
     "$ROOT_DIR/scripts/lib/trace-guard.sh" \
-    "$rootfs_stage/usr/local/lib/scripts/lib/trace-guard.sh"
+    "$rootfs_stage/usr/local/lib/scripts/lib/trace-guard.sh" || return 1
   install -D -m 0644 \
     "$ROOT_DIR/thin-client-assistant/systemd/beagle-thin-client-prepare.service" \
-    "$rootfs_stage/etc/systemd/system/beagle-thin-client-prepare.service"
+    "$rootfs_stage/etc/systemd/system/beagle-thin-client-prepare.service" || return 1
   install -D -m 0644 \
     "$ROOT_DIR/thin-client-assistant/systemd/pve-thin-client-prepare.service" \
-    "$rootfs_stage/etc/systemd/system/pve-thin-client-prepare.service"
+    "$rootfs_stage/etc/systemd/system/pve-thin-client-prepare.service" || return 1
   install -D -m 0644 \
     "$ROOT_DIR/thin-client-assistant/systemd/pve-thin-client-network-menu.service" \
-    "$rootfs_stage/etc/systemd/system/pve-thin-client-network-menu.service"
+    "$rootfs_stage/etc/systemd/system/pve-thin-client-network-menu.service" || return 1
   install -D -m 0755 \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/sbin/beagle-runtime-heartbeat" \
-    "$rootfs_stage/usr/local/sbin/beagle-runtime-heartbeat"
+    "$rootfs_stage/usr/local/sbin/beagle-runtime-heartbeat" || return 1
   install -D -m 0755 \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/sbin/beagle-live-medium-prepare" \
-    "$rootfs_stage/usr/local/sbin/beagle-live-medium-prepare"
+    "$rootfs_stage/usr/local/sbin/beagle-live-medium-prepare" || return 1
   install -D -m 0755 \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/sbin/beagle-ssh-hostkeys-prepare" \
-    "$rootfs_stage/usr/local/sbin/beagle-ssh-hostkeys-prepare"
-  android_usb_extender="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")"
-  bash "$ROOT_DIR/scripts/lib/stage-android-usb.sh" "$rootfs_stage" "$android_usb_extender"
+    "$rootfs_stage/usr/local/sbin/beagle-ssh-hostkeys-prepare" || return 1
+  android_usb_extender="$(bash "$ROOT_DIR/scripts/ensure-beagle-usbip-extender.sh")" || return 1
+  bash "$ROOT_DIR/scripts/lib/stage-android-usb.sh" "$rootfs_stage" "$android_usb_extender" || return 1
   for unit_path in \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-live-medium.service" \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/etc/systemd/system/beagle-netbridge-agent.service" \
@@ -253,14 +253,14 @@ populate_live_rootfs_stage_from_repo() {
     "$ROOT_DIR/beagle-os/overlay/etc/systemd/system/beagle-update-scan.service" \
     "$ROOT_DIR/beagle-os/overlay/etc/systemd/system/beagle-update-confirm.service"
   do
-    install -D -m 0644 "$unit_path" "$rootfs_stage/etc/systemd/system/$(basename "$unit_path")"
+    install -D -m 0644 "$unit_path" "$rootfs_stage/etc/systemd/system/$(basename "$unit_path")" || return 1
   done
   install -D -m 0755 \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/bin/beagle-netbridge-agent" \
-    "$rootfs_stage/usr/local/bin/beagle-netbridge-agent"
-  install -d -m 0755 "$rootfs_stage/etc/systemd/system/multi-user.target.wants"
+    "$rootfs_stage/usr/local/bin/beagle-netbridge-agent" || return 1
+  install -d -m 0755 "$rootfs_stage/etc/systemd/system/multi-user.target.wants" || return 1
   ln -sfn /etc/systemd/system/beagle-netbridge-agent.service \
-    "$rootfs_stage/etc/systemd/system/multi-user.target.wants/beagle-netbridge-agent.service"
+    "$rootfs_stage/etc/systemd/system/multi-user.target.wants/beagle-netbridge-agent.service" || return 1
   for script_path in \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-endpoint-report" \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-endpoint-dispatch" \
@@ -270,7 +270,7 @@ populate_live_rootfs_stage_from_repo() {
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-egress-apply" \
     "$ROOT_DIR/beagle-os/overlay/usr/local/sbin/beagle-update-client"
   do
-    install -D -m 0755 "$script_path" "$rootfs_stage/usr/local/sbin/$(basename "$script_path")"
+    install -D -m 0755 "$script_path" "$rootfs_stage/usr/local/sbin/$(basename "$script_path")" || return 1
   done
 }
 
@@ -370,19 +370,7 @@ cleanup_rootfs_stage() {
   rm -rf "${rootfs_stage:-}"
 }
 
-cleanup_tmpstage() {
-  rm -rf "${tmpstage:-}"
-}
-
-cleanup_tmproot_tmpstage() {
-  rm -rf "${tmproot:-}" "${tmpstage:-}"
-}
-
-cleanup_tmpcheck() {
-  rm -rf "${tmpcheck:-}"
-}
-
-refresh_live_rootfs_from_repo_overlay() {
+refresh_live_rootfs_from_repo_overlay() (
   local squashfs_path="$1"
   local rootfs_mount="" overlay_stage="" exclude_file="" pseudo_file="" mounted=0
 
@@ -390,39 +378,32 @@ refresh_live_rootfs_from_repo_overlay() {
   command -v umount >/dev/null 2>&1 || return 1
   command -v stat >/dev/null 2>&1 || return 1
 
-  rootfs_mount="$(mktemp -d)"
-  overlay_stage="$(mktemp -d)"
-  exclude_file="$(mktemp)"
-  pseudo_file="$(mktemp)"
-  trap 'cleanup_live_rootfs_overlay' RETURN
+  trap 'cleanup_live_rootfs_overlay' EXIT
+  rootfs_mount="$(mktemp -d)" || return 1
+  overlay_stage="$(mktemp -d)" || return 1
+  exclude_file="$(mktemp)" || return 1
+  pseudo_file="$(mktemp)" || return 1
 
   if ! run_maybe_sudo mount -o loop,ro "$squashfs_path" "$rootfs_mount"; then
-    trap - RETURN
-    cleanup_live_rootfs_overlay
     return 1
   fi
   mounted=1
   # A repository overlay cannot undo dpkg diversions in an older image.
   # Use the writable staging path for those images instead.
   if ! python3 "$ROOT_DIR/scripts/lib/finalize_thinclient_rootfs.py" --check "$rootfs_mount"; then
-    trap - RETURN
-    cleanup_live_rootfs_overlay
     return 1
   fi
 
-  populate_live_rootfs_stage_from_repo "$overlay_stage" 0
-  write_live_rootfs_overlay_defs "$overlay_stage" "$exclude_file" "$pseudo_file"
+  populate_live_rootfs_stage_from_repo "$overlay_stage" 0 || return 1
+  write_live_rootfs_overlay_defs "$overlay_stage" "$exclude_file" "$pseudo_file" || return 1
 
-  run_maybe_sudo mksquashfs "$rootfs_mount" "${squashfs_path}.new" -comp xz -noappend -ef "$exclude_file" -pf "$pseudo_file" >/dev/null
-  run_maybe_sudo umount "$rootfs_mount"
+  run_maybe_sudo mksquashfs "$rootfs_mount" "${squashfs_path}.new" -comp xz -noappend -ef "$exclude_file" -pf "$pseudo_file" >/dev/null || return 1
+  run_maybe_sudo umount "$rootfs_mount" || return 1
   mounted=0
   mv "${squashfs_path}.new" "$squashfs_path"
+)
 
-  trap - RETURN
-  cleanup_live_rootfs_overlay
-}
-
-refresh_live_rootfs_from_repo() {
+refresh_live_rootfs_from_repo() (
   local squashfs_path="$1"
   local rootfs_stage=""
 
@@ -444,19 +425,16 @@ refresh_live_rootfs_from_repo() {
     return 1
   }
 
-  rootfs_stage="$(mktemp -d)"
-  trap 'cleanup_rootfs_stage' RETURN
+  rootfs_stage="$(mktemp -d)" || return 1
+  trap 'cleanup_rootfs_stage' EXIT
 
   unsquashfs -d "$rootfs_stage" "$squashfs_path" >/dev/null || return 1
-  populate_live_rootfs_stage_from_repo "$rootfs_stage" 1
+  populate_live_rootfs_stage_from_repo "$rootfs_stage" 1 || return 1
   python3 "$ROOT_DIR/scripts/lib/finalize_thinclient_rootfs.py" "$rootfs_stage" || return 1
 
-  mksquashfs "$rootfs_stage" "${squashfs_path}.new" -comp xz -noappend >/dev/null
+  mksquashfs "$rootfs_stage" "${squashfs_path}.new" -comp xz -noappend >/dev/null || return 1
   mv "${squashfs_path}.new" "$squashfs_path"
-
-  trap - RETURN
-  cleanup_rootfs_stage
-}
+)
 
 local_live_assets_complete() {
   local live_dir="$1"
@@ -467,7 +445,7 @@ local_live_assets_complete() {
   [[ -f "$live_dir/SHA256SUMS" ]] || return 1
 }
 
-rebuild_packaged_payload_from_live_assets() {
+rebuild_packaged_payload_from_live_assets() (
   local reason="${1:-local live assets}"
   local live_src="$DIST_DIR/pve-thin-client-installer/live"
   local payload_versioned="$DIST_DIR/pve-thin-client-usb-payload-v${VERSION}.tar.gz"
@@ -484,80 +462,64 @@ rebuild_packaged_payload_from_live_assets() {
 
   echo "Rebuilding USB payload tarball from local live assets: $reason"
 
-  tmpstage="$(mktemp -d)"
+  tmpstage="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$tmpstage"' EXIT
   live_dir="$tmpstage/dist/pve-thin-client-installer/live"
-  trap 'cleanup_tmpstage' RETURN
+  install -d -m 0755 "$live_dir" || return 1
+  # Preserve the original hashes so that a damaged cache fails verification.
+  rsync -a --chmod=Du+rwx,Fu+rw --delete "$live_src/" "$live_dir/" || return 1
+  beagle_write_usb_payload "$payload_versioned" "$ROOT_DIR" "$tmpstage" || return 1
 
-  install -d -m 0755 "$live_dir"
-  rsync -a --delete "$live_src/" "$live_dir/"
-  (
-    cd "$live_dir"
-    sha256sum vmlinuz initrd.img filesystem.squashfs > SHA256SUMS
-    sha256sum -c SHA256SUMS >/dev/null
-  )
-
-  rm -f "$DIST_DIR"/pve-thin-client-usb-payload-v*.tar.gz "$DIST_DIR"/pve-thin-client-usb-bootstrap-v*.tar.gz
-
-  (
-    cd /
-    beagle_write_tar_gz "$payload_versioned" \
-      -C "$ROOT_DIR" thin-client-assistant \
-      -C "$ROOT_DIR" scripts \
-      -C "$ROOT_DIR" README.md \
-      -C "$ROOT_DIR" LICENSE \
-      -C "$ROOT_DIR" CHANGELOG.md \
-      -C "$ROOT_DIR" VERSION \
-      -C "$tmpstage" "dist/pve-thin-client-installer/live"
-  )
-
-  ln -f "$payload_versioned" "$payload_latest"
-  ln -f "$payload_versioned" "$bootstrap_versioned"
-  ln -f "$payload_latest" "$bootstrap_latest"
-
+  ln -f "$payload_versioned" "$payload_latest" || return 1
+  ln -f "$payload_versioned" "$bootstrap_versioned" || return 1
+  ln -f "$payload_latest" "$bootstrap_latest" || return 1
   echo "USB payload tarball rebuilt from local live assets: $payload_latest"
-  trap - RETURN
-  cleanup_tmpstage
-}
+)
 
 # Build the canonical payload tarball from an already-present installer ISO
 # (e.g. deployed via rsync without running the full thin-client live-build).
 # Called automatically when the payload tarball is missing but the ISO exists.
-ensure_bootstrap_from_deployed_iso() {
+ensure_bootstrap_from_deployed_iso() (
   local iso="$DIST_DIR/beagle-os-installer-amd64.iso"
   local packaged_payload="$DIST_DIR/pve-thin-client-usb-payload-latest.tar.gz"
   local live_src="$DIST_DIR/pve-thin-client-installer/live"
+
+  local repair=0
+  if [[ -f "$packaged_payload" ]] &&
+      ! python3 "$ROOT_DIR/scripts/lib/thinclient_live_cache.py" check-payload "$packaged_payload"; then
+    echo "USB payload verification failed. Trying to recover from verified media." >&2
+    repair=1
+  fi
 
   # If a local live-build output exists, it is the freshest source for the
   # hosted USB payload. Do not let an older deployed ISO or public mirror
   # fallback replace it with stale live assets.
   if local_live_assets_complete "$live_src"; then
-    if [[ ! -f "$packaged_payload" ]]; then
+    if [[ "$repair" == 1 || ! -f "$packaged_payload" ]]; then
       rebuild_packaged_payload_from_live_assets "local live assets before ISO fallback" || return 1
     fi
     return 0
   fi
 
   # Nothing to do if the payload is already present and up-to-date
-  if [[ -f "$packaged_payload" ]] && [[ "$packaged_payload" -nt "$iso" ]]; then
+  if [[ "$repair" == 0 && -f "$packaged_payload" ]] && [[ "$packaged_payload" -nt "$iso" ]]; then
     return 0
   fi
-  # Nothing to do if the ISO is missing
-  [[ -f "$iso" ]] || return 0
+  # Let the normal build path recover when the old payload cannot be used.
+  [[ -f "$iso" ]] || return "$repair"
 
   command -v xorriso >/dev/null 2>&1 || {
     echo "xorriso not found; cannot extract live assets from $iso — skipping payload build" >&2
-    return 0
+    return "$repair"
   }
 
   echo "Building USB payload tarball from deployed ISO: $iso"
 
-  local tmproot="" tmpstage=""
-  tmproot="$(mktemp -d)"
-  tmpstage="$(mktemp -d)"
+  local tmpstage
+  tmpstage="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$tmpstage"' EXIT
   local live_dir="$tmpstage/dist/pve-thin-client-installer/live"
-  mkdir -p "$live_dir"
-
-  trap 'cleanup_tmproot_tmpstage' RETURN
+  mkdir -p "$live_dir" || return 1
 
   xorriso -osirrox on -indev "$iso" \
     -extract /live/vmlinuz          "$live_dir/vmlinuz" \
@@ -566,150 +528,37 @@ ensure_bootstrap_from_deployed_iso() {
     -extract /live/SHA256SUMS       "$live_dir/SHA256SUMS" \
     >/dev/null 2>&1 || {
       echo "Failed to extract live assets from $iso" >&2
-      trap - RETURN
-      cleanup_tmproot_tmpstage
       return 1
     }
 
+  if ! python3 "$ROOT_DIR/scripts/lib/thinclient_live_cache.py" check-live "$live_dir"; then
+    echo "The original live files failed ISO checksum verification." >&2
+    return 1
+  fi
   refresh_live_rootfs_from_repo "$live_dir/filesystem.squashfs" || return 1
-
   (
-    cd "$live_dir"
+    cd "$live_dir" || exit 1
+    chmod u+w SHA256SUMS || exit 1
     sha256sum vmlinuz initrd.img filesystem.squashfs > SHA256SUMS
-  )
+  ) || return 1
 
-  (
-    cd /
-    beagle_write_tar_gz "$packaged_payload" \
-      -C "$ROOT_DIR" thin-client-assistant \
-      -C "$ROOT_DIR" scripts \
-      -C "$ROOT_DIR" docs \
-      -C "$ROOT_DIR" README.md \
-      -C "$ROOT_DIR" LICENSE \
-      -C "$ROOT_DIR" CHANGELOG.md \
-      -C "$ROOT_DIR" VERSION \
-      -C "$tmpstage" "dist/pve-thin-client-installer/live"
-  )
-
-  ln -f "$packaged_payload" "$DIST_DIR/pve-thin-client-usb-bootstrap-latest.tar.gz"
-  rm -f "$DIST_DIR"/pve-thin-client-usb-payload-v*.tar.gz "$DIST_DIR"/pve-thin-client-usb-bootstrap-v*.tar.gz
-
+  beagle_write_usb_payload "$packaged_payload" "$ROOT_DIR" "$tmpstage" || return 1
+  ln -f "$packaged_payload" "$DIST_DIR/pve-thin-client-usb-bootstrap-latest.tar.gz" || return 1
   echo "USB payload tarball built: $packaged_payload"
-  trap - RETURN
-  cleanup_tmproot_tmpstage
-}
+)
 
 recover_packaged_artifacts_from_existing_builds() {
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$GENERIC_INSTALLER" 0755
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$GENERIC_LIVE_USB" 0755
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$DIST_DIR/pve-thin-client-usb-installer-latest.sh" 0755
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$DIST_DIR/pve-thin-client-live-usb-latest.sh" 0755
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$GENERIC_WINDOWS_INSTALLER" 0644
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$GENERIC_WINDOWS_LIVE_USB" 0644
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$DIST_DIR/pve-thin-client-usb-installer-latest.ps1" 0644
-  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$DIST_DIR/pve-thin-client-live-usb-latest.ps1" 0644
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$GENERIC_INSTALLER" 0755 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$GENERIC_LIVE_USB" 0755 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$DIST_DIR/pve-thin-client-usb-installer-latest.sh" 0755 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$DIST_DIR/pve-thin-client-live-usb-latest.sh" 0755 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$GENERIC_WINDOWS_INSTALLER" 0644 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$GENERIC_WINDOWS_LIVE_USB" 0644 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$DIST_DIR/pve-thin-client-usb-installer-latest.ps1" 0644 || return 1
+  copy_if_missing_or_older "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.ps1" "$DIST_DIR/pve-thin-client-live-usb-latest.ps1" 0644 || return 1
 
-  validate_and_repair_payload_assets
   ensure_bootstrap_from_deployed_iso
 }
-
-validate_and_repair_payload_assets() {
-  local packaged_payload="$DIST_DIR/pve-thin-client-usb-payload-latest.tar.gz"
-  local iso="$DIST_DIR/beagle-os-installer-amd64.iso"
-
-  # Nothing to do if payload is missing
-  [[ -f "$packaged_payload" ]] || return 0
-
-  # Check if payload contains required live assets
-  local tmpcheck=""
-  local has_assets=1
-  tmpcheck="$(mktemp -d)"
-  trap 'cleanup_tmpcheck' RETURN
-
-  for required_asset in "dist/pve-thin-client-installer/live/vmlinuz" \
-                        "dist/pve-thin-client-installer/live/initrd.img" \
-                        "dist/pve-thin-client-installer/live/filesystem.squashfs" \
-                        "dist/pve-thin-client-installer/live/SHA256SUMS"; do
-    if ! tar -tzf "$packaged_payload" "$required_asset" >/dev/null 2>&1; then
-      has_assets=0
-      break
-    fi
-  done
-
-  if [[ "$has_assets" -eq 1 ]]; then
-    trap - RETURN
-    cleanup_tmpcheck
-    return 0
-  fi
-  trap - RETURN
-  cleanup_tmpcheck
-
-  # Payload is missing live assets; try to rebuild from ISO.
-  # Not fatal: the rest of the install flow will attempt to download the ISO via
-  # hydrate_packaged_artifacts_from_public_release and then repair the payload on
-  # the next call to recover_packaged_artifacts_from_existing_builds.
-  [[ -f "$iso" ]] || {
-    echo "WARNING: Payload tarball missing live assets and no ISO available for recovery" >&2
-    echo "This will cause live-usb installations to fail. Please rebuild the thin-client installer." >&2
-    return 0
-  }
-
-  command -v xorriso >/dev/null 2>&1 || {
-    echo "WARNING: Cannot extract live assets from $iso — xorriso not found" >&2
-    return 0
-  }
-
-  echo "Repairing payload tarball: extracting live assets from ISO..."
-
-  local tmpstage=""
-  local live_dir=""
-  tmpstage="$(mktemp -d)"
-  live_dir="$tmpstage/dist/pve-thin-client-installer/live"
-  mkdir -p "$live_dir"
-
-  trap 'cleanup_tmpstage' RETURN
-
-  xorriso -osirrox on -indev "$iso" \
-    -extract /live/vmlinuz          "$live_dir/vmlinuz" \
-    -extract /live/initrd.img       "$live_dir/initrd.img" \
-    -extract /live/filesystem.squashfs "$live_dir/filesystem.squashfs" \
-    -extract /live/SHA256SUMS       "$live_dir/SHA256SUMS" \
-    >/dev/null 2>&1 || {
-      echo "ERROR: Failed to extract live assets from $iso for payload repair" >&2
-      trap - RETURN
-      cleanup_tmpstage
-      return 1
-    }
-
-  refresh_live_rootfs_from_repo "$live_dir/filesystem.squashfs" || return 1
-
-  (
-    cd "$live_dir"
-    sha256sum vmlinuz initrd.img filesystem.squashfs > SHA256SUMS
-  )
-
-  # Rebuild payload with extracted assets
-  (
-    cd /
-    beagle_write_tar_gz "$packaged_payload" \
-      -C "$ROOT_DIR" thin-client-assistant \
-      -C "$ROOT_DIR" scripts \
-      -C "$ROOT_DIR" docs \
-      -C "$ROOT_DIR" README.md \
-      -C "$ROOT_DIR" LICENSE \
-      -C "$ROOT_DIR" CHANGELOG.md \
-      -C "$ROOT_DIR" VERSION \
-      -C "$tmpstage" "dist/pve-thin-client-installer/live"
-  )
-
-  ln -f "$packaged_payload" "$DIST_DIR/pve-thin-client-usb-bootstrap-latest.tar.gz"
-  rm -f "$DIST_DIR"/pve-thin-client-usb-payload-v*.tar.gz "$DIST_DIR"/pve-thin-client-usb-bootstrap-v*.tar.gz
-  echo "Payload tarball repaired: $packaged_payload"
-
-  trap - RETURN
-  cleanup_tmpstage
-}
-
 
 download_public_artifact_if_missing() {
   local filename="$1"
@@ -748,6 +597,12 @@ download_public_artifact_if_missing() {
      ! bash "$ROOT_DIR/scripts/check-server-iso-boot.sh" "$tmp_path"; then
     rm -f "$tmp_path"
     echo "Refusing to publish an unbootable server installer." >&2
+    return 1
+  fi
+  if [[ "$filename" == "pve-thin-client-usb-payload-latest.tar.gz" ]] &&
+      ! python3 "$ROOT_DIR/scripts/lib/thinclient_live_cache.py" check-payload "$tmp_path"; then
+    rm -f -- "$tmp_path"
+    echo "Refusing to publish an invalid USB payload from the mirror." >&2
     return 1
   fi
   if ! chmod "$mode" "$tmp_path" || ! mv -fT -- "$tmp_path" "$target_path"; then
@@ -810,7 +665,7 @@ ensure_current_packaged_artifacts() {
   )
   source_revision="$(resolve_source_revision)"
 
-  recover_packaged_artifacts_from_existing_builds
+  recover_packaged_artifacts_from_existing_builds || needs_package=1
 
   if [[ ! -f "$packaged_payload" || ! -f "$packaged_installer" || ! -f "$packaged_live_usb" || ! -f "$packaged_windows_installer" || ! -f "$packaged_windows_live_usb" ]]; then
     needs_package=1
@@ -851,7 +706,7 @@ ensure_current_packaged_artifacts() {
       echo "Local package build failed; attempting to hydrate required artifacts from public release mirror." >&2
       hydrate_packaged_artifacts_from_public_release
       rebuild_packaged_payload_from_live_assets "local package build fallback after mirror hydration" || true
-      recover_packaged_artifacts_from_existing_builds
+      recover_packaged_artifacts_from_existing_builds || return 1
       return 0
     fi
     if [[ "$skip_live" == 1 ]]; then
@@ -862,9 +717,6 @@ ensure_current_packaged_artifacts() {
   fi
 }
 
-# Fast path: if bootstrap is missing but the ISO is already deployed, build it
-# without triggering the expensive full thin-client live-build.
-ensure_bootstrap_from_deployed_iso
 ensure_current_packaged_artifacts
 
 # Publish the installer from the same verified live assets as this host's OTA.

@@ -1,8 +1,11 @@
 import hashlib
 import importlib.util
+import io
 import subprocess
+import tarfile
 from pathlib import Path
 
+import pytest
 
 spec = importlib.util.spec_from_file_location(
     "thinclient_live_cache", Path(__file__).resolve().parents[2] / "scripts/lib/thinclient_live_cache.py"
@@ -26,6 +29,46 @@ def test_manifest_rejects_replaced_payload_and_incomplete_manifest(tmp_path):
     assert not cache.verified_manifest(tmp_path, False)
     manifest.write_text("".join(lines[:-1]))
     assert not cache.verified_manifest(tmp_path, False)
+
+
+def _write_archive(path, fault=""):
+    with tarfile.open(path, "w:gz") as archive:
+        def append(name, content):
+            member = tarfile.TarInfo(f"dist/pve-thin-client-installer/live/{name}")
+            if fault == "link" and name == "vmlinuz":
+                member.type = tarfile.SYMTYPE
+                member.linkname = "/outside"
+                archive.addfile(member)
+                return
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+
+        entries = []
+        for name in sorted(cache.LIVE_FILES):
+            data = name.encode()
+            entries.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+            if name == "initrd.img" and fault == "missing":
+                continue
+            if name == "filesystem.squashfs" and fault == "content":
+                data = b"damaged"
+            append(name, data)
+        if fault == "duplicate":
+            append("vmlinuz", b"vmlinuz")
+        if fault == "manifest":
+            entries.append(entries[0])
+        append("SHA256SUMS", "".join(entries).encode())
+    if fault == "trailer":
+        path.write_bytes(path.read_bytes()[:-4])
+
+
+@pytest.mark.parametrize("fault", ["link", "missing", "content", "duplicate", "manifest", "trailer"])
+def test_archive_requires_a_complete_gzip_and_unique_assets_matching_their_checksums(tmp_path, fault):
+    payload = tmp_path / "usb.tar.gz"
+    _write_archive(payload)
+    assert cache.verified_payload(payload)
+    _write_archive(payload, fault)
+    assert not cache.verified_payload(payload)
+    assert list(tmp_path.iterdir()) == [payload]
 
 
 def test_fingerprint_tracks_image_sources_and_options(tmp_path, monkeypatch):

@@ -267,38 +267,13 @@ source_entries=(
 beagle_write_source_tar_gz "$DIST_DIR/$TARBALL_NAME" "$ROOT_DIR" "$PACKAGE_RUNTIME_DIR" "${source_entries[@]}"
 ln -f "$DIST_DIR/$TARBALL_NAME" "$DIST_DIR/$TARBALL_LATEST_NAME"
 
-install -d -m 0755 "$USB_PAYLOAD_STAGE_DIR/dist/$(basename "$INSTALLER_BUILD_DIR")"
-rsync -a --delete \
-  "$INSTALLER_BUILD_DIR/live/" \
-  "$USB_PAYLOAD_STAGE_DIR/dist/$(basename "$INSTALLER_BUILD_DIR")/live/"
-
-(
-  cd /
-  beagle_write_tar_gz "$DIST_DIR/$USB_PAYLOAD_LATEST_NAME" \
-    -C "$ROOT_DIR" thin-client-assistant \
-    -C "$ROOT_DIR" scripts \
-    -C "$ROOT_DIR" third_party \
-    -C "$ROOT_DIR" README.md \
-    -C "$ROOT_DIR" LICENSE \
-    -C "$ROOT_DIR" CHANGELOG.md \
-    -C "$ROOT_DIR" VERSION \
-    -C "$USB_PAYLOAD_STAGE_DIR" "dist/$(basename "$INSTALLER_BUILD_DIR")/live"
-)
-
-# Validate that USB payload contains required live assets
-# This ensures the installer can boot without downloading a fallback ISO
-PAYLOAD_LIVE_ASSETS_DIR="$USB_PAYLOAD_STAGE_DIR/dist/$(basename "$INSTALLER_BUILD_DIR")/live"
-for required_asset in vmlinuz initrd.img filesystem.squashfs SHA256SUMS; do
-  if [[ ! -f "$PAYLOAD_LIVE_ASSETS_DIR/$required_asset" ]]; then
-    echo "ERROR: USB payload missing required live asset: $required_asset" >&2
-    echo "This indicates the thin-client installer build failed to produce the live ISO assets." >&2
-    echo "Check INSTALLER_BUILD_DIR=$INSTALLER_BUILD_DIR for issues." >&2
-    exit 1
-  fi
-done
-
+payload_live_dir="$USB_PAYLOAD_STAGE_DIR/dist/pve-thin-client-installer/live"
+install -d -m 0755 "$payload_live_dir"
+rsync -a --chmod=Du+rwx,Fu+rw --delete "$INSTALLER_BUILD_DIR/live/" "$payload_live_dir/"
+beagle_write_usb_payload "$DIST_DIR/$USB_PAYLOAD_LATEST_NAME" "$ROOT_DIR" "$USB_PAYLOAD_STAGE_DIR"
 ln -f "$DIST_DIR/$USB_PAYLOAD_LATEST_NAME" "$DIST_DIR/$USB_BOOTSTRAP_LATEST_NAME"
-rm -f "$DIST_DIR"/pve-thin-client-usb-payload-v*.tar.gz "$DIST_DIR"/pve-thin-client-usb-bootstrap-v*.tar.gz
+# The host refresh switches the versioned links after the new payload is ready.
+# Removing them here would interrupt downloads from already issued scripts.
 
 install -m 0755 "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$DIST_DIR/$USB_INSTALLER_NAME"
 install -m 0755 "$ROOT_DIR/thin-client-assistant/usb/pve-thin-client-usb-installer.sh" "$DIST_DIR/$USB_INSTALLER_LATEST_NAME"

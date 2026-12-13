@@ -515,7 +515,7 @@ def test_prepare_host_downloads_rebuilds_payload_after_public_mirror_fallback() 
     assert '--payload-url "$PAYLOAD_VERSIONED_URL"' in prepare_text
     assert '--bootstrap-url "$BOOTSTRAP_VERSIONED_URL"' in prepare_text
     assert 'local live assets before ISO fallback' in prepare_text
-    assert 'if [[ ! -f "$packaged_payload" ]]; then' in prepare_text
+    assert 'if [[ "$repair" == 1 || ! -f "$packaged_payload" ]]; then' in prepare_text
 
 
 def test_beaglestream_launcher_restores_wireguard_peer_without_truncating_base64_padding() -> None:

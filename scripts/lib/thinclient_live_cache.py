@@ -1,16 +1,18 @@
 """Reuse recent live images when only host-side packaging inputs changed."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
 import time
-from datetime import datetime, timezone
+import zlib
+from datetime import UTC, datetime
 from pathlib import Path
-
 
 INPUTS = (
     "VERSION", "thin-client-assistant", "beagle-os/overlay", "beagle-kiosk",
@@ -44,16 +46,61 @@ def fingerprint(root: Path, revision: str) -> str:
         return ""
 
 
+def _checksums(manifest: bytes) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for line in manifest.decode("ascii").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  ([a-z.0-9]+)", line)
+        if not match or match[2] in result:
+            return {}
+        result[match[2]] = match[1]
+    return result if set(result) == LIVE_FILES else {}
+
+
+def verified_payload(path: Path) -> bool:
+    """Read the three boot files and their manifest once, without extracting anything."""
+    prefix = "dist/pve-thin-client-installer/live/"
+    required = LIVE_FILES | {"SHA256SUMS"}
+    seen: set[str] = set()
+    hashes: dict[str, str] = {}
+    manifest = b""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        with gzip.open(path, "rb") as stream:
+            with tarfile.open(fileobj=stream, mode="r|", bufsize=1024 * 1024) as archive:
+                for member in archive:
+                    name = member.name.removeprefix(prefix)
+                    if name not in required or member.name != prefix + name:
+                        continue
+                    if name in seen or not member.isfile() or not member.size:
+                        return False
+                    seen.add(name)
+                    with archive.extractfile(member) as source:
+                        if name == "SHA256SUMS":
+                            if member.size > 4096:
+                                return False
+                            manifest = source.read()
+                        else:
+                            digest = hashlib.sha256()
+                            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                                digest.update(chunk)
+                            hashes[name] = digest.hexdigest()
+            # The tar end marker can precede a missing or damaged gzip trailer.
+            while stream.read(1024 * 1024):
+                pass
+        return seen == required and hashes == _checksums(manifest)
+    except (OSError, EOFError, tarfile.TarError, ValueError, zlib.error):
+        return False
+
+
 def verified_manifest(live: Path, verify_contents: bool) -> str:
     try:
-        manifest = (live / "SHA256SUMS").read_bytes()
-        checksums = {}
-        for line in manifest.decode("ascii").splitlines():
-            match = re.fullmatch(r"([0-9a-f]{64})  ([a-z.0-9]+)", line)
-            if not match or match[2] in checksums:
-                return ""
-            checksums[match[2]] = match[1]
-        if set(checksums) != LIVE_FILES:
+        path = live / "SHA256SUMS"
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+            return ""
+        manifest = path.read_bytes()
+        checksums = _checksums(manifest)
+        if not checksums:
             return ""
         for name, expected in checksums.items():
             path = live / name
@@ -78,6 +125,10 @@ def reusable(stamp: dict, inputs: str, manifest: str, now: float) -> bool:
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "check-payload":
+        return 0 if verified_payload(Path(sys.argv[2])) else 1
+    if len(sys.argv) == 3 and sys.argv[1] == "check-live":
+        return 0 if verified_manifest(Path(sys.argv[2]), True) else 1
     mode, checkout, revision, path, live, verify = sys.argv[1:]
     stamp_path = Path(path)
     try:
@@ -94,7 +145,7 @@ def main() -> int:
         return 2
     updated = {
         "version": (Path(checkout) / "VERSION").read_text().strip(),
-        "source_revision": revision, "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_revision": revision, "generated_at": datetime.now(UTC).isoformat(),
         "live_inputs": inputs, "live_manifest": manifest,
         "live_built_epoch": time.time() if mode == "built" else stamp.get("live_built_epoch", 0),
     }
