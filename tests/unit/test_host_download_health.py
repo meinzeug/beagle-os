@@ -161,3 +161,31 @@ def test_live_manifest_rejects_unexpected_or_ambiguous_names(host, defect):
     result = probe()
     assert result.returncode == 1
     assert "invalid or unreadable live SHA256SUMS" in result.stderr
+
+
+def test_optional_server_installer_must_boot_match_and_be_reachable(host):
+    dist, probe = host
+    name = "beagle-os-server-installer-amd64.iso"
+    installer = dist / name
+    # Stub the offline boot-record inspection, keeping HTTP, file selection
+    # and hashing independently observable in the host probe.
+    helper = dist.parent / "scripts/check-server-iso-boot.sh"
+    helper.write_text('#!/bin/bash\n[[ "$(cat "$1")" == bootable* ]]\n')
+    helper.chmod(0o755)
+    installer.write_bytes(b"bootable image")
+    assert probe().returncode == 1  # unlisted
+    with (dist / "SHA256SUMS").open("a") as sums:
+        sums.write(f"{digest(installer.read_bytes())}  {name}\n")
+    assert probe().returncode == 0
+    assert HOST + "/" + name in (dist.parent / "requests").read_text().splitlines()
+    assert probe(broken=HOST + "/" + name).returncode == 1
+    installer.write_bytes(b"bootable but different image")
+    assert probe().returncode == 1
+    installer.write_bytes(b"data only")
+    manifest = dist / "SHA256SUMS"
+    lines = [line for line in manifest.read_text().splitlines() if not line.endswith(name)]
+    lines.append(f"{digest(installer.read_bytes())}  {name}")
+    manifest.write_text("\n".join(lines) + "\n")
+    assert probe().returncode == 1
+    installer.unlink()
+    assert probe().returncode == 1  # still listed

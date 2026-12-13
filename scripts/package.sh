@@ -15,7 +15,6 @@ SERVER_INSTALLER_DIST_DIR="${SERVER_INSTALLER_DIST_DIR:-$DIST_DIR/beagle-os-serv
 SERVER_INSTALLIMAGE_DIST_DIR="${SERVER_INSTALLIMAGE_DIST_DIR:-$DIST_DIR/beagle-os-server-installimage}"
 KIOSK_DIST_DIR="${KIOSK_DIST_DIR:-$ROOT_DIR/beagle-kiosk/dist}"
 EXT_DIR="$ROOT_DIR/extension"
-THIN_CLIENT_DIR="$ROOT_DIR/thin-client-assistant"
 BEAGLE_OS_DIST_DIR="${BEAGLE_OS_DIST_DIR:-$DIST_DIR/beagle-os}"
 VERSION="$(tr -d ' \n\r' < "$ROOT_DIR/VERSION")"
 ZIP_NAME="beagle-extension-v${VERSION}.zip"
@@ -199,21 +198,22 @@ if [[ "$BEAGLE_PACKAGE_INCLUDE_SERVER_RELEASE_ARTIFACTS" == "1" ]]; then
 
   install -m 0644 "$SERVER_INSTALLIMAGE_DIST_DIR/$SERVER_INSTALLIMAGE_NAME" "$DIST_DIR/$SERVER_INSTALLIMAGE_NAME"
 
-  # The server-installer verifier expects a checksum manifest to exist already.
-  # Seed a temporary checksum file here so the verifier can validate the current
-  # ISO set before the final release bundle checksum is regenerated below.
+  # Verification of the server subset must not replace the live USB list.
   (
     cd "$DIST_DIR"
+    seed_manifest="$(mktemp)"
+    trap 'rm -f -- "$seed_manifest"' EXIT
     sha256sum \
       "$SERVER_INSTALLER_ISO_NAME" \
       "$SERVER_INSTALLER_ISO_ARCH_NAME" \
-      > "$CHECKSUM_FILE"
-  )
+      > "$seed_manifest"
 
-  BEAGLE_VERIFY_REQUIRE_SIGNATURES=0 \
-  BEAGLE_VERIFY_SERVER_INSTALLER_DIR="$DIST_DIR" \
-  BEAGLE_VERIFY_SERVER_INSTALLIMAGE_DIR="$DIST_DIR" \
-    "$ROOT_DIR/scripts/verify-server-installer-artifacts.sh"
+    BEAGLE_VERIFY_REQUIRE_SIGNATURES=0 \
+    BEAGLE_VERIFY_CHECKSUM_FILE="$seed_manifest" \
+    BEAGLE_VERIFY_SERVER_INSTALLER_DIR="$DIST_DIR" \
+    BEAGLE_VERIFY_SERVER_INSTALLIMAGE_DIR="$DIST_DIR" \
+      "$ROOT_DIR/scripts/verify-server-installer-artifacts.sh"
+  )
 fi
 
 if [[ "$SKIP_KIOSK_BUILD" != "1" ]]; then
@@ -343,10 +343,14 @@ checksum_targets+=(
   "$KIOSK_RELEASE_HASH_NAME"
   "${BEAGLE_OS_ASSETS[@]}"
 )
-(
-  cd "$DIST_DIR"
-  sha256sum "${checksum_targets[@]}" > "$CHECKSUM_FILE"
-)
+# prepare-host-downloads adds the manager-specific writers after packaging.
+if [[ "${BEAGLE_PACKAGE_DEFER_MANIFEST:-0}" != "1" ]]; then
+  (
+    cd "$DIST_DIR"
+    beagle_write_sha256sums "$CHECKSUM_FILE" "${checksum_targets[@]}"
+  )
+  echo "Created: $DIST_DIR/$CHECKSUM_FILE"
+fi
 
 echo "Created: $DIST_DIR/$ZIP_NAME"
 echo "Created: $DIST_DIR/$TARBALL_NAME"
@@ -373,7 +377,6 @@ fi
 echo "Created: $DIST_DIR/$KIOSK_APPIMAGE_NAME"
 echo "Created: $DIST_DIR/$KIOSK_RELEASE_MANIFEST_NAME"
 echo "Created: $DIST_DIR/$KIOSK_RELEASE_HASH_NAME"
-echo "Created: $DIST_DIR/$CHECKSUM_FILE"
 for asset in "${BEAGLE_OS_ASSETS[@]}"; do
   echo "Included: $DIST_DIR/$asset"
 done

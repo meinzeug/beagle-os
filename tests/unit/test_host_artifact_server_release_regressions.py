@@ -148,3 +148,100 @@ def test_watchdog_compares_build_to_installed_revision_when_stable_is_older(tmp_
     drift = check("a" * 40)
     assert drift["reaction"] == "notify_only"
     assert "stale_running_build:aaaaaaaaaaaa:cccccccccccc" in drift["findings"]
+
+
+def test_endpoint_only_fallback_does_not_import_optional_server_media(tmp_path):
+    import subprocess
+
+    code = PREPARE_SCRIPT.read_text().split("hydrate_packaged_artifacts_from_public_release() {", 1)[1]
+    code = code.split("\n}", 1)[0]
+    script = """
+set -eu
+DIST_DIR=$PWD
+VERSION=8.3.20
+SERVER_INSTALLIMAGE_FILENAME=server-image.tar.gz
+BEAGLE_HOST_BUILD_SERVER_RELEASE_ARTIFACTS=$1
+download_public_artifact_if_missing() { echo "$1"; }
+ensure_versioned_payload_aliases() { :; }
+hydrate() {
+""" + code + """
+}
+hydrate
+"""
+    for mode in ("0", "1"):
+        names = subprocess.check_output(["bash", "-c", script, "--", mode], text=True, cwd=tmp_path).splitlines()
+        assert "pve-thin-client-usb-payload-latest.tar.gz" in names
+        assert "beagle-os-installer-amd64.iso" in names
+        assert ("beagle-os-server-installer-amd64.iso" in names) == (mode == "1")
+        assert ("server-image.tar.gz" in names) == (mode == "1")
+
+
+def test_optional_server_installer_has_to_pass_boot_check_before_hosting(tmp_path):
+    import subprocess
+
+    dist = tmp_path / "dist"
+    scripts = tmp_path / "scripts"
+    dist.mkdir()
+    scripts.mkdir()
+    name = "beagle-os-server-installer-amd64.iso"
+    check = scripts / "check-server-iso-boot.sh"
+    check.write_text('#!/bin/bash\n[[ "$(cat "$1")" == bootable ]]\n')
+    check.chmod(0o755)
+    code = PREPARE_SCRIPT.read_text().split("download_public_artifact_if_missing() {", 1)[1]
+    code = code.split("\n}", 1)[0]
+    script = """
+set -eu
+DIST_DIR=$PWD/dist
+ROOT_DIR=$PWD
+curl() {
+  while [[ "$1" != "-o" ]]; do shift; done
+  printf '%s' "$IMAGE" > "$2"
+}
+download_public_artifact_if_missing() {
+""" + code + """
+}
+IMAGE=$1
+download_public_artifact_if_missing "$2"
+"""
+    for content, success in (("data only", False), ("bootable", True)):
+        result = subprocess.run(["bash", "-c", script, "--", content, name], cwd=tmp_path, check=False)
+        assert (result.returncode == 0) is success
+        assert (dist / name).exists() is success
+        assert not list(dist.glob(".beagle-fallback.*"))
+        assert not (dist / (name + ".tmp")).exists()
+    assert (dist / name).read_text() == "bootable"
+
+
+def test_rebuilding_host_manifest_does_not_expose_partial_checksums(tmp_path):
+    import subprocess
+
+    name = "SHA256SUMS"
+    files = ("installer.iso", "usb.tar.gz")
+    for item in files:
+        (tmp_path / item).write_text(item)
+    script = PREPARE_SCRIPT.read_text()
+    start = script.index('(\n  cd "$DIST_DIR"', script.index('if [[ "${#checksum_existing_entries[@]}" -eq 0 ]]'))
+    block = script[start:script.index("\nensure_dist_permissions", start)]
+    code = (ROOT / "scripts/lib/artifact_archive.sh").read_text() + """
+set -eu
+DIST_DIR=$PWD
+CHECKSUM_FILE=$DIST_DIR/SHA256SUMS
+checksum_existing_entries=(installer.iso usb.tar.gz)
+sha256sum() {
+  command sha256sum "$1"
+  [[ "$(cat SHA256SUMS)" == previous ]] || return 7
+  [[ "$RESULT" == success ]] || return 8
+  command sha256sum "$2"
+}
+RESULT=$1
+""" + block
+    manifest = tmp_path / name
+    manifest.write_text("previous\n")
+    for result, expected in (("failure", 8), ("success", 0)):
+        job = subprocess.run(["bash", "-c", code, "--", result], cwd=tmp_path, check=False)
+        assert job.returncode == expected
+        if expected:
+            assert manifest.read_text() == "previous\n"
+        assert sorted(path.name for path in tmp_path.iterdir()) == sorted((*files, name))
+    subprocess.run(["sha256sum", "--strict", "-c", name], cwd=tmp_path, check=True)
+    assert manifest.stat().st_mode & 0o004

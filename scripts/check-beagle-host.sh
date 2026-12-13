@@ -30,7 +30,6 @@ STATUS_JSON_FILE="$INSTALL_DIR/dist/beagle-downloads-status.json"
 REFRESH_STATUS_FILE="${PVE_DCV_STATUS_DIR:-/var/lib/beagle}/refresh.status.json"
 REPO_AUTO_UPDATE_STATUS_FILE="${BEAGLE_REPO_AUTO_UPDATE_STATUS_FILE:-${PVE_DCV_STATUS_DIR:-/var/lib/beagle}/repo-auto-update-status.json}"
 BEAGLE_MANAGER_ENV_FILE="${PVE_DCV_BEAGLE_MANAGER_ENV_FILE:-$CONFIG_DIR/beagle-manager.env}"
-BEAGLE_API_TOKEN=""
 BEAGLE_HOST_PROVIDER="${BEAGLE_HOST_PROVIDER:-beagle}"
 USB_TUNNEL_USER="${BEAGLE_USB_TUNNEL_SSH_USER:-beagle-tunnel}"
 USB_TUNNEL_HOME="${BEAGLE_USB_TUNNEL_HOME:-}"
@@ -76,7 +75,6 @@ load_host_env() {
   if [[ -f "$BEAGLE_MANAGER_ENV_FILE" ]]; then
     # shellcheck disable=SC1090
     source "$BEAGLE_MANAGER_ENV_FILE"
-    BEAGLE_API_TOKEN="${BEAGLE_MANAGER_API_TOKEN:-}"
     BEAGLE_HOST_PROVIDER="${BEAGLE_HOST_PROVIDER:-$BEAGLE_HOST_PROVIDER}"
   fi
   USB_TUNNEL_USER="${BEAGLE_USB_TUNNEL_SSH_USER:-$USB_TUNNEL_USER}"
@@ -166,6 +164,19 @@ check_endpoint_media() {
       pve-thin-client-usb-payload-latest.tar.gz beagle-downloads-status.json SHA256SUMS; do
     check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "$filename")"
   done
+  # Server media are optional on endpoint-only hosts. The downloads
+  # directory is public even when a legacy image has no status entry.
+  local server_iso="beagle-os-server-installer-amd64.iso"
+  if [[ -e "$INSTALL_DIR/dist/$server_iso" || -L "$INSTALL_DIR/dist/$server_iso" ]]; then
+    check_http "$(beagle_hosted_download_url "$DOWNLOADS_BASE_URL" "$server_iso")" "" HEAD
+    if [[ -f "$INSTALL_DIR/dist/$server_iso" && ! -L "$INSTALL_DIR/dist/$server_iso" ]] &&
+        bash "$ROOT_DIR/scripts/check-server-iso-boot.sh" "$INSTALL_DIR/dist/$server_iso" >/dev/null 2>&1; then
+      echo "OK  media  $server_iso has BIOS, UEFI and hybrid boot records"
+    else
+      echo "ERR media  cannot verify BIOS, UEFI and hybrid boot records for $server_iso"
+      record_failure
+    fi
+  fi
   # A locally built ISO is the one used by the dashboard and the writers.
   # The release mirror is required on hosts which depend on its ISO.
   if [[ -e "$INSTALL_DIR/dist/$iso.live.sha256" || -e "$INSTALL_DIR/dist/pve-thin-client-installer/live/SHA256SUMS" ]]; then
@@ -370,6 +381,13 @@ for field, filename in {
     elif checksums.get(filename) != sha256(file):
         errors.append(field + " checksum mismatch")
 
+server_iso = dist / "beagle-os-server-installer-amd64.iso"
+if server_iso.exists() or server_iso.name in checksums:
+    if server_iso.is_symlink() or not server_iso.is_file() or not server_iso.stat().st_size:
+        errors.append("missing server installer")
+    elif checksums.get(server_iso.name) != sha256(server_iso):
+        errors.append("server installer checksum mismatch")
+
 iso = dist / "beagle-os-installer-amd64.iso"
 local_iso = (dist / (iso.name + ".live.sha256")).exists()
 if status.get("installer_iso_url") != f"{hosted if local_iso else public}/{iso.name}":
@@ -526,8 +544,6 @@ check_installimage_bootstrap() {
 
   local svc_state
   svc_state="$(systemctl is-active "$service" 2>/dev/null || true)"
-  local svc_exit
-  svc_exit="$(systemctl show -p ExecMainStatus --value "$service" 2>/dev/null || true)"
   if [[ "$svc_state" == "failed" ]]; then
     echo "ERR boot  installimage bootstrap service failed (done marker absent, service=failed)"
     record_failure

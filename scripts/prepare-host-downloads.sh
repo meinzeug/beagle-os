@@ -44,7 +44,6 @@ source "$HOSTED_DOWNLOAD_LAYOUT_HELPER"
 SERVER_NAME="${PVE_DCV_PROXY_SERVER_NAME:-$(hostname -f 2>/dev/null || hostname)}"
 LISTEN_PORT="${PVE_DCV_PROXY_LISTEN_PORT:-443}"
 DOWNLOADS_PATH="${PVE_DCV_DOWNLOADS_PATH:-/beagle-downloads}"
-HOST_ORIGIN_URL="$(beagle_host_origin_url "$SERVER_NAME" "$LISTEN_PORT")"
 DOWNLOADS_BASE_URL="$(beagle_host_downloads_base_url "$SERVER_NAME" "$LISTEN_PORT" "$DOWNLOADS_PATH")"
 PUBLIC_ARTIFACT_BASE_URL="$(beagle_public_artifact_base_url "$DOWNLOADS_BASE_URL" "${BEAGLE_PUBLIC_UPDATE_BASE_URL:-}")"
 HOST_INSTALLER_VERSIONED="$DIST_DIR/pve-thin-client-usb-installer-host-v${VERSION}.sh"
@@ -716,11 +715,17 @@ download_public_artifact_if_missing() {
   local filename="$1"
   local public_base_url="${BEAGLE_PUBLIC_UPDATE_BASE_URL:-https://beagle-os.com/beagle-updates}"
   local target_path="$DIST_DIR/$filename"
-  local tmp_path="${target_path}.tmp"
+  local tmp_path
   local mode="0644"
 
   public_base_url="${public_base_url%/}"
-  [[ -f "$target_path" ]] && return 0
+  if [[ -f "$target_path" ]]; then
+    if [[ "$filename" == "beagle-os-server-installer-amd64.iso" ]]; then
+      [[ ! -L "$target_path" ]] || return 1
+      bash "$ROOT_DIR/scripts/check-server-iso-boot.sh" "$target_path" || return 1
+    fi
+    return 0
+  fi
 
   command -v curl >/dev/null 2>&1 || {
     echo "Missing required tool for public artifact fallback: curl" >&2
@@ -733,13 +738,22 @@ download_public_artifact_if_missing() {
       ;;
   esac
 
+  tmp_path="$(mktemp -- "$DIST_DIR/.beagle-fallback.XXXXXXXX")" || return 1
   echo "Downloading missing release artifact from public mirror: ${public_base_url}/${filename}"
   if ! curl -fsSL --retry 6 --retry-delay 3 --retry-connrefused -o "$tmp_path" "${public_base_url}/${filename}"; then
     rm -f "$tmp_path"
     return 1
   fi
-  install -m "$mode" "$tmp_path" "$target_path"
-  rm -f "$tmp_path"
+  if [[ "$filename" == "beagle-os-server-installer-amd64.iso" ]] &&
+     ! bash "$ROOT_DIR/scripts/check-server-iso-boot.sh" "$tmp_path"; then
+    rm -f "$tmp_path"
+    echo "Refusing to publish an unbootable server installer." >&2
+    return 1
+  fi
+  if ! chmod "$mode" "$tmp_path" || ! mv -fT -- "$tmp_path" "$target_path"; then
+    rm -f -- "$tmp_path"
+    return 1
+  fi
 }
 
 hydrate_packaged_artifacts_from_public_release() {
@@ -748,9 +762,10 @@ hydrate_packaged_artifacts_from_public_release() {
     "beagle-os-latest.tar.gz"
     "pve-thin-client-usb-payload-latest.tar.gz"
     "beagle-os-installer-amd64.iso"
-    "beagle-os-server-installer-amd64.iso"
-    "$SERVER_INSTALLIMAGE_FILENAME"
   )
+  if [[ "$BEAGLE_HOST_BUILD_SERVER_RELEASE_ARTIFACTS" == "1" ]]; then
+    required_public_files+=("beagle-os-server-installer-amd64.iso" "$SERVER_INSTALLIMAGE_FILENAME")
+  fi
   local file
   local payload_latest="$DIST_DIR/pve-thin-client-usb-payload-latest.tar.gz"
   local bootstrap_latest="$DIST_DIR/pve-thin-client-usb-bootstrap-latest.tar.gz"
@@ -830,6 +845,7 @@ ensure_current_packaged_artifacts() {
   if [[ "$needs_package" -eq 1 ]]; then
     if ! SKIP_THIN_CLIENT_BUILD="$skip_live" \
       BEAGLE_PACKAGE_INCLUDE_SERVER_RELEASE_ARTIFACTS="$BEAGLE_HOST_BUILD_SERVER_RELEASE_ARTIFACTS" \
+      BEAGLE_PACKAGE_DEFER_MANIFEST=1 \
       BEAGLE_PACKAGE_INCLUDE_ENDPOINT_INSTALLER_ISO=0 \
       "$ROOT_DIR/scripts/package.sh"; then
       echo "Local package build failed; attempting to hydrate required artifacts from public release mirror." >&2
@@ -987,6 +1003,21 @@ if [[ -s "$host_installer.live.sha256" && -s "$host_installer" ]]; then
   checksum_entries+=("beagle-os-installer-amd64.iso")
 fi
 
+# An independently staged server ISO is optional. Only include it after
+# checking both firmware entries and the hybrid disk boot record.
+server_iso="beagle-os-server-installer-amd64.iso"
+if [[ -f "$DIST_DIR/$server_iso" ]]; then
+  if [[ ! -L "$DIST_DIR/$server_iso" ]] &&
+      bash "$ROOT_DIR/scripts/check-server-iso-boot.sh" "$DIST_DIR/$server_iso"; then
+    checksum_entries+=("$server_iso")
+  elif [[ "$BEAGLE_HOST_BUILD_SERVER_RELEASE_ARTIFACTS" == "1" ]]; then
+    echo "Server installer failed boot validation." >&2
+    exit 1
+  else
+    echo "Warning: unverified server installer in dist. Replace it before distribution." >&2
+  fi
+fi
+
 while IFS= read -r installer_name; do
   checksum_entries+=("$installer_name")
 done < <(
@@ -1029,7 +1060,7 @@ fi
 
 (
   cd "$DIST_DIR"
-  sha256sum "${checksum_existing_entries[@]}" > "$(basename "$CHECKSUM_FILE")"
+  beagle_write_sha256sums "$(basename "$CHECKSUM_FILE")" "${checksum_existing_entries[@]}"
 )
 
 ensure_dist_permissions
