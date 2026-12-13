@@ -2,11 +2,12 @@
 # Package the same host source tree for the live ISO and installimage.
 set -euo pipefail
 
+# shellcheck source=lib/artifact_archive.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/artifact_archive.sh"
+
 root="$(cd "$1" && pwd)"
 archive="$(realpath -m "$2")"
-files=(assets/branding/beagle-cyberpunk-wallpaper.png
-       beagle-kiosk beagle-host beagle-os core docs extension providers scripts third_party
-       server-installer thin-client-assistant website README.md LICENSE CHANGELOG.md VERSION .gitignore)
+files=("${beagle_source_entries[@]}")
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 
@@ -20,4 +21,4 @@ if [[ "$("${repo_git[@]}" rev-parse --show-toplevel 2>/dev/null || true)" == "$r
   "${repo_git[@]}" rev-parse --verify 'HEAD^{commit}' > "$stage/.beagle-source-commit"
   files+=(-C "$stage" .beagle-source-commit)
 fi
-tar -czf "$archive" --exclude='AGENTS.md' "${files[@]}"
+tar -czf "$archive" "${beagle_source_exclusions[@]}" "${files[@]}"

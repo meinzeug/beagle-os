@@ -31,6 +31,17 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
     git("-c", "user.name=Builder", "-c", "user.email=builder@example.invalid",
         "commit", "--quiet", "--message", "source")
     revision = git("rev-parse", "HEAD")
+    local_files = (
+        "beagle-kiosk/node_modules/electron/binary", "beagle-kiosk/dist/kiosk.AppImage",
+        "beagle-kiosk/kiosk.conf", "beagle-kiosk/games.json", "scripts/.env.local",
+        "scripts/__pycache__/helper.pyc", "docs/refactor/internal", "docs/lasthope/plan",
+    )
+    ignore = repo / ".git/info/exclude"
+    with ignore.open("a") as rules:
+        for path in local_files:
+            print("/" + path, file=rules)
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).touch()
     (repo / "VERSION").write_text("8.3.21\n")
     archive = tmp_path / "source.tar.gz"
     subprocess.run([BUILDER, repo, archive], check=True)
@@ -40,6 +51,7 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
             assert bundle.extractfile(str(third_party / name)).read() == (ROOT / third_party / name).read_bytes()
         assert bundle.extractfile("VERSION").read() == b"8.3.21\n"
         assert bundle.extractfile(".beagle-source-commit").read().decode().strip() == revision
+        assert set(bundle.getnames()).isdisjoint(local_files)
 
     (repo / "scripts" / "local-only.sh").write_text("echo local\n")
     subprocess.run([BUILDER, repo, archive], check=True)

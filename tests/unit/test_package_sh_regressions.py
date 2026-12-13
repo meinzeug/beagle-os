@@ -49,6 +49,8 @@ def test_usb_archive_ignores_build_times_and_python_caches_but_tracks_real_updat
     cache = tmp_path / "repo/scripts/__pycache__"
     cache.mkdir()
     (cache / "helper.cpython-313.pyc").write_bytes(b"cache")
+    (tmp_path / "repo/scripts/.env").write_text("private")
+    (tmp_path / "repo/scripts/.env.test").write_text("local")
     (live / "leftover.tmp").write_bytes(b"unused")
     for path in (live / "vmlinuz", tmp_path / "repo/scripts/helper"):
         os.utime(path, (1650000000, 1650000000))
@@ -182,7 +184,15 @@ def test_source_archive_stays_consistent_while_checkout_changes(tmp_path: Path) 
     (source / "beagle-kiosk").mkdir(parents=True)
     (source / "docs" / "refactor").mkdir(parents=True)
     (source / "beagle-kiosk" / "version").write_text("first")
-    (source / "docs" / "refactor" / "excluded").touch()
+    local_files = (
+        "beagle-kiosk/dist/run.AppImage", "beagle-kiosk/node_modules/dependency/file",
+        "beagle-kiosk/kiosk.conf", "beagle-kiosk/games.json", "beagle-kiosk/local.AppImage",
+        "beagle-kiosk/.env", "docs/refactor/excluded", "docs/lasthope/plan",
+    )
+    for path in local_files:
+        (source / path).parent.mkdir(exist_ok=True, parents=True)
+        (source / path).touch()
+    (source / "beagle-kiosk/package-lock.json").write_text("locked")
     archive = tmp_path / "release.tar.gz"
     script = """
         source "$1"
@@ -198,7 +208,8 @@ def test_source_archive_stays_consistent_while_checkout_changes(tmp_path: Path) 
     )
     with tarfile.open(archive) as result:
         assert result.extractfile("beagle-kiosk/version").read() == b"first"
-        assert "docs/refactor/excluded" not in result.getnames()
+        assert set(result.getnames()).isdisjoint(local_files)
+        assert result.extractfile("beagle-kiosk/package-lock.json").read() == b"locked"
 
 
 def test_package_sh_keeps_published_downloads_visible_during_rebuild() -> None:

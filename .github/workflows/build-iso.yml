@@ -12,6 +12,8 @@ on:
       - 'scripts/build-thin-client-installer.sh'
       - 'scripts/test-thin-client-iso-boot.py'
       - 'scripts/test-thin-client-update-media.sh'
+      - 'scripts/lib/artifact_archive.sh'
+      - 'scripts/package.sh'
       - 'scripts/lib/stage-android-usb.sh'
       - 'scripts/lib/finalize_thinclient_rootfs.py'
       - 'scripts/build-beagle-usbip-extender.sh'

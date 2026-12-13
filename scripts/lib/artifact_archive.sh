@@ -1,4 +1,23 @@
 # shellcheck shell=bash
+
+# The standalone source bundle must also install a host with its desktop assets.
+# shellcheck disable=SC2034  # Used by package.sh and build-server-source-archive.sh.
+beagle_source_entries=(
+  assets/branding/beagle-cyberpunk-wallpaper.png
+  beagle-kiosk beagle-host beagle-os core docs extension providers scripts third_party
+  server-installer thin-client-assistant website README.md LICENSE CHANGELOG.md VERSION .gitignore
+)
+
+# These --exclude patterns are shared by rsync and GNU tar. Filter the
+# staging copy too, before it reads Electron dependencies from the host.
+beagle_source_exclusions=(
+  --exclude=AGENTS.md --exclude=.git --exclude=.env --exclude='.env.*'
+  --exclude=__pycache__ --exclude='*.py[co]' --exclude=.pytest_cache
+  --exclude=node_modules --exclude=beagle-kiosk/dist --exclude='beagle-kiosk/*.AppImage'
+  --exclude=beagle-kiosk/kiosk.conf --exclude=beagle-kiosk/games.json
+  --exclude=docs/refactor --exclude=docs/lasthope
+)
+
 # Publish the new inode only when tar has finished. Existing downloads keep
 # reading the previous complete file even when a rolling alias is refreshed.
 beagle_write_tar_gz() (
@@ -29,7 +48,7 @@ beagle_write_usb_payload() (
   cd / || exit 1
   beagle_write_tar_gz "$output" \
     --format=gnu --sort=name --mtime=@946684800 --numeric-owner --owner=0 --group=0 \
-    --exclude=__pycache__ --exclude='*.py[co]' --exclude=.pytest_cache \
+    "${beagle_source_exclusions[@]}" \
     -C "$root" thin-client-assistant scripts third_party README.md LICENSE CHANGELOG.md VERSION \
     -C "$stage" "$live/vmlinuz" "$live/initrd.img" "$live/filesystem.squashfs" "$live/SHA256SUMS"
 )
@@ -49,7 +68,7 @@ beagle_write_source_tar_gz() (
     fi
     before="$(git rev-parse --verify HEAD 2>/dev/null || true)"
     status=0
-    rsync -aR --delete --exclude='/docs/refactor' --exclude='/docs/lasthope' \
+    rsync -aR --delete "${beagle_source_exclusions[@]}" \
       -- "$@" "$staged/" || status=$?
     after="$(git rev-parse --verify HEAD 2>/dev/null || true)"
     if [[ "$status" == 0 && "$before" == "$after" ]]; then

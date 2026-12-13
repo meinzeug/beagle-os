@@ -260,11 +260,7 @@ PY
   zip -qr "$DIST_DIR/$ZIP_NAME" .
 )
 
-source_entries=(
-  beagle-kiosk beagle-host beagle-os core docs extension providers scripts third_party
-  server-installer thin-client-assistant website README.md LICENSE CHANGELOG.md VERSION .gitignore
-)
-beagle_write_source_tar_gz "$DIST_DIR/$TARBALL_NAME" "$ROOT_DIR" "$PACKAGE_RUNTIME_DIR" "${source_entries[@]}"
+beagle_write_source_tar_gz "$DIST_DIR/$TARBALL_NAME" "$ROOT_DIR" "$PACKAGE_RUNTIME_DIR" "${beagle_source_entries[@]}"
 ln -f "$DIST_DIR/$TARBALL_NAME" "$DIST_DIR/$TARBALL_LATEST_NAME"
 
 payload_live_dir="$USB_PAYLOAD_STAGE_DIR/dist/pve-thin-client-installer/live"
