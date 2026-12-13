@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Optional SemVer website version, for example 8.0.1 or 8.0.1-rc.1'
+        description: 'Optional assertion: requested version must match the published Stable downloads'
         required: false
         type: string
 
@@ -31,26 +31,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Resolve VERSION
-        id: version
-        env:
-          RELEASE_INPUT: ${{ github.event.inputs.release_version }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$RELEASE_INPUT" ]]; then
-            resolved="$RELEASE_INPUT"
-          elif [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
-            resolved="$GITHUB_REF_NAME"
-          else
-            latest_tag="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)"
-            if [[ -n "$latest_tag" ]]; then
-              resolved="$latest_tag"
-            else
-              resolved="$(tr -d ' \n\r' < VERSION)"
-            fi
-          fi
-          BEAGLE_RELEASE_VERSION="$resolved" bash scripts/resolve-release-version.sh --write VERSION --github-output "$GITHUB_OUTPUT"
 
       - name: Checkout public website repository
         uses: actions/checkout@v4
@@ -68,6 +48,7 @@ jobs:
         env:
           BEAGLE_PUBLIC_SITE_DIR: ${{ github.workspace }}/beagle-os.com
           BEAGLE_PUBLISH_SCOPE: all
+          BEAGLE_PUBLIC_SITE_EXPECT_VERSION: ${{ github.event.inputs.release_version }}
           BEAGLE_PUBLISH_TOKEN: ${{ secrets.BEAGLE_PUBLIC_HTTPS_KEY }}
           BEAGLE_PUBLIC_SITE_TARGET: ${{ secrets.BEAGLE_PUBLIC_SITE_TARGET }}
         run: bash scripts/deploy-public-website.sh
