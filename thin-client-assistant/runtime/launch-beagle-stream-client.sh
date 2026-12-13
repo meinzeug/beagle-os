@@ -882,36 +882,32 @@ main() {
     fi
   fi
 
-  if [[ "$hostless_beagle_stream" != "1" ]]; then
-    # In direct mode the endpoint is operator-controlled and must not be overwritten
-    # by manager session broker responses that may prefer public routing.
-    if beagle_stream_broker_connection; then
-      session_response_file="$(mktemp)"
-      if fetch_beagle_stream_client_current_session_via_manager "$session_response_file"; then
-        if retarget_beagle_stream_client_host_from_session_broker_response "$session_response_file"; then
-          host="$(beagle_stream_client_host)"
-          connect_host="$(beagle_stream_client_connect_host)"
-          port="$(beagle_stream_client_port)"
-          beagle_log_event "beagle-stream-client.session-broker" "host=${host} connect_host=${connect_host:-$host} port=${port:-default} current_node=${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-unknown}"
-        fi
-      fi
-      rm -f "$session_response_file"
-    else
-      beagle_log_event "beagle-stream-client.session-broker" "mode=direct-skip host=${host} connect_host=${connect_host:-$host} port=${port:-default}"
+  if beagle_stream_broker_connection; then
+    if [[ "$hostless_beagle_stream" == "1" ]]; then
+      beagle_stream_startup_status_step "4" "Session-Ziel vom Manager laden" "Aktuelle VM-Session abfragen"
     fi
-  elif beagle_stream_broker_connection; then
-    beagle_stream_startup_status_step "4" "Session-Ziel vom Manager laden" "Aktuelle VM-Session abfragen"
     session_response_file="$(mktemp)"
-    if fetch_beagle_stream_client_current_session_via_manager "$session_response_file"; then
-      if retarget_beagle_stream_client_host_from_session_broker_response "$session_response_file"; then
-        host="$(beagle_stream_client_host)"
-        connect_host="$(beagle_stream_client_connect_host)"
-        port="$(beagle_stream_client_port)"
-        beagle_log_event "beagle-stream-client.session-broker" "mode=hostless host=${host} connect_host=${connect_host:-$host} port=${port:-default} current_node=${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-unknown}"
-      fi
+    local broker_status=0
+    fetch_beagle_stream_client_current_session_via_manager "$session_response_file" || broker_status=$?
+    if [[ "$broker_status" == "0" ]]; then
+      retarget_beagle_stream_client_host_from_session_broker_response "$session_response_file" || broker_status=2
     fi
     rm -f "$session_response_file"
-    if [[ -z "${host:-}" ]]; then
+    if [[ "$broker_status" == "2" ]]; then
+      beagle_log_event "beagle-stream-client.session-broker" "route=unconfirmed"
+      echo "Der Manager konnte das aktuelle Streaming-Ziel nicht bestätigen." >&2
+      exit 1
+    elif [[ "$broker_status" == "0" ]]; then
+      host="$(beagle_stream_client_host)"
+      connect_host="$(beagle_stream_client_connect_host)"
+      port="$(beagle_stream_client_port)"
+      if [[ "$hostless_beagle_stream" == "1" ]]; then
+        beagle_log_event "beagle-stream-client.session-broker" "mode=hostless host=${host} connect_host=${connect_host:-$host} port=${port:-default} current_node=${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-unknown}"
+      else
+        beagle_log_event "beagle-stream-client.session-broker" "host=${host} connect_host=${connect_host:-$host} port=${port:-default} current_node=${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-unknown}"
+      fi
+    fi
+    if [[ "$hostless_beagle_stream" == "1" && -z "${host:-}" ]]; then
       host="$(beagle_stream_client_local_host 2>/dev/null || true)"
       if [[ -n "$host" ]]; then
         export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST="$host"
@@ -920,6 +916,8 @@ main() {
         beagle_log_event "beagle-stream-client.session-broker" "mode=hostless-fallback host=${host} connect_host=${connect_host:-$host} port=${port:-default}"
       fi
     fi
+  elif [[ "$hostless_beagle_stream" != "1" ]]; then
+    beagle_log_event "beagle-stream-client.session-broker" "mode=direct-skip host=${host} connect_host=${connect_host:-$host} port=${port:-default}"
   fi
 
   if [[ "$hostless_beagle_stream" != "1" ]]; then

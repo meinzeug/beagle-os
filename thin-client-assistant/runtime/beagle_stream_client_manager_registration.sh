@@ -115,7 +115,11 @@ fetch_beagle_stream_client_current_session_via_manager() {
   curl_args+=("${tls_args[@]}")
   http_status="$("${curl_args[@]}" "$url" || true)"
   rm -f "$auth_header_file"
-  [[ "$http_status" == "200" ]]
+  case "$http_status" in
+    200) return 0 ;;
+    4??|5??) return 2 ;; # A rejected lease is not an offline fallback.
+    *) return 1 ;;
+  esac
 }
 
 parse_beagle_stream_client_pair_token_response() {

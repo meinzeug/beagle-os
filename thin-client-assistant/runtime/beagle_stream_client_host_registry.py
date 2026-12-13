@@ -228,6 +228,9 @@ def command_retarget_config(args: argparse.Namespace) -> int:
     existing_remote_port = entries.get("1\\remoteport", "0").strip() or "0"
     existing_ipv6_address = entries.get("1\\ipv6address", "").strip()
     existing_ipv6_port = entries.get("1\\ipv6port", "0").strip() or "0"
+    if args.replace_addresses:
+        existing_remote_address, existing_remote_port = host, manual_port
+        existing_ipv6_address, existing_ipv6_port = "", "0"
 
     updated_host_lines = [
         "1\\customname=false",
@@ -286,6 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     retarget_config.add_argument("--host", default="")
     retarget_config.add_argument("--connect-host", default="")
     retarget_config.add_argument("--port", default="")
+    retarget_config.add_argument("--replace-addresses", action="store_true")
     retarget_config.set_defaults(func=command_retarget_config)
 
     return parser

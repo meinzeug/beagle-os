@@ -103,7 +103,11 @@ beagle_stream_client_connect_host() {
     last_candidate="$candidate"
   done
 
-  fallback_host="$(beagle_stream_client_gateway_fallback_host 2>/dev/null || true)"
+  # A gateway that answers a probe is not a substitute for the broker's desktop.
+  fallback_host=""
+  if [[ -z "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST:-}" ]]; then
+    fallback_host="$(beagle_stream_client_gateway_fallback_host 2>/dev/null || true)"
+  fi
   if [[ -n "$fallback_host" ]] && probe_stream_candidate "$fallback_host" "$api_url"; then
     printf '%s\n' "$fallback_host"
     return 0

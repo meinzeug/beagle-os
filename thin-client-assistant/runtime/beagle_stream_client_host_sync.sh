@@ -114,11 +114,15 @@ retarget_beagle_stream_client_host_from_runtime_config() {
   connect_host="$(beagle_stream_client_connect_host)"
   port="$(beagle_stream_client_port)"
 
+  local -a route_args=()
+  if [[ -n "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST:-}" ]]; then
+    route_args+=(--replace-addresses)
+  fi
   python3 "$BEAGLE_STREAM_CLIENT_HOST_REGISTRY_PY" retarget-config \
     --config "$config_path" \
     --host "$host" \
     --connect-host "$connect_host" \
-    --port "$port"
+    --port "$port" "${route_args[@]}"
 }
 
 sync_beagle_stream_client_host_from_serverinfo_probe() {
@@ -235,67 +239,82 @@ PY
 }
 
 retarget_beagle_stream_client_host_from_session_broker_response() {
-  local response_file="${1:-}"
-  local host local_host port current_node
+  local response_file="${1:-}" host local_host port current_node previous_node api_host
   local -a broker_values
 
   [[ -n "$response_file" && -r "$response_file" ]] || return 1
-  if ! mapfile -t broker_values < <(python3 - "$response_file" <<'PY'
-import json
+  mapfile -t broker_values < <(python3 - "$response_file" "${PVE_THIN_CLIENT_BEAGLE_VMID:-${PVE_THIN_CLIENT_PRESET_BEAGLE_VMID:-}}" <<'PY'
 import ipaddress
+import json
+import re
 import sys
 from pathlib import Path
 
-payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-
-def value(*keys):
-  for key in keys:
-    raw = str(payload.get(key) or "").strip()
-    if raw:
-      return raw
-  return ""
-
-def is_private_ip(raw):
-  try:
-    ip = ipaddress.ip_address(raw.strip("[]"))
-  except ValueError:
-    return False
-  return ip.is_private
-
-host = str(payload.get("stream_host") or "").strip()
-local_host = value("beagle_stream_client_local_host", "stream_local_host", "guest_ip")
-if not local_host and is_private_ip(host):
-  local_host = host
-port = str(payload.get("beagle_stream_client_port") or "").strip()
-current_node = str(payload.get("current_node") or "").strip()
-if not host:
+try:
+    payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, ValueError):
     raise SystemExit(1)
-print(host)
-print(local_host)
-print(port)
-print(current_node)
-PY
-  ); then
-    return 1
-  fi
-  host="${broker_values[0]:-}"
-  local_host="${broker_values[1]:-}"
-  port="${broker_values[2]:-}"
-  current_node="${broker_values[3]:-}"
-  [[ -n "$host" ]] || return 1
+if not isinstance(payload, dict) or payload.get("ok", True) is not True:
+    raise SystemExit(1)
+if sys.argv[2] and str(payload.get("vmid", sys.argv[2])) != sys.argv[2]:
+    raise SystemExit(1)
 
+def address(value):
+    if not isinstance(value, str) or not value or len(value) > 253:
+        raise SystemExit(1)
+    try:
+        ip = ipaddress.ip_address(value.removeprefix("[").removesuffix("]"))
+    except ValueError:
+        if not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                   for label in value.removesuffix(".").split(".")):
+            raise SystemExit(1)
+        return value, False
+    if "%" in value or ip.is_unspecified or ip.is_multicast:
+        raise SystemExit(1)
+    return str(ip), ip.is_private
+
+host, private = address(payload.get("stream_host"))
+local = payload.get("beagle_stream_client_local_host") or payload.get("stream_local_host") or payload.get("guest_ip")
+local_host = address(local)[0] if local else (host if private else "")
+port = str(payload.get("beagle_stream_client_port") or "")
+node = payload.get("current_node") or ""
+if port and (not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) < 65535):
+    raise SystemExit(1)
+if not isinstance(node, str) or not re.fullmatch(r"[a-zA-Z0-9_.:-]{0,253}", node):
+    raise SystemExit(1)
+print(host, local_host, str(int(port)) if port else "", node, sep="\n")
+PY
+  )
+  # Process substitution does not pass the child exit status to mapfile.
+  [[ ${#broker_values[@]} == 4 ]] || return 1
+  host="${broker_values[0]}"
+  local_host="${broker_values[1]}"
+  port="${broker_values[2]}"
+  current_node="${broker_values[3]}"
+  previous_node="${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-${PVE_THIN_CLIENT_BEAGLE_NODE:-${PVE_THIN_CLIENT_PRESET_BEAGLE_NODE:-}}}"
+  if [[ -z "$port" ]]; then
+    # Older brokers may omit the port for an unchanged desktop.
+    [[ "$host" == "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_HOST:-}" ]] || return 1
+    [[ -z "$previous_node" || "$previous_node" == "$current_node" ]] || return 1
+    port="$(beagle_stream_client_port)"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port < 65535 )) || return 1
+    port="$((10#$port))"
+  fi
   export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_HOST="$host"
   export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST="$host"
-  if [[ -n "$local_host" ]]; then
-    export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LOCAL_HOST="$local_host"
-  fi
-  if [[ -n "$port" ]]; then
-    export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PORT="$port"
-  fi
+  export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LOCAL_HOST="$local_host"
+  export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_CONNECT_HOST=""
+  export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_PORT="$port"
+  api_host="$host"
+  [[ "$api_host" != *:* ]] || api_host="[$api_host]"
+  export PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_API_URL="https://${api_host}:$((port + 1))"
+  export PVE_THIN_CLIENT_BEAGLE_STREAM_FALLBACK_BEAGLE_STREAM_SERVER_API_URL=""
   if [[ -n "$current_node" ]]; then
     export PVE_THIN_CLIENT_SESSION_CURRENT_NODE="$current_node"
   fi
-  retarget_beagle_stream_client_host_from_runtime_config
+  # The hostless client can start without a paired legacy registry. The
+  # authenticated runtime route is authoritative in either case.
+  retarget_beagle_stream_client_host_from_runtime_config || true
 }
 
 bootstrap_beagle_stream_client() {
