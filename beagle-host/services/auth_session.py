@@ -573,6 +573,7 @@ class AuthSessionService:
                     "user": {
                         "username": username,
                         "role": role,
+                        "tenant_id": str(user.get("tenant_id") or "").strip() or None,
                         "totp_enabled": bool(user.get("totp_enabled", False) and user.get("totp_secret")),
                     },
                 }

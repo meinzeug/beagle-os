@@ -72,7 +72,8 @@ export function configureAuthUi(nextHooks) {
   Object.assign(uiHooks, nextHooks || {});
 }
 
-export function setSessionTokens(accessToken, refreshToken) {
+export function setSessionTokens(accessToken, refreshToken, { renewing = false } = {}) {
+  if (!renewing) state.sessionGeneration += 1;
   const next = String(accessToken || '').trim();
   if (state.token && state.token !== next) uiHooks.disconnectLiveUpdates();
   state.token = next;
@@ -95,6 +96,7 @@ export function setSessionTokens(accessToken, refreshToken) {
 }
 
 export function clearPersistedTokens() {
+  state.sessionGeneration += 1;
   state.token = '';
   state.refreshToken = '';
   clearStoredToken();
@@ -157,11 +159,8 @@ export function sanitizePassword(value, label) {
 }
 
 export function clearSessionState(reason, tone) {
-  state.token = '';
-  state.refreshToken = '';
+  clearPersistedTokens();
   state.user = null;
-  clearStoredToken();
-  clearStoredRefreshToken();
   if (qs('auth-password')) {
     qs('auth-password').value = '';
   }
@@ -207,10 +206,11 @@ export function refreshAccessToken() {
   if (!state.refreshToken) {
     return Promise.reject(new Error('missing refresh token'));
   }
-  if (refreshInFlight) {
-    return refreshInFlight;
+  const generation = state.sessionGeneration;
+  if (refreshInFlight?.generation === generation) {
+    return refreshInFlight.promise;
   }
-  refreshInFlight = fetchWithTimeout(resolveApiTarget('/auth/refresh'), {
+  const promise = fetchWithTimeout(resolveApiTarget('/auth/refresh'), {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
@@ -228,15 +228,17 @@ export function refreshAccessToken() {
       }
       const token = String(payload.access_token || '').trim();
       if (!token) throw new Error('no access token in refresh response');
+      if (generation !== state.sessionGeneration) throw new Error(t('auth.session_locked'));
       state.user = payload.user || state.user;
-      setSessionTokens(token, payload.refresh_token || state.refreshToken);
+      setSessionTokens(token, payload.refresh_token || state.refreshToken, { renewing: true });
       uiHooks.updateSessionChrome();
       return state.token;
     });
   }).finally(() => {
-    refreshInFlight = null;
+    if (refreshInFlight?.promise === promise) refreshInFlight = null;
   });
-  return refreshInFlight;
+  refreshInFlight = { generation, promise };
+  return promise;
 }
 
 export function canRefreshAfterAuthError(path) {
@@ -337,6 +339,7 @@ export function loginWithCredentials(username, password) {
   if (loginInFlight) {
     return loginInFlight;
   }
+  const generation = state.sessionGeneration;
   loginInFlight = fetchWithTimeout(resolveApiTarget('/auth/login'), {
     method: 'POST',
     credentials: 'same-origin',
@@ -367,6 +370,7 @@ export function loginWithCredentials(username, password) {
       const refresh = String(payload.refresh_token || '').trim();
       if (!token) throw new Error(t('auth.no_access_token'));
       if (!refresh) throw new Error(t('auth.no_refresh_token'));
+      if (generation !== state.sessionGeneration) throw new Error(t('auth.session_locked'));
       state.user = payload.user || null;
       setSessionTokens(token, refresh);
       try {
@@ -377,6 +381,7 @@ export function loginWithCredentials(username, password) {
       if (qs('auth-password')) {
         qs('auth-password').value = '';
       }
+      return state.user;
     }).catch((error) => {
       if (error && (error.name === 'AbortError' || /aborted/i.test(String(error.message || '')))) {
         throw new Error(t('error.timeout'));

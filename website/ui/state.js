@@ -134,6 +134,7 @@ export const panelMeta = {
 export const state = {
   token: '',
   refreshToken: '',
+  sessionGeneration: 0,
   identityProviders: [],
   user: null,
   onboarding: {

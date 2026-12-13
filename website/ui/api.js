@@ -204,7 +204,19 @@ export function request(path, options) {
   if ((method === 'GET' || method === 'HEAD') && !finalOptions.cache) {
     finalOptions.cache = 'no-store';
   }
-  const startRequest = () => fetchWithTimeout(target, finalOptions, timeoutMs > 0 ? timeoutMs : undefined);
+  // Never replay an earlier login's request or handle its 401 under a new account.
+  const generation = state.sessionGeneration;
+  const requireSameSession = () => {
+    if (generation !== state.sessionGeneration) throw new Error('Sitzung gewechselt.');
+  };
+  const retry = (retryOptions) => {
+    requireSameSession();
+    return request(path, retryOptions);
+  };
+  const startRequest = () => {
+    requireSameSession();
+    return fetchWithTimeout(target, finalOptions, timeoutMs > 0 ? timeoutMs : undefined);
+  };
   const startWithBackoff = () => {
     const delayMs = rateLimitBackoffUntil - Date.now();
     if (delayMs > 0) {
@@ -216,6 +228,7 @@ export function request(path, options) {
     .then((response) => {
       if (!response.ok) {
         return response.text().then((body) => {
+          requireSameSession();
           let detail = body;
           try {
             const parsed = JSON.parse(body);
@@ -235,7 +248,7 @@ export function request(path, options) {
                 __suppressAuthLock: suppressAuthLock,
                 __timeoutMs: timeoutMs > 0 ? timeoutMs : undefined
               });
-              return wait(cooldownMs).then(() => request(path, retriedOptions));
+              return wait(cooldownMs).then(() => retry(retriedOptions));
             }
           }
           if ((response.status === 401 || response.status === 403) && state.token) {
@@ -247,8 +260,9 @@ export function request(path, options) {
                   __suppressAuthLock: suppressAuthLock,
                   __timeoutMs: timeoutMs > 0 ? timeoutMs : undefined
                 });
-                return request(path, retriedOptions);
+                return retry(retriedOptions);
               }).catch(() => {
+                requireSameSession();
                 if (!suppressAuthLock && authHooks.shouldHardLockOnUnauthorized(path)) {
                   authHooks.lockSession('Sitzung abgelaufen oder ungueltig. Bitte neu anmelden.');
                 }
@@ -276,7 +290,7 @@ export function request(path, options) {
           __timeoutMs: timeoutMs > 0 ? timeoutMs : undefined,
           __networkRetryCount: networkRetryCount + 1
         });
-        return wait(1200).then(() => request(path, retriedOptions));
+        return wait(1200).then(() => retry(retriedOptions));
       }
       if (isTransientNetworkError(error)) {
         throw new Error('Request timeout');

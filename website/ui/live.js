@@ -19,7 +19,7 @@ export function configureLive(nextHooks) {
 }
 
 function scheduleReconnect() {
-  if (reconnectTimer || !state.token) {
+  if (reconnectTimer || !state.token || !state.user?.username) {
     return;
   }
   liveHooks.setBanner('Live-Updates getrennt. Neuer Verbindungsversuch laeuft ...', 'warn');
@@ -63,7 +63,7 @@ function closeSource() {
 }
 
 export function connectLiveUpdates() {
-  if (!state.token) {
+  if (!state.token || !state.user?.username) {
     closeSource();
     return;
   }
@@ -81,19 +81,25 @@ export function connectLiveUpdates() {
     return;
   }
 
-  source = new EventSource(url);
-
-  source.addEventListener('hello', () => {
+  const stream = new EventSource(url);
+  source = stream;
+  stream.addEventListener('hello', () => {
+    if (source !== stream) return;
     state.liveFeedConnected = true;
     if (reconnectDelayMs > 1500) liveHooks.setBanner('', 'ok');
     reconnectDelayMs = 1500;
     liveHooks.addToActivityLog('live-connect', null, 'ok', 'SSE verbunden');
   });
 
-  source.addEventListener('tick', onTickEvent);
-  source.addEventListener('snapshot', onSnapshotEvent);
+  stream.addEventListener('tick', () => {
+    if (source === stream) onTickEvent();
+  });
+  stream.addEventListener('snapshot', (event) => {
+    if (source === stream) onSnapshotEvent(event);
+  });
 
-  source.onerror = () => {
+  stream.onerror = () => {
+    if (source !== stream) return;
     state.liveFeedConnected = false;
     closeSource();
     scheduleReconnect();

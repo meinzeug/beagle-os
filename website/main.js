@@ -924,6 +924,7 @@ export function bootstrapApp() {
     setBanner
   });
   configureDashboard({
+    connectLiveUpdates,
     recordAuthSuccess() {},
     recordAuthFailure() {},
     profileOf,
@@ -976,7 +977,7 @@ export function bootstrapApp() {
   bootstrapHashState();
   setActivePanel(state.activePanel, { preserveInventorySelection: Boolean(state.selectedVmid), fromHash: true });
   setActiveDetailPanel(state.activeDetailPanel);
-  setAuthMode(Boolean(state.token));
+  setAuthMode(Boolean(state.token && state.user?.username));
   updateSessionChrome();
   updateSettingsVisibility();
 

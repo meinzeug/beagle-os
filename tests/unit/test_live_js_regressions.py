@@ -12,7 +12,8 @@ def test_live_updates_surface_reconnect_banner_and_activity_log() -> None:
 
     assert "Live-Updates getrennt. Neuer Verbindungsversuch laeuft ..." in js
     assert "liveHooks.addToActivityLog('live-reconnect', null, 'warn', 'SSE getrennt, Reconnect geplant');" in js
-    assert "source.onerror = () => {" in js
+    assert "stream.onerror = () => {" in js
+    assert "if (source !== stream) return;" in js
     assert "scheduleReconnect();" in js
 
 
@@ -66,4 +67,5 @@ def test_connect_guard_prevents_double_connection() -> None:
 def test_scheduleReconnect_skips_when_no_token() -> None:
     """No reconnect attempt if the user has no token (logged out)."""
     js = LIVE_JS.read_text(encoding="utf-8")
-    assert "if (reconnectTimer || !state.token) {" in js
+    assert "if (reconnectTimer || !state.token || !state.user?.username) {" in js
+    assert "if (!state.token || !state.user?.username) {" in js

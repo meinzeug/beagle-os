@@ -19,6 +19,7 @@ const dashboardHooks = {
   profileOf(vm) {
     return vm || {};
   },
+  connectLiveUpdates() {},
   recordAuthSuccess() {},
   recordAuthFailure() {},
   setAuthMode() {},
@@ -108,8 +109,9 @@ export function configureDashboard(nextHooks) {
 export function loadDashboard(options) {
   const opts = options || {};
   const silent = Boolean(opts.silent || opts.background);
-  if (dashboardLoadInFlight && !opts.force) {
-    return dashboardLoadInFlight;
+  const generation = state.sessionGeneration;
+  if (dashboardLoadInFlight?.generation === generation && !opts.force) {
+    return dashboardLoadInFlight.promise;
   }
   if (state.onboarding && state.onboarding.pending) {
     dashboardHooks.setAuthMode(false);
@@ -123,8 +125,27 @@ export function loadDashboard(options) {
   if (!silent) {
     dashboardHooks.setBanner('Lade Beagle Manager...', 'info');
   }
-  dashboardLoadInFlight = request('/auth/me').then((me) => {
-    const permissions = currentUserPermissions(me && typeof me === 'object' ? me.user : null);
+  const login = opts.loginUser;
+  const freshLogin = login === state.user && Boolean(login?.username);
+  if (freshLogin) {
+    // Successful password authentication is independent of slow inventory requests.
+    dashboardHooks.setAuthMode(true);
+    dashboardHooks.updateSettingsVisibility();
+  }
+  // Existing sessions, API tokens and older servers still require an identity lookup.
+  const identity = freshLogin && Array.isArray(login.permissions)
+    ? Promise.resolve({ user: login }) : request('/auth/me');
+  const current = () => generation === state.sessionGeneration && dashboardLoadInFlight?.promise === promise;
+  const promise = identity.then((me) => {
+    if (!current()) return null;
+    if (!me?.user?.username) throw new Error('Das Benutzerprofil fehlt.');
+    const firstIdentity = !state.user?.username;
+    state.user = me.user;
+    if (firstIdentity) dashboardHooks.connectLiveUpdates();
+    dashboardHooks.recordAuthSuccess();
+    if (!freshLogin) dashboardHooks.setAuthMode(true);
+    if (!freshLogin || me.user !== login) dashboardHooks.updateSettingsVisibility();
+    const permissions = currentUserPermissions(me.user);
     const shouldLoadIam = state.activePanel === 'iam';
     const endpointRequests = [
       request('/health'),
@@ -159,6 +180,7 @@ export function loadDashboard(options) {
         : Promise.resolve({ sessions: [] })
     ];
     return Promise.allSettled(endpointRequests).then((results) => {
+      if (!current()) return null;
       const health = results[0].status === 'fulfilled' ? (results[0].value || {}) : {};
       const vms = results[1].status === 'fulfilled' ? (results[1].value || {}) : {};
       const endpoints = results[2].status === 'fulfilled' ? (results[2].value || {}) : {};
@@ -175,7 +197,6 @@ export function loadDashboard(options) {
       const sessions = results[13].status === 'fulfilled' ? (results[13].value || { sessions: [] }) : { sessions: [] };
       const failedRequests = results.filter((result) => result.status !== 'fulfilled').length;
 
-      state.user = me.user || null;
       state.healthPayload = health;
       const inventoryUnavailable = !Array.isArray(vms.vms) || (vms.warnings || []).some(
         (warning) => String(warning).startsWith('vm_inventory_unavailable:')
@@ -195,9 +216,6 @@ export function loadDashboard(options) {
       state.desktopPools = Array.isArray(pools.pools) ? pools.pools : [];
       state.poolTemplates = Array.isArray(templates.templates) ? templates.templates : [];
       state.sessions = Array.isArray(sessions.sessions) ? sessions.sessions : [];
-      dashboardHooks.recordAuthSuccess();
-      dashboardHooks.setAuthMode(true);
-      dashboardHooks.updateSettingsVisibility();
       renderOverview();
       if (!silent) {
         renderActivePanelWidgets();
@@ -231,13 +249,18 @@ export function loadDashboard(options) {
       return null;
     });
   }).catch((error) => {
-    dashboardHooks.recordAuthFailure();
+    if (!current()) return;
+    if (error.status === 401 || error.status === 403) dashboardHooks.recordAuthFailure();
     renderManagerStatus(false, error.message);
     if (state.token && !silent) {
-      dashboardHooks.setBanner('Teilweise Ladefehler: ' + error.message + ' (Session bleibt aktiv).', 'warn');
+      const message = state.user?.username
+        ? 'Die Sitzung ist aktiv. Einige Daten fehlen. ' + error.message
+        : 'Zugang konnte nicht geprüft werden. ' + error.message;
+      dashboardHooks.setBanner(message, 'warn');
     }
   }).finally(() => {
-    dashboardLoadInFlight = null;
+    if (dashboardLoadInFlight?.promise === promise) dashboardLoadInFlight = null;
   });
-  return dashboardLoadInFlight;
+  dashboardLoadInFlight = { generation, promise };
+  return promise;
 }

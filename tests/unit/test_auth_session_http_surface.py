@@ -100,6 +100,31 @@ def test_auth_me_includes_effective_permissions() -> None:
     assert response["payload"]["server_url"] == "https://srv1.example.test/beagle-api"
 
 
+def test_auth_login_and_refresh_use_the_same_permissions_as_me() -> None:
+    user = {"username": "kiosk-op", "role": "kiosk_operator", "tenant_id": "lab", "totp_enabled": True}
+    issued = {"ok": True, "access_token": "access", "refresh_token": "refresh", "user": user}
+
+    class KioskSession(_AuthSessionStub):
+        def login(self, **kwargs):
+            return issued
+
+        def refresh(self, refresh_token):
+            assert refresh_token == "refresh"
+            return issued
+
+    service = _service(
+        user, auth_session=KioskSession(),
+        read_json_body=lambda: {"username": "kiosk-op", "password": "secret123"},
+    )
+    expected = service.route_get("/api/v1/auth/me")["payload"]["user"]
+    service._read_refresh_cookie = lambda: "refresh"  # noqa: SLF001
+    for path in ("login", "refresh"):
+        response = service.route_post(f"/api/v1/auth/{path}")
+        assert int(response["status"]) == 200
+        assert response["payload"]["user"] == {**expected, "totp_enabled": True}
+        assert "permissions" not in user
+
+
 def test_auth_login_returns_invalid_totp_when_code_missing() -> None:
     auth_session = _AuthSessionStub()
     auth_session._require_totp = True
@@ -127,3 +152,4 @@ def test_auth_login_ignores_audit_side_effect_failures() -> None:
 
     assert int(response["status"]) == 200
     assert response["payload"]["ok"] is True
+    assert response["payload"]["user"]["permissions"] == []

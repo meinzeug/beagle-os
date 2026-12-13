@@ -149,6 +149,15 @@ class AuthSessionOnboardingTests(unittest.TestCase):
             self.assertIn("kiosk_operator", role_names)
             self.assertEqual(writes, [roles_path])
 
+    def test_refresh_preserves_the_tenant_of_the_authenticated_user(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            service = self.make_service(Path(temp_dir))
+            service.create_user(username="alice", password="secret123", role="viewer", tenant_id="lab")
+            session = service.login(username="alice", password="secret123")
+            self.assertEqual(session["user"]["tenant_id"], "lab")
+            renewed = service.refresh(session["refresh_token"])
+            self.assertEqual(renewed["user"], session["user"])
+
     def test_login_requires_valid_totp_when_enabled(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             service = self.make_service(Path(temp_dir))

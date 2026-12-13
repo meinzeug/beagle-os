@@ -213,7 +213,7 @@ export function bindEvents() {
     authForm.setAttribute('aria-busy', 'true');
     return Promise.resolve().then(() => loginWithCredentials(username, password))
       .then(
-        () => loadDashboard(),
+        loginUser => loadDashboard({ force: true, loginUser }),
         error => eventHooks.setBanner('Anmeldung fehlgeschlagen. ' + error.message, 'warn')
       )
       .catch(error => eventHooks.setBanner('Anmeldung erfolgreich, aber das Dashboard konnte nicht geladen werden: ' + error.message, 'warn'))
@@ -228,7 +228,7 @@ export function bindEvents() {
     }
     markSessionActivity();
     saveToken();
-    loadDashboard();
+    loadDashboard({ force: true });
   }
   qs('connect-with-token')?.addEventListener('click', submitToken);
   if (tokenField) {

@@ -294,10 +294,105 @@ def _browser_common_shim() -> str:
 """
 
 
+def _check_login_while_host_busy(browser, args: argparse.Namespace) -> None:
+    # A busy first boot must not require a second identity lookup for a fresh login.
+    state = MockState()
+    context = browser.new_context(ignore_https_errors=True)
+    page = context.new_page()
+    page.add_init_script(_browser_common_shim())
+    page.set_default_timeout(args.timeout_ms)
+    pending = []
+    stale_identity = []
+    attempts = 0
+    me_calls = 0
+
+    def busy_host(route):
+        nonlocal attempts, me_calls
+        path = _api_path(route.request.url)
+        if path == "/auth/login":
+            attempts += 1
+            if attempts == 1:
+                route.fulfill(status=401, json={"error": "Login abgelehnt"})
+                return
+            user = {"username": "operator", "role": "viewer", "permissions": ["vm:read"]}
+            route.fulfill(json={"access_token": state.token, "refresh_token": "refresh", "user": user})
+        elif path == "/auth/me":
+            me_calls += 1
+            if me_calls == 2:
+                stale_identity.append(route)
+            else:
+                route.fulfill(status=504, json={"error": "Host ausgelastet"})
+        elif path == "/auth/logout":
+            route.fulfill(json={"ok": True})
+        elif path == "/vms":
+            pending.append(route)
+        else:
+            _route_api(route, state)
+
+    try:
+        page.route("**/api/v1/**", busy_host)
+        page.goto(args.base_url, wait_until="domcontentloaded", timeout=args.timeout_ms)
+        page.fill("#auth-username", "operator")
+        page.fill("#auth-password", "smoke-test-only")
+        page.click("#connect-button")
+        expect(page.locator("#auth-feedback")).to_contain_text("Login abgelehnt")
+        expect(page.locator("#auth-modal")).to_be_visible()
+        assert not pending
+        page.fill("#auth-password", "smoke-test-only")
+        with page.expect_request("**/api/v1/vms", timeout=6000):
+            page.click("#connect-button")
+        expect(page.locator("#auth-modal")).to_be_hidden()
+        expect(page.locator("#auth-password")).to_have_value("")
+        assert me_calls == 0 and len(pending) == 1
+        pending.pop().fulfill(json={"vms": state.vms})
+        expect(page.locator("#stat-vms")).to_have_text("2")
+        assert "GET /cluster/status" not in state.seen_api_calls
+        page.click("#avatar-toggle")
+        expect(page.locator("#session-chip")).to_have_text("operator")
+        page.click("#clear-token-menu")
+        expect(page.locator("#auth-modal")).to_be_visible()
+
+        # An arbitrary token still has to pass identity verification, including for SSE.
+        feeds = state.seen_api_calls.count("GET /events/stream")
+        assert feeds >= 1
+        page.click(".login-options summary")
+        page.fill("#api-token", "unverified")
+        page.click("#connect-with-token")
+        expect(page.locator("#auth-feedback")).to_contain_text("Host ausgelastet")
+        expect(page.locator("#auth-modal")).to_be_visible()
+        assert me_calls == 1 and not pending
+        assert state.seen_api_calls.count("GET /events/stream") == feeds
+
+        # A rejection from a previous token must not revoke a new login.
+        page.fill("#api-token", "expired")
+        with page.expect_request("**/api/v1/auth/me", timeout=6000):
+            page.click("#connect-with-token")
+        page.fill("#auth-username", "operator")
+        page.fill("#auth-password", "smoke-test-only")
+        with page.expect_request("**/api/v1/vms", timeout=6000):
+            page.click("#connect-button")
+        expect(page.locator("#auth-modal")).to_be_hidden()
+        stale_identity.pop().fulfill(status=401, json={"error": "Abgelaufen"})
+        page.click("#avatar-toggle")
+        expect(page.locator("#session-chip")).to_have_text("operator")
+
+        # A late inventory response cannot reopen the signed-out dashboard.
+        page.click("#clear-token-menu")
+        expect(page.locator("#auth-modal")).to_be_visible()
+        pending.pop().fulfill(json={"vms": state.vms})
+        expect(page.locator("#auth-form")).not_to_have_attribute("aria-busy", "true")
+        expect(page.locator("#auth-modal")).to_be_visible()
+        assert me_calls == 2 and attempts == 3
+        assert "POST /auth/refresh" not in state.seen_api_calls
+    finally:
+        context.close()
+
+
 def run(args: argparse.Namespace) -> int:
     state = MockState()
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=not args.show_browser)
+        _check_login_while_host_busy(browser, args)
         context = browser.new_context(ignore_https_errors=True)
         page = context.new_page()
 

@@ -213,12 +213,29 @@ class AuthSessionHttpSurfaceService:
 
     # ── GET handlers ──────────────────────────────────────────────────────────
 
+    def _public_user(self, principal: dict[str, Any]) -> dict[str, Any]:
+        role = str(principal.get("role") or "viewer")
+        return {
+            "username": str(principal.get("username") or ""),
+            "role": role,
+            "auth_type": str(principal.get("auth_type") or "session"),
+            "tenant_id": principal.get("tenant_id") or None,
+            "permissions": sorted(self._auth_session.role_permissions(role)),
+        }
+
+    def _session_response(self, payload: dict[str, Any]) -> dict[str, Any]:
+        # A freshly authenticated browser can render without a second, blocking /auth/me.
+        user = payload["user"]
+        return self._json(
+            HTTPStatus.OK,
+            {**payload, "user": {**user, **self._public_user(user)}},
+            extra_headers=[self._refresh_cookie_header(str(payload.get("refresh_token") or ""))],
+        )
+
     def _handle_me(self) -> dict[str, Any]:
         principal = self._auth_principal()
         if principal is None:
             return self._json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "unauthorized"})
-        role = str(principal.get("role") or "viewer")
-        permissions = sorted(self._auth_session.role_permissions(role))
         return self._json(
             HTTPStatus.OK,
             {
@@ -226,13 +243,7 @@ class AuthSessionHttpSurfaceService:
                 "server_url": self._public_manager_url,
                 "scim_enabled": bool(self._scim_enabled()),
                 "scim_base_url": self._public_manager_url,
-                "user": {
-                    "username": str(principal.get("username") or ""),
-                    "role": role,
-                    "auth_type": str(principal.get("auth_type") or "session"),
-                    "tenant_id": principal.get("tenant_id") or None,
-                    "permissions": permissions,
-                },
+                "user": self._public_user(principal),
             },
         )
 
@@ -387,11 +398,7 @@ class AuthSessionHttpSurfaceService:
             username=str(session_payload.get("user", {}).get("username") or username),
             remote_addr=self._remote_addr(),
         )
-        return self._json(
-            HTTPStatus.OK,
-            session_payload,
-            extra_headers=[self._refresh_cookie_header(str(session_payload.get("refresh_token") or ""))],
-        )
+        return self._session_response(session_payload)
 
     def _handle_refresh(self) -> dict[str, Any]:
         if self._has_body():
@@ -429,11 +436,7 @@ class AuthSessionHttpSurfaceService:
             username=str(session_payload.get("user", {}).get("username") or ""),
             remote_addr=self._remote_addr(),
         )
-        return self._json(
-            HTTPStatus.OK,
-            session_payload,
-            extra_headers=[self._refresh_cookie_header(str(session_payload.get("refresh_token") or ""))],
-        )
+        return self._session_response(session_payload)
 
     def _handle_logout(self) -> dict[str, Any]:
         refresh_token = ""
