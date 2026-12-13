@@ -146,7 +146,7 @@ def test_wrong_menu_cannot_trigger_offline_disk_confirmation(tmp_path, monkeypat
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
-    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw",
+    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw", iso_medium=None,
                            timeout=1, disk_bus="virtio", usb_controller="xhci")
     proc = MagicMock()
     proc.poll.return_value = None
@@ -261,7 +261,7 @@ def test_wrong_disk_name_never_gets_confirmation(tmp_path, monkeypatch, bus, une
     from types import SimpleNamespace
     from unittest.mock import MagicMock, call
 
-    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw",
+    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw", iso_medium=None,
                            timeout=1, disk_bus=bus, usb_controller="ehci")
     proc = MagicMock()
     proc.poll.return_value = None
@@ -276,3 +276,124 @@ def test_wrong_disk_name_never_gets_confirmation(tmp_path, monkeypatch, bus, une
         with pytest.raises(RuntimeError, match="ambiguous installation disk"):
             usb.install(tmp_path, args)
         assert proc.stdin.write.call_args_list == [call(b"1\n"), call(b"1\n")]
+
+
+@pytest.mark.parametrize("medium", ["usb", "dvd"])
+def test_profile_disk_and_iso_are_read_only_and_absent_on_cold_boot(tmp_path, private_network, medium):
+    target = tmp_path / "target.raw"
+    target.touch()
+    profile = tmp_path / "profile.raw"
+    profile.touch()
+    iso = tmp_path / "a,cache=unsafe.iso"
+    iso.touch()
+    boot = usb.qemu_args(tmp_path, "bios", iso, target, None, iso_medium=medium, offline_install=True)
+    cold = usb.qemu_args(tmp_path, "bios", None, target, 22222)
+    assert "none" == boot[boot.index("-nic") + 1]
+    assert f"if=none,id=disc,format=raw,readonly=on,file={tmp_path}/a,,cache=unsafe.iso" in boot
+    assert "if=none,id=profile,format=raw,readonly=on,file=profile.raw" in boot
+    assert any("id=profileusb,drive=profile" in arg and "bootindex" not in arg for arg in boot)
+    device = "ide-cd" if medium == "dvd" else "usb-storage"
+    assert any(arg.startswith(device + ",drive=disc,") and "bootindex=1" in arg for arg in boot)
+    assert "-qmp" in boot and "-qmp" not in cold
+    assert not any("profile" in arg or "disc" in arg or "usb-storage" in arg for arg in cold)
+    with pytest.raises(ValueError):
+        usb.qemu_args(tmp_path, "bios", iso, None, None, iso_medium=medium)
+    with pytest.raises(ValueError):
+        usb.qemu_args(tmp_path, "bios", None, target, 22222, iso_medium=medium)
+    profile.unlink()
+    profile.symlink_to("/dev/null")
+    with pytest.raises(ValueError):
+        usb.qemu_args(tmp_path, "bios", iso, target, None, iso_medium=medium)
+
+
+@pytest.mark.parametrize("name", ["pve-thin-client-usb-installer-vm-302.sh", "pve-thin-client-live-usb-vm-302.ps1"])
+def test_profile_fat_image_is_read_back_without_running_the_writer(tmp_path, name):
+    import shutil
+    import subprocess
+    if not all(shutil.which(tool) for tool in ("sfdisk", "mkfs.vfat", "mcopy", "mtype")):
+        pytest.skip("Optional USB preparation tools")
+    writer = tmp_path / name
+    writer.write_bytes(b"#!/bin/sh\nexit 93\n# private test bytes\r\n")
+    writer.chmod(0o600)
+    assert usb.make_profile_stick(tmp_path, writer) == "302"
+    image = tmp_path / "profile.raw"
+    assert image.stat().st_size == 128 * 1024**2
+    assert subprocess.check_output(["mtype", "-i", f"{image}@@1048576", "::/" + name]) == writer.read_bytes()
+    with pytest.raises(FileExistsError):
+        usb.make_profile_stick(tmp_path, writer)
+
+
+def test_wrong_profile_never_confirms_installation_or_detach(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, call
+
+    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "test.iso",
+                           timeout=10, disk_bus="nvme", usb_controller="xhci", iso_medium="usb",
+                           profile_writer=tmp_path / "writer.sh")
+    proc = MagicMock()
+    proc.poll.return_value = None
+    menu = "[Beagle OS Installer]\n1) Load VM profile from USB\nChoice:"
+    event = menu + "\n[VM profile loaded]\nVM 303 is ready. Remove only the profile stick.\nPress ENTER to continue."
+    with patch.object(usb, "guest") as launch, patch.object(usb, "console", side_effect=[menu, event]), \
+            patch.object(usb, "make_profile_stick", return_value="302"), patch.object(usb, "unplug_profile") as unplug:
+        launch.return_value.__enter__.return_value = proc
+        with pytest.raises(RuntimeError, match="Unexpected or ambiguous VM profile"):
+            usb.install(tmp_path, args)
+        unplug.assert_not_called()
+        assert proc.stdin.write.call_args_list == [call(b"1\n")]
+
+
+@pytest.mark.parametrize("event_first", [False, True])
+def test_unplug_awaits_profile_event_and_ack_in_either_order(tmp_path, event_first):
+    import io
+    import json
+    from unittest.mock import MagicMock
+
+    ack = b'{"return":{}}\n'
+    removed = b'{"event":"DEVICE_DELETED","data":{"device":"profileusb"}}\n'
+    unrelated = b'{"event":"DEVICE_DELETED","data":{"device":"unrelated"}}\n'
+    stream = io.BytesIO(b'{"QMP":{}}\n' + ack + unrelated + (removed + ack if event_first else ack + removed))
+    stream.close = lambda: None
+    sock = MagicMock()
+    sock.makefile.return_value = stream
+    with patch.object(usb.socket, "socket") as create:
+        create.return_value.__enter__.return_value = sock
+        usb.unplug_profile(tmp_path)
+    assert not stream.read()
+    assert [json.loads(c.args[0]) for c in sock.sendall.call_args_list] == [
+        {"execute": "qmp_capabilities", "arguments": {}},
+        {"execute": "device_del", "arguments": {"id": "profileusb"}},
+    ]
+
+
+def test_rejected_unplug_fails_without_exposing_monitor_data(tmp_path):
+    import io
+
+    with patch.object(usb.socket, "socket") as create:
+        sock = create.return_value.__enter__.return_value
+        sock.makefile.return_value = io.BytesIO(
+            b'{"QMP":{}}\n{"return":{}}\n{"error":{"desc":"private test data"}}\n'
+        )
+        with pytest.raises(RuntimeError, match="remove the VM profile stick") as error:
+            usb.unplug_profile(tmp_path)
+        assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize("invalid", ["short", "wrong-vm", "device", "link", "oversize", "ambiguous"])
+def test_profile_writer_input_rejected_before_preparing_volume(tmp_path, invalid):
+    writer = tmp_path / "pve-thin-client-usb-installer-vm-302.sh"
+    if invalid == "device":
+        writer = Path("/dev/null")
+    elif invalid == "link":
+        writer.symlink_to("/dev/null")
+    else:
+        if invalid == "wrong-vm":
+            writer = writer.with_name("pve-thin-client-usb-installer-vm-000.sh")
+        elif invalid == "ambiguous":
+            writer = writer.with_name("pve-thin-client-usb-installer-vm-302 (2).sh")
+        with writer.open("xb") as f:
+            f.truncate({"short": 0, "oversize": 2 * 1024**2 + 1}.get(invalid, 512))
+    with pytest.raises(ValueError), patch.object(usb.subprocess, "run") as invoke:
+        usb.make_profile_stick(tmp_path, writer)
+    invoke.assert_not_called()
+    assert not (tmp_path / "profile.raw").exists()

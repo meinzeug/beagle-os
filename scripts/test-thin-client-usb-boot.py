@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Boot a simulated Beagle USB stick and verify the resulting local desktop.
+"""Boot a simulated Beagle USB stick or ISO and verify the resulting local desktop.
 
-Only use disposable test profiles. QEMU sees a snapshot of a regular raw file,
-never a host block device. Use systemd-run with PrivateNetwork=yes. A fresh
+Only use disposable test profiles. QEMU sees either a snapshot of a regular
+raw file or a read-only ISO and a second read-only profile stick. A fresh
 loopback-only network namespace keeps the test manager offline while letting
-QEMU supply a DHCP lease with a default route.
+QEMU supply a DHCP lease with a default route. Use PrivateNetwork=yes.
 """
 import argparse
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -23,9 +24,10 @@ DISK_BYTES = 14 * 1024**3
 FATAL = (
     "Kernel panic", "Unable to find a medium", "systemd-ssh-generator failed with exit status",
     "[Preset Install Failed]", "[Ethernet Not Ready]", "[Target Disk Missing]",
-    "[No Bundled Preset Found]", "[No Network Hardware]",
+    "[No Bundled Preset Found]", "[No Network Hardware]", "[VM profile not loaded]", "[Installer busy]",
 )
 FIRMWARE = ("bios", "uefi")
+ISO_MEDIA = ("usb", "dvd")
 USB_CONTROLLERS = {"xhci": "qemu-xhci", "ehci": "usb-ehci"}
 # Only fixed models, guest device names and partition paths go into the test.
 DISKS = {
@@ -36,7 +38,7 @@ DISKS = {
 
 
 def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None, port: int | None,
-              *, offline_install: bool = False, disk_bus="virtio", usb_controller="xhci"):
+              *, offline_install: bool = False, disk_bus="virtio", usb_controller="xhci", iso_medium=None):
     if disk_bus not in DISKS or usb_controller not in USB_CONTROLLERS:
         raise ValueError("Unknown virtual hardware")
     args = ["qemu-system-x86_64", "-nodefaults", "-display", "none", "-vga", "std",
@@ -62,7 +64,20 @@ def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None
         shutil.copyfile(ovmf / "OVMF_VARS_4M.fd", work / "vars.fd")
         args += ["-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={ovmf}/OVMF_CODE_4M.fd",
                  "-drive", "if=pflash,unit=1,format=raw,file=vars.fd"]
-    if stick:
+    if iso_medium is not None:
+        profile = work / "profile.raw"
+        if (iso_medium not in ISO_MEDIA or not stick or not target or port is not None
+                or not profile.is_file() or profile.is_symlink()):
+            raise ValueError("Invalid ISO or profile stick configuration")
+        boot = "ide-cd,drive=disc" if iso_medium == "dvd" else "usb-storage,drive=disc,removable=on"
+        escaped = str(stick).replace(",", ",,")
+        args += ["-device", USB_CONTROLLERS[usb_controller],
+                 "-qmp", "unix:installer.qmp,server=on,wait=off",
+                 "-drive", f"if=none,id=disc,format=raw,readonly=on,file={escaped}",
+                 "-device", f"{boot},bootindex=1",
+                 "-drive", "if=none,id=profile,format=raw,readonly=on,file=profile.raw",
+                 "-device", "usb-storage,id=profileusb,drive=profile,removable=on,serial=BEAGLEPROFILE"]
+    elif stick:
         escaped = str(stick).replace(",", ",,")
         args += ["-device", USB_CONTROLLERS[usb_controller],
                  "-drive", f"if=none,id=stick,format=raw,snapshot=on,file={escaped}",
@@ -81,9 +96,9 @@ def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None
 
 @contextlib.contextmanager
 def guest(work: Path, firmware: str, stick: Path | None, target: Path | None, port=None,
-          *, offline_install: bool = False, disk_bus="virtio", usb_controller="xhci"):
+          *, offline_install: bool = False, disk_bus="virtio", usb_controller="xhci", iso_medium=None):
     args = qemu_args(work, firmware, stick, target, port, offline_install=offline_install,
-                     disk_bus=disk_bus, usb_controller=usb_controller)
+                     disk_bus=disk_bus, usb_controller=usb_controller, iso_medium=iso_medium)
     (work / "serial.log").write_bytes(b"")
     # QEMU also creates a writable snapshot for the simulated USB device.
     env = {**os.environ, "TMPDIR": str(work.resolve())}
@@ -110,6 +125,50 @@ def console(work: Path) -> str:
     return text
 
 
+def make_profile_stick(work: Path, writer: Path) -> str:
+    """Copy the original dashboard script as data. The installer parses the preset."""
+    name = re.fullmatch(r"pve-thin-client-(?:usb-installer|live-usb)-vm-([1-9][0-9]{0,9})\.(?:sh|ps1)",
+                        writer.name, re.IGNORECASE)
+    if not name or not writer.is_file() or writer.is_symlink() or not 0 < writer.stat().st_size <= 2 * 1024**2:
+        raise ValueError("Provide the original VM-specific .sh or .ps1 download")
+    image = work / "profile.raw"
+    with image.open("xb") as disk:
+        disk.truncate(128 * 1024**2)
+    subprocess.run(["sfdisk", "--quiet", image], check=True, input=b"label: dos\nstart=2048, type=c\n")
+    subprocess.run(["mkfs.vfat", "-F", "32", "-n", "QAPROFILE", "--offset=2048", image],
+                   check=True, stdout=subprocess.DEVNULL)
+    volume = f"{image}@@1048576"
+    subprocess.run(["mcopy", "-i", volume, writer.resolve(), "::/"], check=True)
+    if subprocess.check_output(["mtype", "-i", volume, "::/" + writer.name]) != writer.read_bytes():
+        raise RuntimeError("The profile stick failed readback")
+    return name[1]
+
+
+def unplug_profile(work: Path) -> None:
+    # The installer explicitly asks for removal of just the profile stick.
+    # Its DEVICE_DELETED event may arrive before the command acknowledgement.
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(15)
+        sock.connect(str(work / "installer.qmp"))
+        with sock.makefile("rb") as events:
+            if "QMP" not in json.loads(events.readline()):
+                raise RuntimeError("Missing installer monitor")
+            for name, arguments in (("qmp_capabilities", {}), ("device_del", {"id": "profileusb"})):
+                message = {"execute": name, "arguments": arguments}
+                sock.sendall(json.dumps(message).encode() + b"\n")
+                acknowledged = False
+                removed = name != "device_del"
+                while not (acknowledged and removed):
+                    reply = json.loads(events.readline())
+                    if "error" in reply:
+                        raise RuntimeError("Cannot remove the VM profile stick")
+                    if "return" in reply:
+                        acknowledged = True
+                    if reply.get("event") == "DEVICE_DELETED" and reply.get("data", {}).get("device") == "profileusb":
+                        removed = True
+    print("VM profile read and secondary stick removed", flush=True)
+
+
 def install(work: Path, args) -> Path:
     target = work / "target.raw"
     with target.open("xb") as disk:
@@ -123,8 +182,16 @@ def install(work: Path, args) -> Path:
         ((f"The disk {DISKS[args.disk_bus][1]} will be fully erased.", "Type YES to continue:"), b"YES"),
         (("Installation is complete. Remove the USB stick now.", "Press ENTER to continue."), b""),
     ]
+    medium = args.iso_medium
+    vmid = None
+    if medium:
+        vmid = make_profile_stick(work, args.profile_writer)
+        steps[:0] = [
+            (("[Beagle OS Installer]", "1) Load VM profile from USB", "Choice:"), b"1"),
+            (("[VM profile loaded]", "Press ENTER to continue."), b""),
+        ]
     with guest(work, args.firmware, args.stick, target, offline_install=args.offline_install,
-               disk_bus=args.disk_bus, usb_controller=args.usb_controller) as proc:
+               disk_bus=args.disk_bus, usb_controller=args.usb_controller, iso_medium=medium) as proc:
         deadline = time.monotonic() + args.timeout
         start = 0
         for terms, answer in steps:
@@ -136,6 +203,10 @@ def install(work: Path, args) -> Path:
                     if disks != [DISKS[args.disk_bus][1]]:
                         raise RuntimeError("Unexpected or ambiguous installation disk")
                 if all(term in screen for term in terms):
+                    if terms[0] == "[VM profile loaded]":
+                        if re.findall(r"VM ([0-9]+) is ready\.", screen) != [vmid]:
+                            raise RuntimeError("Unexpected or ambiguous VM profile")
+                        unplug_profile(work)
                     print(terms[0], flush=True)
                     start = len(text)
                     proc.stdin.write(answer + b"\n")
@@ -261,8 +332,10 @@ def desktop(work: Path, args, target: Path | None) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("live", "installer"))
-    parser.add_argument("stick", type=Path, help="raw file from test-thin-client-usb-writer.sh")
+    parser.add_argument("kind", choices=("live", "installer", "iso"))
+    parser.add_argument("stick", type=Path, help="raw file from test-thin-client-usb-writer.sh or generic ISO")
+    parser.add_argument("--profile-writer", type=Path, help="VM-specific .sh or .ps1 to copy onto a second USB stick")
+    parser.add_argument("--iso-medium", choices=ISO_MEDIA, help="expose the ISO as a USB stick (default) or DVD")
     parser.add_argument("--firmware", choices=FIRMWARE, default="uefi")
     parser.add_argument("--disk-firmware", choices=FIRMWARE, help="optional firmware for the cold boot")
     parser.add_argument("--usb-controller", choices=USB_CONTROLLERS, default="xhci",
@@ -277,14 +350,22 @@ def main():
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("Run QEMU as an unprivileged user")
-    if args.disk_firmware and args.kind != "installer":
-        parser.error("--disk-firmware requires installer")
-    if args.disk_bus and args.kind != "installer":
-        parser.error("--disk-bus requires installer")
+    if args.kind == "live" and (args.disk_firmware or args.disk_bus or args.offline_install):
+        parser.error("Select installer or iso for a disk installation")
     args.disk_bus = args.disk_bus or "virtio"
-    if args.offline_install and args.kind != "installer":
-        parser.error("--offline-install requires installer")
-    if not args.stick.is_file() or args.stick.is_symlink() or args.stick.stat().st_size != 8 * 1024**3:
+    if not args.stick.is_file() or args.stick.is_symlink():
+        parser.error("A regular test image is required")
+    if args.kind == "iso":
+        if not args.profile_writer:
+            parser.error("The generic ISO requires --profile-writer")
+        args.iso_medium = args.iso_medium or "usb"
+        with args.stick.open("rb") as image:
+            image.seek(16 * 2048)
+            if image.read(7) != b"\x01CD001\x01":
+                parser.error("Expected an ISO 9660 image")
+    elif args.profile_writer or args.iso_medium:
+        parser.error("--profile-writer and --iso-medium apply only to iso")
+    elif args.stick.stat().st_size != 8 * 1024**3:
         parser.error("An 8 GiB regular raw test image is required")
     if not args.password_file.is_file() or args.password_file.is_symlink():
         parser.error("Provide a regular password file")
@@ -299,7 +380,7 @@ def main():
     scratch = os.environ.get("TMPDIR") or "/var/tmp"
     with tempfile.TemporaryDirectory(prefix="beagle-boot-", dir=scratch) as directory:
         work = Path(directory)
-        target = install(work, args) if args.kind == "installer" else None
+        target = install(work, args) if args.kind != "live" else None
         desktop(work, args, target)
 
 
