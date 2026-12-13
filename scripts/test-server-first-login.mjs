@@ -7,33 +7,76 @@ const { chromium } = require('playwright');
 const { port, certificate, username, password, screenshot } = JSON.parse(readFileSync(0, 'utf8'));
 const publicKey = new X509Certificate(certificate).publicKey.export({ type: 'spki', format: 'der' });
 const pin = createHash('sha256').update(publicKey).digest('base64');
+const started = performance.now();
+const step = (phase, details = {}) => console.log(JSON.stringify({phase, ms: Math.round(performance.now()-started), ...details}));
+step('browser-launch-start');
 const browser = await chromium.launch({
   channel: 'chrome',
   args: ['--ignore-certificate-errors-spki-list=' + pin],
 });
 
+step('browser-launch-complete');
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(45000);
+  const prefix = '/beagle-api/api/v1';
+  const allow = new Set(['/auth/onboarding/complete','/auth/login','/auth/me','/auth/logout','/health','/vms','/endpoints','/policies','/virtualization/overview','/ha/status','/cluster/status','/nodes/install-checks','/provisioning/catalog','/auth/users','/auth/roles','/pools','/pool-templates','/sessions']);
+  const requestStarted = new WeakMap();
+  function safeRoute(url) {
+    const path = new URL(url).pathname;
+    const route = path.startsWith(prefix) ? path.slice(prefix.length) : '';
+    return allow.has(route) ? route : null;
+  }
+  page.on('request', request => {
+    const route = safeRoute(request.url());
+    if (route) { requestStarted.set(request, performance.now()); step('request', {route}); }
+  });
+  page.on('requestfailed', request => {
+    const route = safeRoute(request.url());
+    if (route) step('request-failed', {route});
+  });
+  page.on('response', async response => {
+    const route = safeRoute(response.url());
+    if (!route) return;
+    const t = requestStarted.get(response.request());
+    step('response', {route, status: response.status(), requestMs: t === undefined ? null : Math.round(performance.now()-t)});
+    if (route === '/vms' && response.ok()) {
+      try {
+        const {vms, warnings} = await response.json();
+        step('inventory-payload-shape', {isArray:Array.isArray(vms), count:Array.isArray(vms)?vms.length:null, unavailableWarning:Array.isArray(warnings)&&warnings.some(w=>typeof w==='string'&&w.startsWith('vm_inventory_unavailable:'))});
+      } catch { step('inventory-payload-shape-unreadable'); }
+    }
+  });
   const successful = path => page.waitForResponse(response =>
     new URL(response.url()).pathname === '/beagle-api/api/v1' + path && response.ok());
   await page.goto('https://127.0.0.1:' + port + '/');
+  step('dashboard-loaded');
   await page.locator('#onboarding-username').fill(username);
   await page.locator('#onboarding-password').fill(password);
   await page.locator('#onboarding-password-confirm').fill(password);
   await Promise.all([successful('/auth/onboarding/complete'), page.locator('#onboarding-complete').click()]);
+  step('onboarding-accepted');
   await page.locator('#auth-username').fill(username);
   await page.locator('#auth-password').fill(password);
   const [login] = await Promise.all([
     successful('/auth/login'), successful('/vms'), successful('/health'), page.locator('#connect-button').click(),
   ]);
+  step('login-and-core-requests-accepted');
   const user = (await login.json()).user;
   if (user?.username !== username || !Array.isArray(user.permissions) || !user.permissions.length) {
     throw new Error('First login did not return the administrator identity and permissions');
   }
   await page.locator('#auth-modal').waitFor({ state: 'hidden' });
   // An authenticated shell can appear before the inventory finishes loading.
-  await page.waitForFunction(() => document.getElementById('stat-vms')?.textContent === '0');
+  step('authenticated-shell-visible');
+  try {
+    await page.waitForFunction(() => document.getElementById('stat-vms')?.textContent === '0');
+  } catch {
+    const shape=await page.locator('#stat-vms').textContent({timeout:2000}).then(v=>v==='–'?'unavailable':v==='0'?'zero':'other',()=> 'missing');
+    step('inventory-tally-not-confirmed', {shape});
+    throw new Error('Empty first-boot inventory was not confirmed');
+  }
+  step('empty-inventory-confirmed');
   const scope = '/beagle-api/api/v1/auth';
   const refreshCookies = async () => (await page.context().cookies())
     .filter(cookie => cookie.name === 'beagle_refresh_token');
@@ -48,6 +91,7 @@ try {
   if (!(await logout.json()).revoked || (await refreshCookies()).length) {
     throw new Error('Sign-out did not revoke the session and remove its cookie');
   }
+  step('logout-confirmed');
   console.log('Chrome completed onboarding, verified the empty inventory and signed out.');
 } finally {
   await browser.close();

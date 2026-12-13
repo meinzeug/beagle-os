@@ -44,7 +44,12 @@ jobs:
           set -euo pipefail
           sudo apt-get -qq update
           sudo apt-get install -y --no-install-recommends qemu-utils qemu-system-x86 ovmf xorriso sshpass
-          sha256sum candidate/beagle-os-server-installer-amd64.iso
+          echo '2aac61c45f5e4689f74b68f45e963e596c28aa0f611c44d9bade34c663ec9cbf  candidate/beagle-os-server-installer-amd64.iso' | sha256sum --check
+          if [[ -c /dev/kvm ]]; then
+            echo 'Runner exposes KVM; the normal acceptance wrapper will make it available to QEMU.'
+          else
+            echo 'Runner has no KVM; the normal acceptance wrapper will use software emulation.'
+          fi
           options=()
           if [[ "$HOST_CHECK" == true ]]; then options+=(--host-check); fi
           scripts/run-server-iso-acceptance.sh candidate/beagle-os-server-installer-amd64.iso "$RUNNER_TEMP/installed-dashboard.png" "${options[@]}"
