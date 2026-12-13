@@ -371,7 +371,10 @@ def test_hostless_beagle_stream_runtime_uses_enrollment_without_static_host() ->
     assert 'if beagle_stream_broker_connection; then' in targeting_text
     assert 'PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST' in targeting_text
     assert 'hostless_beagle_stream=1' in launcher_text
-    assert "fetch_beagle_stream_client_current_session_via_manager" in launcher_text
+    registration = BEAGLE_STREAM_CLIENT_RUNTIME_EXEC.with_name("beagle_stream_client_manager_registration.sh").read_text()
+    assert "fetch_beagle_stream_client_current_session_via_manager" in registration
+    assert "refresh_beagle_stream_client_broker_route" in launcher_text
+    assert "wait_for_brokered_stream_return" in launcher_text
     assert 'mode=hostless-fallback host=${host}' in launcher_text
     assert 'mode=hostless host=${host}' in launcher_text
     assert 'ensure_paired || {' in launcher_text

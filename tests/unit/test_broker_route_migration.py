@@ -122,3 +122,136 @@ def test_same_desktop_accepts_legacy_empty_port_without_old_private_fallback(tmp
     lines, _ = _run(tmp_path, {**ROUTE, "current_node": "node-a", "stream_host": "old.example.org",
                                "beagle_stream_client_port": ""})
     assert lines[:5] == ["0", "old.example.org", "", "50010", "node-a"]
+
+
+# Use the actual manager client and registry. Only the network and passage of
+# time are simulated, so a failed lease can never probe the old machine.
+RECONNECT = r"""
+source "$1/beagle_stream_client_runtime_exec.sh"
+export PVE_THIN_CLIENT_BEAGLE_MANAGER_URL=https://manager.invalid
+export PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN=test-endpoint
+export TMPDIR="$(dirname "$2")"
+export PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST=old.example.org
+host=old.example.org
+connect_host=10.1.0.5
+port=50010
+BEAGLE_STREAM_CLIENT_STREAM_LOG="$TMPDIR/stream.log"
+beagle_stream_client_curl_bin() { printf 'curl_status\n'; }
+beagle_curl_tls_args() { :; }
+beagle_log_event() { :; }
+beagle_stream_startup_status_start() { :; }
+beagle_stream_startup_status_step() { :; }
+beagle_stream_startup_status_stop() { :; }
+curl_status() {
+  local file=""
+  while (( $# )); do
+    case "$1" in
+      --output) file="$2"; shift ;;
+      https://manager.invalid/api/v1/session/current?vmid=297) echo fetch >> "$TMPDIR/calls" ;;
+    esac
+    shift
+  done
+  local code
+  code=$(sed -n "$(wc -l < "$TMPDIR/calls")p" "$TMPDIR/status")
+  if [[ "$code" == stale ]]; then
+    echo '{"vmid":297,"current_node":"node-a","stream_host":"old.example.org","beagle_stream_client_port":"50010"}' > "$file"
+    code=200
+  elif [[ "$code" == 200 ]]; then
+    cp "$fixture_json" "$file"
+  fi
+  printf '%s' "${code:-000}"
+}
+wait_for_stream_server_ready() {
+  printf 'probe %s %s\n' "$1" "$2"
+  [[ "$1" == new.example.org && "$2" == 51004 ]]
+}
+fixture_json=$3
+sleep() { SECONDS=$((SECONDS + $1)); }
+result=0
+wait_for_brokered_stream_return 9 || result=$?
+printf 'result %s %s %s %s %s\n' "$result" "$host" "$connect_host" "$port" "$PVE_THIN_CLIENT_SESSION_CURRENT_NODE"
+"""
+
+
+def _reconnect(tmp_path, codes, payload=ROUTE):
+    (tmp_path / "status").write_text("\n".join(codes) + "\n")
+    lines, data = _run(tmp_path, payload, command=RECONNECT)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert not list(tmp_path.glob("tmp.*"))
+    return calls, lines, data
+
+
+@pytest.mark.parametrize("codes", [
+    ["200"], ["000", "200"], ["503", "200"], ["409", "503", "200"], ["stale", "200"],
+])
+def test_retry_refreshes_the_route_while_the_destination_becomes_ready(tmp_path, codes):
+    calls, lines, data = _reconnect(tmp_path, codes)
+    assert calls == ["fetch"] * len(codes)
+    probes = (["probe old.example.org 50010"] if "stale" in codes else []) + ["probe new.example.org 51004"]
+    assert lines == [*probes, "result 0 new.example.org new.example.org 51004 node-b"]
+    assert "guest-297" in data and "BEGIN CERTIFICATE" in data
+    assert "old.example.org" not in data and "50010" not in data
+
+
+@pytest.mark.parametrize("code", ["401", "403", "404", "410", "302", "200"])
+def test_retry_stops_on_a_rejected_lease_or_wrong_desktop(tmp_path, code):
+    calls, lines, data = _reconnect(tmp_path, [code, "200"], {**ROUTE, "vmid": 101})
+    assert calls == ["fetch"]
+    assert lines == ["result 1 old.example.org 10.1.0.5 50010 node-a"]
+    assert data == OLD
+
+
+def test_unreachable_manager_cannot_replay_a_cached_target_or_loop_forever(tmp_path):
+    calls, lines, data = _reconnect(tmp_path, ["000"] * 20)
+    assert 1 < len(calls) <= 6
+    assert lines == ["result 1 old.example.org 10.1.0.5 50010 node-a"]
+    assert data == OLD
+
+
+@pytest.mark.parametrize("name, custom, expected", [
+    ("old.example.org", "false", "new.example.org"),
+    ("old.example.org", "true", "old.example.org"),
+    ("My desktop", "false", "My desktop"),
+    ("My desktop", "true", "My desktop"),
+])
+def test_refresh_preserves_desktop_labels_but_replaces_generated_names(tmp_path, name, custom, expected):
+    config = OLD.replace("[hosts]\n", f"[hosts]\n1\\customname={custom}\n1\\hostname={name}\n")
+    _, data = _run(tmp_path, ROUTE, config=config)
+    assert f"1\\hostname={expected}\n" in data
+    assert f"1\\customname={custom}\n" in data
+
+
+@pytest.mark.parametrize("manual, local, port, authorized, valid", [
+    ("new.example.org", "10.44.0.5", "51004", True, True),
+    ("new.example.org", "new.example.org", "51004", True, True),
+    ("new.example.org", "10.44.0.5", "51004", False, False),
+    ("old.example.org", "10.44.0.5", "51004", True, False),
+    ("10.44.0.5", "10.44.0.5", "51004", True, False),
+    ("new.example.org", "10.1.0.5", "51004", True, False),
+    ("new.example.org", "10.44.0.5", "50100", True, False),
+    ("new.example.org", "new.example.org", "47984", True, False),
+])
+def test_native_client_can_store_broker_approved_local_ip_only_as_local_address(
+    tmp_path, manual, local, port, authorized, valid,
+):
+    # The native receiver saves the guest's LocalIP from serverinfo alongside
+    # the broker's reachable manual address after decoding the first frames.
+    config = f"""[hosts]
+1\\uuid=guest-297
+1\\srvcert=@ByteArray(-----BEGIN CERTIFICATE-----mock)
+1\\manualaddress={manual}
+1\\manualport=51004
+1\\localaddress={local}
+1\\localport={port}
+size=1
+"""
+    command = r"""
+load_beagle_stream_client_session_route "$3"
+export PVE_THIN_CLIENT_BEAGLE_STREAM_SERVER_UNIQUEID=guest-297
+"""
+    if not authorized:
+        command += "unset PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST\n"
+    command += 'if beagle_stream_client_host_configured; then echo ready; else echo invalid; fi\n'
+    lines, data = _run(tmp_path, {**ROUTE, "beagle_stream_client_local_host": "10.44.0.5"}, config, command)
+    assert lines == ["ready" if valid else "invalid"]
+    assert data == config

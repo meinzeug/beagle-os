@@ -76,6 +76,9 @@ beagle_stream_client_host_configured() {
     --connect-host "$connect_host" \
     --port "$port")
 
+  if [[ -n "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_BROKER_HOST:-}" ]]; then
+    args+=(--broker-local-host "${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_LOCAL_HOST:-}")
+  fi
   if [[ -n "$expected_uniqueid" ]]; then
     args+=(--expected-uniqueid "$expected_uniqueid")
   fi

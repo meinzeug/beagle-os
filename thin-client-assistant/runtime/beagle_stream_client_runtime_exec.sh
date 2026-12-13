@@ -58,6 +58,7 @@ wait_for_stream_server_ready() {
     port="$(beagle_stream_client_port 2>/dev/null || true)"
   fi
   [[ -n "$host" && -n "$port" ]] || return 0
+  if [[ "$host" == *:* && "$host" != \[*\] ]]; then host="[$host]"; fi
   target="http://${host}:${port}/serverinfo"
   started=$SECONDS
   while (( (remaining = max_wait - (SECONDS - started)) > 0 )); do
@@ -71,6 +72,46 @@ wait_for_stream_server_ready() {
   done
   beagle_log_event "beagle-stream-client.server-ready-timeout" "host=${host} port=${port} wait=$((SECONDS - started))s"
   return 1
+}
+
+# Re-read the lease on every probe. During a live move the destination may
+# become authoritative while the old server is already unreachable. Update
+# the launcher's host, connect_host and port together, in this shell.
+wait_for_brokered_stream_return() {
+  local started=$SECONDS limit="${1:-90}" remaining status ready=1 visible=0
+  while (( (remaining = limit - (SECONDS - started)) > 0 )); do
+    if (( !visible && SECONDS - started >= 4 )); then
+      beagle_stream_startup_status_start
+      beagle_stream_startup_status_step "10" "Verbindung unterbrochen" "Ihr Desktop wird automatisch wieder verbunden, sobald er erreichbar ist."
+      visible=1
+    fi
+    status=0
+    refresh_beagle_stream_client_broker_route || status=$?
+    if (( status == 0 )); then
+      host="$(beagle_stream_client_host)"
+      connect_host="$(beagle_stream_client_connect_host)"
+      port="$(beagle_stream_client_port)"
+      remaining=$((limit - (SECONDS - started)))
+      (( remaining > 0 )) || break
+      if wait_for_stream_server_ready "${connect_host:-$host}" "$port" "$((remaining < 2 ? remaining : 2))"; then
+        beagle_log_event "beagle-stream-client.session-broker" "route=reconnected host=$host port=$port current_node=${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-unknown}"
+        ready=0
+        break
+      fi
+    else
+      case "${BEAGLE_STREAM_CLIENT_SESSION_HTTP_STATUS:-}" in
+        000|408|409|423|425|429|5??) ;; # No route yet, including a handoff in progress.
+        *) break ;;
+      esac
+    fi
+    remaining=$((limit - (SECONDS - started)))
+    (( remaining > 0 )) && sleep "$((remaining < 2 ? remaining : 2))"
+  done
+  if (( visible )); then beagle_stream_startup_status_stop; fi
+  if (( ready != 0 )); then
+    beagle_log_event "beagle-stream-client.session-broker" "route=unconfirmed status=${BEAGLE_STREAM_CLIENT_SESSION_HTTP_STATUS:-none}"
+  fi
+  return "$ready"
 }
 
 beagle_stream_congestion_bitrate() {

@@ -89,6 +89,7 @@ fetch_beagle_stream_client_current_session_via_manager() {
   local response_file="${1:-}"
   local manager_url manager_token manager_pin manager_ca_cert curl_bin session_id vmid url http_status auth_header_file
   local -a curl_args tls_args
+  BEAGLE_STREAM_CLIENT_SESSION_HTTP_STATUS=""
 
   [[ -n "$response_file" ]] || return 1
   manager_url="$(beagle_stream_client_manager_url)"
@@ -115,11 +116,23 @@ fetch_beagle_stream_client_current_session_via_manager() {
   curl_args+=("${tls_args[@]}")
   http_status="$("${curl_args[@]}" "$url" || true)"
   rm -f "$auth_header_file"
-  case "$http_status" in
+  BEAGLE_STREAM_CLIENT_SESSION_HTTP_STATUS="$http_status"
+  case "$BEAGLE_STREAM_CLIENT_SESSION_HTTP_STATUS" in
     200) return 0 ;;
-    4??|5??) return 2 ;; # A rejected lease is not an offline fallback.
-    *) return 1 ;;
+    000|"") return 1 ;;
+    *) return 2 ;; # Redirects and rejected leases cannot authorize a cached target.
   esac
+}
+
+refresh_beagle_stream_client_broker_route() {
+  local response status=0
+  response="$(mktemp)" || return 2
+  fetch_beagle_stream_client_current_session_via_manager "$response" || status=$?
+  if (( status == 0 )); then
+    retarget_beagle_stream_client_host_from_session_broker_response "$response" || status=2
+  fi
+  rm -f -- "$response"
+  return "$status"
 }
 
 parse_beagle_stream_client_pair_token_response() {

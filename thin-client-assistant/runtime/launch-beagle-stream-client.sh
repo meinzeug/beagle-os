@@ -786,7 +786,7 @@ main() {
   local bin host connect_host app resolved_app audio_driver port
   local hostless_beagle_stream=0
   local hostless_fast_launch=0
-  local session_response_file=""
+  local brokered_stream=0 refresh_broker_on_retry=0
   local -a args=()
 
   bin="$(beagle_stream_client_bin)"
@@ -886,13 +886,13 @@ main() {
     if [[ "$hostless_beagle_stream" == "1" ]]; then
       beagle_stream_startup_status_step "4" "Session-Ziel vom Manager laden" "Aktuelle VM-Session abfragen"
     fi
-    session_response_file="$(mktemp)"
+    brokered_stream=1
     local broker_status=0
-    fetch_beagle_stream_client_current_session_via_manager "$session_response_file" || broker_status=$?
-    if [[ "$broker_status" == "0" ]]; then
-      retarget_beagle_stream_client_host_from_session_broker_response "$session_response_file" || broker_status=2
+    refresh_beagle_stream_client_broker_route || broker_status=$?
+    # Legacy hostless clients with no manager credentials resolve internally.
+    if [[ "$broker_status" == 0 || "${BEAGLE_STREAM_CLIENT_SESSION_HTTP_STATUS:-}" == 000 ]]; then
+      refresh_broker_on_retry=1
     fi
-    rm -f "$session_response_file"
     if [[ "$broker_status" == "2" ]]; then
       beagle_log_event "beagle-stream-client.session-broker" "route=unconfirmed"
       echo "Der Manager konnte das aktuelle Streaming-Ziel nicht bestätigen." >&2
@@ -1123,7 +1123,7 @@ main() {
   local app_lookup_port_fallback_used=0
   local stream_cert_repair_attempted=0
   local stream_unpaired_repair_attempted=0
-  local connect_host_fallback_used=0
+  local previous_target broker_target_changed
   local stream_audio_repair_attempted=0
   local stream_audio_driver_fallback_used=0
   max_attempts="${PVE_THIN_CLIENT_BEAGLE_STREAM_CLIENT_MAX_RESTARTS:-3}"
@@ -1188,6 +1188,12 @@ main() {
       fi
       sleep 2
     done
+    # A receiver can log the disconnect and exit between two status polls.
+    # Drain that tail before closing the descriptor, even on a clean exit.
+    if [[ -z "$restart_reason" ]]; then
+      beagle_stream_read_status "$stream_log_fd" "$SECONDS"
+      if [[ -n "$restart_reason" ]]; then stream_forced_restart=1; fi
+    fi
     exec {stream_log_fd}<&-
     if [[ "$stream_forced_restart" -eq 1 ]]; then
       wait "$stream_pid" >/dev/null 2>&1 || true
@@ -1213,7 +1219,11 @@ main() {
       cap_until=0
       stream_attempt=1
       ensure_wg_peer || true
-      wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15 || true
+      if (( refresh_broker_on_retry )); then
+        wait_for_brokered_stream_return 90 || { stream_exit=1; break; }
+      else
+        wait_for_stream_server_ready "${connect_host:-$host}" "$port" 15 || true
+      fi
       sleep "$retry_delay"
       continue
     fi
@@ -1224,7 +1234,18 @@ main() {
     fi
 
     if [[ "$stream_attempt" -lt "$max_attempts" && ( "$stream_exit" -ne 0 || "$stream_unpaired_detected" -eq 1 ) ]]; then
-      if [[ "$stream_unpaired_detected" -eq 1 ]]; then
+      broker_target_changed=0
+      if (( refresh_broker_on_retry )); then
+        # Resolve the current lease before attempting pairing or certificate
+        # repair. An error from the old host says nothing about the new host.
+        previous_target="$host|$connect_host|$port|${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-}"
+        ensure_wg_peer || true
+        wait_for_brokered_stream_return 90 || { stream_exit=1; break; }
+        if [[ "$previous_target" != "$host|$connect_host|$port|${PVE_THIN_CLIENT_SESSION_CURRENT_NODE:-}" ]]; then
+          broker_target_changed=1
+        fi
+      fi
+      if (( stream_unpaired_detected && !broker_target_changed )); then
         if [[ "$stream_unpaired_repair_attempted" -eq 0 ]]; then
           local pairing_token
           pairing_token=""
@@ -1268,7 +1289,7 @@ main() {
         fi
       fi
 
-      if tail -n +"$((stream_start_line + 1))" "$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null | grep -Eqi 'Server certificate mismatch|"applist" request failed|Failed to find application|Failed to load application'; then
+      if (( !broker_target_changed )) && tail -n +"$((stream_start_line + 1))" "$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null | grep -Eqi 'Server certificate mismatch|"applist" request failed|Failed to find application|Failed to load application'; then
         if [[ "$stream_cert_repair_attempted" -eq 0 ]]; then
           beagle_log_event "beagle-stream-client.repair" "attempt=${stream_attempt}/${max_attempts} action=pairing-and-app-resolve reason=applist-or-cert-mismatch"
           seed_beagle_stream_client_host_from_runtime_config >/dev/null 2>&1 || true
@@ -1284,7 +1305,7 @@ main() {
             app="$resolved_app"
           fi
           stream_cert_repair_attempted=1
-        elif [[ "$app_lookup_port_fallback_used" -eq 0 && "$port" =~ ^[0-9]+$ ]]; then
+        elif [[ "$brokered_stream" -eq 0 && "$app_lookup_port_fallback_used" -eq 0 && "$port" =~ ^[0-9]+$ ]]; then
           local fallback_port
           fallback_port="$((port + 1))"
           if [[ "$fallback_port" -gt 0 ]]; then
@@ -1303,7 +1324,7 @@ main() {
     fi
     # After a forced restart (ENet disconnect), wait for Sunshine to finish session
     # cleanup before retrying — avoids "Connection refused (Error 1)" on attempt 2+.
-    if [[ "$stream_forced_restart" -eq 1 ]]; then
+    if (( stream_forced_restart && !refresh_broker_on_retry )); then
       ensure_wg_peer || true
       case "$restart_reason" in
         connection-terminated|stream-host-unreachable)

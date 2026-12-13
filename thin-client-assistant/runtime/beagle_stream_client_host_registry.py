@@ -102,7 +102,13 @@ def command_is_configured(args: argparse.Namespace) -> int:
         size = 0
 
     expected_hosts = {value for value in (host, connect_host) if value}
-    expected_ports = {value for value in (port, "47984", "50100") if value}
+    expected_local_hosts = expected_hosts.copy()
+    if args.broker_local_host is not None:
+        if args.broker_local_host:
+            expected_local_hosts.add(args.broker_local_host)
+        expected_ports = {port} if port else set()
+    else:
+        expected_ports = {value for value in (port, "47984", "50100") if value}
 
     for idx in range(1, size + 1):
         uuid_value = entries.get(f"{idx}\\uuid", "").strip()
@@ -122,10 +128,11 @@ def command_is_configured(args: argparse.Namespace) -> int:
         manual_port = entries.get(f"{idx}\\manualport", "").strip()
         local_port = entries.get(f"{idx}\\localport", "").strip()
 
-        # Keep host routing deterministic: both manual and local endpoints must
-        # match one of the runtime-expected targets so stale private subnets
-        # from previous environments are corrected automatically.
-        if expected_hosts and (manual_host not in expected_hosts or local_host not in expected_hosts):
+        # The receiver records LocalIP from serverinfo. A broker-confirmed
+        # private address may be local while the actual route uses a relay.
+        if expected_hosts and manual_host not in expected_hosts:
+            continue
+        if expected_local_hosts and local_host not in expected_local_hosts:
             continue
 
         if expected_ports and (manual_port not in expected_ports or local_port not in expected_ports):
@@ -228,12 +235,18 @@ def command_retarget_config(args: argparse.Namespace) -> int:
     existing_remote_port = entries.get("1\\remoteport", "0").strip() or "0"
     existing_ipv6_address = entries.get("1\\ipv6address", "").strip()
     existing_ipv6_port = entries.get("1\\ipv6port", "0").strip() or "0"
+    custom_name = entries.get("1\\customname", "").lower() == "true"
     if args.replace_addresses:
+        # A previous retarget may have used its address as the display name.
+        # Keep actual desktop names and explicit user labels across moves.
+        old_addresses = {entries.get(f"1\\{kind}address", "").strip() for kind in ("manual", "remote", "local", "ipv6")}
+        if not custom_name and beagle_stream_server_name in old_addresses:
+            beagle_stream_server_name = manual_host
         existing_remote_address, existing_remote_port = host, manual_port
         existing_ipv6_address, existing_ipv6_port = "", "0"
 
     updated_host_lines = [
-        "1\\customname=false",
+        f"1\\customname={str(custom_name).lower()}",
         f"1\\hostname={beagle_stream_server_name}",
         f"1\\ipv6address={existing_ipv6_address}",
         f"1\\ipv6port={existing_ipv6_port}",
@@ -272,6 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
     is_configured.add_argument("--host", default="")
     is_configured.add_argument("--connect-host", default="")
     is_configured.add_argument("--port", default="")
+    is_configured.add_argument("--broker-local-host", default=None)
     is_configured.add_argument("--expected-uniqueid", default="")
     is_configured.add_argument("--expected-cert-b64", default="")
     is_configured.set_defaults(func=command_is_configured)
