@@ -126,12 +126,28 @@ def dashboard(port, proc, deadline, password, browser_screenshot=None):
                                          "screenshot": str(browser_screenshot)}), text=True, check=True, timeout=160)
     else:
         request("POST", prefix + "/auth/onboarding/complete", {**creds, "password_confirm": password})
-    token = json.loads(request("POST", prefix + "/auth/login", creds))["access_token"]
-    for path in ("/auth/me", "/health", "/vms", "/virtualization/overview"):
-        data = json.loads(request("GET", prefix + path, token=token))
-        if data.get("ok") is False:
-            raise RuntimeError(f"First-boot check failed at {path}")
-        print(f"Installed host {path} returned HTTP 200", flush=True)
+    session = json.loads(request("POST", prefix + "/auth/login", creds))
+    token = session["access_token"]
+    try:
+        for path in ("/auth/me", "/health", "/vms", "/virtualization/overview"):
+            data = json.loads(request("GET", prefix + path, token=token))
+            if data.get("ok") is False:
+                raise RuntimeError(f"First-boot check failed at {path}")
+            if path == "/auth/me":
+                logged_in = session["user"]
+                current = data["user"]
+                if not current.get("permissions") or any(
+                    logged_in.get(key) != current.get(key)
+                    for key in ("username", "role", "permissions", "tenant_id")
+                ):
+                    raise RuntimeError("Login and authenticated identity do not agree")
+            if path == "/vms" and data.get("vms") != []:
+                raise RuntimeError("Expected an empty first-boot inventory")
+            print(f"Installed host {path} returned HTTP 200", flush=True)
+    finally:
+        result = json.loads(request("POST", prefix + "/auth/logout", {"refresh_token": session["refresh_token"]}, token))
+        if not result.get("revoked"):
+            raise RuntimeError("Failed to revoke the first-boot test session")
 
 
 def check_installed_host(port, password, work, full_check):
