@@ -38,7 +38,7 @@ muessen. Ein Gate ist erst gruen, wenn der Nachweis reproduzierbar ist.
 | Cluster Join | Zwei unabhängige Mitglieder, gegenseitiger mTLS-RPC | bestanden auf zwei Cloud-Hosts |
 | Maintenance/Drain | Job-Log + Audit | laufende VM 297 auf zweiten Cloud-Host umgezogen, Neustartauftrag am Ziel und Wartungsende im Browser geprüft. [Abnahme](../runbooks/mehrhost-abnahme-2026-12-12.md) |
 | HA/Fencing | kontrollierter Ausfalltest | Dienst- und Hostausfall erkannt, automatisches Fencing offen |
-| Session-Handover | Stream bleibt nutzbar oder reconnectet kontrolliert | Broker-Zielwechsel, [mTLS-Routenabfrage und Thinclient-Neuzuordnung](../runbooks/mehrhost-abnahme-2026-12-12.md#sitzungsziel-nach-einer-migration-am-13-dezember) geprüft, Medienpfad beim Hostwechsel offen |
+| Session-Handover | Stream bleibt nutzbar oder reconnectet kontrolliert | [Automatischer Wiederaufbau samt dekodiertem Bild](../runbooks/mehrhost-abnahme-2026-12-12.md#bildübertragung-nach-live-migration-am-13-dezember) im lokalen KVM-Test nach 20,07 und 27,43 s. Gemeinsamer WAN-Test auf zwei physischen Hosts offen |
 | WireGuard-Latenz | Messprotokoll direct vs tunnel | gemessen, Latenzziele offen |
 | Backup-Replica | Wiederherstellung auf frischem Host | Disk-Hash und Gast-Boot bestanden |
 

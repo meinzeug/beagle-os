@@ -220,6 +220,50 @@ fragt weiterhin kein Sitzungsziel beim Broker ab.
 - `python3 -m pytest -q tests` bestand für `6dc1a63` mit 2 571 Tests.
   Neun Tests für laufende Systeme waren in diesem Lauf deaktiviert.
 
-Die echten VM-Migrationen und die Übertragungsmessungen oben fanden
-getrennt statt. Für die Abnahme des Medienpfads ist zusätzlich ein
-dekodiertes Bild derselben Sitzung nach dem Hostwechsel erforderlich.
+## Bildübertragung nach Live-Migration am 13. Dezember
+
+Ein einzelner Launcher stellte das Bild auf dem neuen Host in zwei
+Versuchen selbstständig wieder her. Die X-Sitzung des Clients, die
+Boot-ID des Gasts, die Server-UUID und das gekoppelte Zertifikat blieben
+jeweils erhalten. Die unterbrochene Videoverbindung musste der Client
+neu aufbauen. Es gab weder einen manuellen Verbindungsaufbau noch eine
+erneute Kopplung.
+
+| Bedingung | QEMU-Migration | Gastpause | Bis zum ersten neuen Bild | Farbmuster vor / nach |
+|---|---:|---:|---:|---:|
+| Xvfb und Xfwm4, Ziel sofort bestätigt | 1,928 s | 22 ms | 20,07 s | 4/4 und 4/4 |
+| Xvfb ohne Fenstermanager, einmal HTTP 503 | 1,825 s | 24 ms | 27,43 s | 4/4 und 4/4 |
+
+Die Bildzeit läuft ab dem Abschluss der Migration. Das erste Muster auf
+dem Ziel erschien erst dort. Der Test las dazu eine Fläche von 30 × 30
+Pixeln im dekodierten Bild aus. Die Messung schließt die Erkennung des
+Abbruchs und den Verbindungsaufbau ein. Im ersten Versuch mit Xfwm4
+vergingen rund 11,5 Sekunden bis zur Abfrage des Ziels. Im anderen
+Versuch wartete der Launcher nach HTTP 503 zwei Sekunden und fragte
+erneut nach. Erst nach HTTP 200 übernahm er das neue Ziel. Ohne
+Fenstermanager kam beim Wechsel in den Vollbildmodus außerdem eine
+Wartezeit von fünf Sekunden hinzu. Die beiden Läufe isolieren die
+Auswirkung des HTTP-Fehlers deshalb nicht.
+
+### Aufbau und Grenzen
+
+- Der lokale KVM-Test nutzte zwei QEMU-Prozesse auf demselben Rechner
+  und ein gemeinsames schreibgeschütztes Gast-Image. QMP übertrug
+  den laufenden Gast einschließlich Arbeitsspeicher. Eigene
+  Netzwerk-Namespaces, WireGuard und Portweiterleitungen trennten die
+  Host-Netze. Der Gast behielt seine interne Adresse. Der Client
+  wechselte von `10.77.42.2` auf `10.77.42.3`.
+- Zwei isolierte Verwaltungsinstanzen nutzten eigene Datenbanken,
+  mTLS-RPC und die authentifizierte Abfrage von `/api/v1/session/current`.
+  Der Prüfaufbau ersetzte die libvirt-Steuerung durch den direkten
+  QMP-Aufruf. Die separaten Cloud-Tests weiter oben deckten den
+  produktiven Migrationsweg ab.
+- Die Messung verwendete Launcher und Kopplungsverwaltung aus
+  `7ea9e20`, den nativen Client `9008de2` und den Server `162512a`,
+  H.264 mit 1280 × 720, 30 Bildern/s, 4 Mbit/s und Softwaredekodierung.
+  Ein früherer Lauf konnte das Bild darstellen, hinterließ aber die
+  interne Gastadresse als ungültiges Kopplungsziel. Der erneute
+  Konfigurationscheck bestand nach der Korrektur auf beiden Hosts.
+- Offen bleiben der kombinierte Test mit zwei physischen Hosts über
+  das WAN, eine kürzere sichtbare Unterbrechung und die Abnahme mit
+  Hardwaredekodierung.
