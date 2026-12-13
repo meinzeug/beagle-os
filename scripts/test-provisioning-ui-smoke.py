@@ -32,7 +32,20 @@ class MockState:
                     "node": "beagle-0",
                     "status": "running",
                 },
-            }
+            },
+            {
+                "vmid": 121,
+                "name": "adjacent-vm",
+                "node": "beagle-0",
+                "status": "stopped",
+                "profile": {
+                    "beagle_role": "desktop",
+                    "vmid": 121,
+                    "name": "adjacent-vm",
+                    "node": "beagle-0",
+                    "status": "stopped",
+                },
+            },
         ]
     )
 
@@ -308,11 +321,11 @@ def run(args: argparse.Namespace) -> int:
                 f"banner={banner_text!r}; body_classes={body_classes!r}; api_calls={state.seen_api_calls!r}"
             )
 
-        expect(page.locator("#stat-vms")).to_have_text("1")
+        expect(page.locator("#stat-vms")).to_have_text("2")
         expect(page.locator("#host-cpu-value")).to_have_text("10 %")
         expect(page.locator("#host-memory-value")).to_have_text("Keine Daten")
         expect(page.locator("#host-memory")).to_be_hidden()
-        page.locator("#overview-vms .machine-name").click()
+        page.locator("#overview-vms .machine-name").filter(has_text="baseline-vm").click()
         expect(page.locator("#detail-title")).to_have_text("baseline-vm")
         expect(page.locator("#inventory-section")).to_be_hidden()
         page.go_back()
@@ -324,7 +337,25 @@ def run(args: argparse.Namespace) -> int:
         page.keyboard.press("Enter")
         expect(page.locator("#vm-detail-page")).to_be_visible()
         page.locator("#vdp-back").click()
-        expect(page.locator("#inventory-body .vm-card")).to_have_count(1)
+        cards = page.locator("#inventory-body .vm-card")
+        expect(cards).to_have_count(2)
+        # Hover transforms can put the next VM above an open console menu.
+        # Exercise pointer hit testing without launching a remote viewer.
+        for _ in range(2):
+            for view in ("list", "grid"):
+                page.locator("#inv-view-" + view).click()
+                first = cards.first
+                menu = first.locator(".vm-card-menu > summary")
+                menu.click()
+                console = first.locator(".vm-card-submenu > summary")
+                console.click(timeout=5000)
+                vmid = first.get_attribute("data-vmid")
+                first.locator(f'button[data-vm-console="novnc"][data-vmid="{vmid}"]').click(trial=True, timeout=5000)
+                first.locator('button[data-vm-console="spice"]').click(trial=True, timeout=5000)
+                console.click()
+                menu.click()
+            page.locator("#toggle-dark-mode").click()
+        page.locator("#inv-view-list").click()
 
         page.evaluate("""() => {
             import('/ui/panels.js').then(p => p.requestConfirm({message: 'Test', danger: true}))

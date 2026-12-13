@@ -646,6 +646,7 @@ body.light-mode .vm-card-menu-panel button {
   border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card); padding: 13px; gap: 12px;
 }
 .inventory-console .vm-card + .vm-card::before { display: none; }
+body.light-mode .inventory-console .vm-card:hover,
 .inventory-console .vm-card:hover { background: var(--bg-card-hover); border-color: var(--border-strong); transform: none; }
 .inventory-console .vm-card.vm-card-selected { background: var(--accent-soft); border-color: var(--border-glow); }
 
@@ -673,11 +674,16 @@ body.light-mode .vm-card-menu-panel button {
 .vm-card-btn.inv-action-start:not(:disabled) { color: var(--ok); background: var(--ok-soft); border-color: var(--border); }
 
 
+/* Keep the open popup above adjacent cards in both list and grid layouts. */
+.vm-card:has(.vm-card-menu[open]) {
+  z-index: 2;
+}
+
 .vm-card-menu {
   position: relative;
 }
 
-.vm-card-menu summary {
+.vm-card-menu > summary {
   list-style: none;
   width: 28px;
   height: 28px;
@@ -734,6 +740,7 @@ body.light-mode .vm-card-menu-panel {
 
 .vm-card-submenu summary {
   list-style: none;
+  width: 100%;
   min-height: 34px;
   padding: 0 10px;
   display: inline-flex;
