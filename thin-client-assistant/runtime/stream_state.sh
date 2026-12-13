@@ -55,7 +55,9 @@ beagle_streaming_session_active() {
   fi
 
   pgrep -x GeForceNOW >/dev/null 2>&1 && return 0
-  pgrep -f '/app/bin/GeForceNOW' >/dev/null 2>&1 && return 0
+  # Only match the Flatpak executable itself. Inventory and support tools
+  # can mention its path in an argument while a managed desktop is active.
+  pgrep -f '^/app/bin/GeForceNOW([[:space:]]|$)' >/dev/null 2>&1 && return 0
   return 1
 }
 

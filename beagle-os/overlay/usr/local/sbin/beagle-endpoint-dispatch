@@ -169,6 +169,11 @@ for item in payload.get("actions", []):
 PY
 
 if [[ ! -s "$STATE_DIR/.beagle-endpoint-actions.list" ]]; then
+  # The poll succeeded. Clear transient polling errors once, preserving
+  # the result of the last real action across subsequent empty polls.
+  if [[ -r "$STATUS_FILE" ]] && grep -Eq '^status=(skipped|skipped-streaming|pull-error)$' "$STATUS_FILE"; then
+    write_status_file "" "ready" "$(date -Iseconds)" "no actions pending" "" ""
+  fi
   exit 0
 fi
 

@@ -318,13 +318,22 @@ def test_launcher_action_restarts_only_the_current_session(tmp_path, owner, path
     assert (run.returncode == 0) == (bool(attempted) and not failed)
 
 
-@pytest.mark.parametrize("command, calls", [
-    ("report", ["check-in"]),
-    ("dispatch", ["actions/pull", "actions/result", "support-bundles/upload", "actions/result"]),
+@pytest.mark.parametrize("command, calls, previous, expected", [
+    ("report", ["check-in"], "", ""),
+    ("dispatch", ["actions/pull", "actions/result", "support-bundles/upload", "actions/result"], "", "ok"),
+    ("dispatch", ["actions/pull"], "skipped-streaming", "ready"),
+    ("dispatch", ["actions/pull"], "skipped", "ready"),
+    ("dispatch", ["actions/pull"], "pull-error", "ready"),
+    ("dispatch", ["actions/pull"], "ok", "ok"),
+    ("dispatch", ["actions/pull"], "error", "error"),
 ])
-def test_endpoint_transfers_keep_the_header_out_of_process_arguments(tmp_path, command, calls):
+def test_endpoint_transfers_keep_the_header_out_of_process_arguments(tmp_path, command, calls, previous, expected):
     folder = tmp_path / "tc"
     run_healthcheck(folder, 9)
+    status = folder / "state" / "endpoint-action.status"
+    if previous:
+        status.write_text(f"status={previous}\n")
+        (folder / "empty").touch()
     tools = folder / "bin"
     (tools / "curl").write_text(r'''#!/bin/bash
 set -eu
@@ -346,6 +355,7 @@ done
 case "$route" in
   check-in) echo '{"stored_at":"now"}' >"$dest"; echo 200 ;;
   actions/pull)
+    if [[ -f "$TESTDIR/empty" ]]; then echo '{"actions":[]}' >"$dest"; echo 200; exit; fi
     echo '{"actions":[{"action":"healthcheck","action_id":"a"},{"action":"support-bundle","action_id":"b"}]}' >"$dest"
     echo 200 ;;
   support-bundles/upload*) echo '{"bundle_id":"abc","stored_path":"a","download_path":"b","size":8}' >"$dest";echo 201 ;;
@@ -378,4 +388,6 @@ esac
     assert completed.returncode == 0, completed.stderr
     assert "qa-private" not in (folder / "argv").read_text() + completed.stdout + completed.stderr
     assert (folder / "routes").read_text().splitlines() == calls
+    if expected:
+        assert f"status={expected}" in status.read_text().splitlines()
     assert not list(folder.glob("tmp.*"))
