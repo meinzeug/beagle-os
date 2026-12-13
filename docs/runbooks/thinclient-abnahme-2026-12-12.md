@@ -581,3 +581,86 @@ gleicher Länge, unvollständige und doppelte Prüfsummen, eine zusätzliche
 Signaturzeile sowie ein ISO mit fehlerhaftem innerem Manifest prüfen
 die Fehlerpfade. Die vorhandenen Startdateien bleiben bei einer
 fehlgeschlagenen Prüfung erhalten.
+
+### Zweite Windows-Abnahme auf Hetzner
+
+Der [Windows-Lauf 49044514251](https://github.com/meinzeug/beagle-os/actions/runs/49044514251)
+benutzte den Stand `8dd4ec4` und die Thinclient-ISO mit SHA-256
+`70431b2e941529e90960753f85c889b5d38d156785148bb93baf1acfea355271`.
+Windows Server 2025 stellte für jedes Skript eine neue dynamische VHD
+mit 8 GiB bereit. Der Testadapter meldete diese beiden leeren Testplatten
+als USB und prüfte ihre Identität vor jedem Schreibzugriff. DiskPart
+und Windows PowerShell schrieben die Medien. Nach dem Aushängen wurden
+beide Dateien verschlüsselt übertragen und mit den Hashes des
+Windows-Laufs abgeglichen.
+
+| Variante | SHA-256 der VHD |
+|---|---|
+| Installer | `a6e2d58fb647fed8c68ce8871c60d33b93fb21ea08a042886196600cfcdfb781` |
+| Live | `bc7355a66fadc0081bf07ab0b1cf655c7d1c217a94fd3a353fb741088ac24dae` |
+
+Nach der Konvertierung in Rohabbilder las der Test auf Hetzner die
+FAT-Dateien erneut. Für die Starts dienten virtuelle USB-Massenspeicher
+mit separaten Schreibschichten. Die Zeit bezieht sich jeweils auf die
+erfolgreiche Desktop-Prüfung am 13. Dezember 2026 in UTC.
+
+| Startmedium | Firmware des Sticks | Desktop von | Uhrzeit |
+|---|---|---|---|
+| Installation | BIOS | leere Zielplatte nach Installation, UEFI | 00:56:22 |
+| Installation | UEFI | leere Zielplatte nach Installation, BIOS | 01:10:26 |
+| Live | BIOS | demselben USB-Stick | 01:17:55 |
+| Live | UEFI | demselben USB-Stick | 01:25:23 |
+
+Die beiden installierten Rechner wurden ohne USB neu gestartet. Alle vier
+Prüfungen erfassten DHCP, Xorg, Openbox und den Client. Der Testmanager
+war in dieser Windows-Reihe absichtlich unerreichbar. Die
+Registrierung an einem isolierten Manager ist separat belegt.
+
+### Firmware und Rohabbild
+
+Bei [Lauf 49047437725](https://github.com/meinzeug/beagle-os/actions/runs/49047437725)
+erreichte der UEFI-Start der als USB eingebundenen ISO innerhalb von
+540 Sekunden kein Menü. Der Konsolenabzug zeigt das TianoCore-Logo.
+Das Laufwerk wurde in diesem Lauf vor dem Abbruch nicht als Artefakt
+gespeichert. Die genaue Ursache ist daher offen.
+
+Die über HTTPS abgerufene ISO von srv1 aus `09a6bec` hatte 1 413 222 400
+Bytes und SHA-256
+`e544affc57b685e1c0f895444af8209b6b76864bbbdc7ad6e3477e5c2fb0fcaf`.
+Das dazugehörige USB-Paket hatte SHA-256
+`207634739406768f79306a1d77a3193ed2ad4f68d235af420417c4dea5b24509`.
+Auf lokalem KVM erreichte diese ISO als USB-Laufwerk unter UEFI
+nach 74,28 Sekunden die geprüfte Installer-Shell. Eine am Anfang
+bytegleiche Kopie auf einem simulierten 8-GiB-Stick bestand unter UEFI
+nach 72,90 Sekunden und unter BIOS nach 78,43 Sekunden. Das Laufwerk
+war jeweils schreibgeschützt. Ein zu früh gestarteter Versuch vor
+Abschluss der Kopie wurde verworfen.
+
+Auf `da1d850` bestanden anschließend beide unabhängigen Builds
+[49049824765](https://github.com/meinzeug/beagle-os/actions/runs/49049824765)
+und [49049832667](https://github.com/meinzeug/beagle-os/actions/runs/49049832667)
+die BIOS- und UEFI-Tests für DVD, USB und die Windows-Startdateien.
+Der zweite Lauf prüfte zusätzlich beide Schreiber auf frischen VHDs
+unter Windows.
+
+### Reproduzierbarkeit des USB-Pakets
+
+Ein lokaler Test verwendete einen abweichenden Namen für das
+Build-Verzeichnis. Zuvor gelangten die Startdateien unter diesem Namen
+ins Archiv. Bei fehlender `initrd.img` ersetzte der fehlerhafte Lauf
+das funktionierende Paket vor der Prüfung. Die neue Paketierung prüft
+die ursprünglichen Hashes vor dem Veröffentlichen und legt die vier
+Dateien immer unter `dist/pve-thin-client-installer/live/` ab.
+Ein beschreibbares Arbeitsverzeichnis verhindert, dass die
+schreibgeschützten Verzeichnisrechte der ISO das Aufräumen blockieren.
+
+Zwei vollständige Paketläufe mit den echten Live-Dateien der
+srv1-ISO aus `09a6bec` verwendeten dasselbe Skriptverzeichnis. Für
+die separaten Kiosk-Artefakte wurden Platzhalter eingesetzt. Vor dem
+zweiten Lauf änderte der Test die Zeit eines Skripts und legte eine
+Python-Cachedatei an. Beide Archive hatten SHA-256
+`76e16829cc9b3a17b29a30298ffc55109203c20bb8747e146d004888f75105f5`.
+Die Veröffentlichungslisten stimmten, die temporären Kopien waren
+entfernt. Eine tatsächliche Änderung am Skriptinhalt erzeugt weiterhin
+eine andere Prüfsumme. Dieser Hash identifiziert nur das lokale
+Testpaket.
