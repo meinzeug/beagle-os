@@ -11,8 +11,12 @@ on:
       - 'scripts/deploy-public-website.sh'
       - 'scripts/send-public-generation.py'
       - 'scripts/render-site-templates.py'
+      - 'scripts/read-public-stable-version.py'
       - 'VERSION'
       - '.github/workflows/public-website.yml'
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
     inputs:
       release_version:
@@ -22,17 +26,36 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   deploy-public-website:
     name: Deploy beagle-os.com website
-    if: ${{ github.event_name != 'push' || github.ref_type == 'tag' || !contains(github.event.head_commit.message, '[skip release]') }}
+    if: >-
+      (github.event_name != 'push' || github.ref_type == 'tag' || !contains(github.event.head_commit.message, '[skip release]')) &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve verified public Stable update
+        id: stable_update
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN/jobs" --jq '.jobs[] | select(.name == "Deploy public artifacts to beagle-os.com" and .conclusion == "success") | select(any(.steps[]; .name == "Verify public update mirror" and .conclusion == "success")) | .id' > "$RUNNER_TEMP/verified-deploy"
+          [[ -s "$RUNNER_TEMP/verified-deploy" ]] || exit 0
+          echo "version=$(python3 scripts/read-public-stable-version.py)" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout public website repository
+        if: github.event_name != 'workflow_run' || steps.stable_update.outputs.ready == 'true'
         uses: actions/checkout@v4
         with:
           repository: meinzeug/beagle-os.com
@@ -40,20 +63,23 @@ jobs:
           ssh-key: ${{ secrets.BEAGLE_PUBLIC_WEBSITE_READ_KEY }}
 
       - name: Install rsync
+        if: github.event_name != 'workflow_run' || steps.stable_update.outputs.ready == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends rsync openssh-client
 
       - name: Publish website
+        if: github.event_name != 'workflow_run' || steps.stable_update.outputs.ready == 'true'
         env:
           BEAGLE_PUBLIC_SITE_DIR: ${{ github.workspace }}/beagle-os.com
           BEAGLE_PUBLISH_SCOPE: all
-          BEAGLE_PUBLIC_SITE_EXPECT_VERSION: ${{ github.event.inputs.release_version }}
+          BEAGLE_PUBLIC_SITE_EXPECT_VERSION: ${{ steps.stable_update.outputs.version || github.event.inputs.release_version }}
           BEAGLE_PUBLISH_TOKEN: ${{ secrets.BEAGLE_PUBLIC_HTTPS_KEY }}
           BEAGLE_PUBLIC_SITE_TARGET: ${{ secrets.BEAGLE_PUBLIC_SITE_TARGET }}
         run: bash scripts/deploy-public-website.sh
 
       - name: Verify production features
+        if: github.event_name != 'workflow_run' || steps.stable_update.outputs.ready == 'true'
         run: |
           set -euo pipefail
           curl -fsS --retry 3 https://beagle-os.com/contact/ -o /tmp/contact.html
