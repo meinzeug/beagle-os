@@ -85,10 +85,30 @@ try {
     throw new Error('Dashboard refresh cookie missing or incorrectly scoped');
   }
   if (screenshot) await page.screenshot({ path: screenshot });
-  await page.locator('#avatar-toggle').click();
-  const [logout] = await Promise.all([successful('/auth/logout'), page.locator('#clear-token-menu').click()]);
-  await page.locator('#auth-modal').waitFor({ state: 'visible' });
-  if (!(await logout.json()).revoked || (await refreshCookies()).length) {
+  const logoutDeadline = (promise, phase) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { step(phase + '-timeout'); reject(new Error(phase + ' timed out')); }, 12000);
+    Promise.resolve(promise).then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); step(phase + '-failed', {type: error?.name || 'Error'}); reject(error); });
+  });
+  page.on('pageerror', error => step('client-script-error', {
+    type: ['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError'].includes(error?.name) ? error.name : 'Error',
+  }));
+  await logoutDeadline(page.locator('#avatar-toggle').click(), 'open-account-menu');
+  step('account-menu-open');
+  const logoutWait = successful('/auth/logout');
+  const [logout] = await logoutDeadline(Promise.all([
+    logoutWait,
+    page.locator('#clear-token-menu').click().then(() => { step('logout-click-returned'); }),
+  ]), 'logout-action');
+  step('logout-action-complete');
+  await logoutDeadline(page.locator('#auth-modal').waitFor({ state: 'visible' }), 'login-form-after-logout');
+  step('login-form-visible-after-logout');
+  const body = await logoutDeadline(logout.json(), 'logout-response-body');
+  step('logout-response-checked', {revoked: body?.revoked === true});
+  const remaining = await logoutDeadline(refreshCookies(), 'logout-cookie-check');
+  step('logout-cookie-state', {remaining: remaining.length});
+  if (!body?.revoked || remaining.length) {
     throw new Error('Sign-out did not revoke the session and remove its cookie');
   }
   step('logout-confirmed');
