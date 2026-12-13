@@ -429,3 +429,61 @@ Der abgeschlossene Auftrag blieb nach dem Neuladen erhalten. Der Versuch
 prüft die Sperre im Handler, die Laufzeit des gesamten HTTPS-Aufrufs
 unter hoher Plattenlast bleibt davon abhängig, welche anderen Dienste
 ebenfalls auf die Platte warten.
+
+### Ersteinrichtung ohne Eingriff und Kontrolle nach dem Neustart
+
+Die unveränderte VM 299 auf diesem zweiten Host meldete alle sechs
+Fortschrittsstufen und den Abschluss selbstständig. Die Uhrzeiten gelten
+für den 13. Dezember 2026 in UTC.
+
+| Zeit | Beobachtung |
+|---|---|
+| 01:01:21, 01:02:12, 01:12:25, 01:19:18, 01:53:37, 02:00:19 | Der Manager quittierte jede Fortschrittsmeldung mit HTTP 200. |
+| 02:00:28 | Der Abschluss wurde mit HTTP 200 angenommen. `ubuntu-firstboot.done` wurde erstellt. |
+| 02:00:29 | `ubuntu-firstboot-callback.done` wurde erstellt. |
+| 02:00:47 bis 02:02:35 | Das Journal zeigt das Ende des ersten und den Beginn des nächsten Starts. Der Gast startete selbstständig neu. |
+| Nach der Anmeldung | Plasma auf X11, Streaming-Server, dessen Überwachungsdienst und NetBridge liefen. |
+
+Der Hostcheck meldete 40 erfolgreiche Prüfungen und zwei Warnungen
+zu den noch nicht veröffentlichten Ersatzdownloads. Alle neun
+Integrationstests gegen die laufende API bestanden in 15,96 Sekunden.
+Die gesondert angelegte VM 300 wurde mitsamt dem Testsnapshot entfernt.
+Die Bestandskontrolle zeigte anschließend ausschließlich die laufende
+VM 299.
+
+Der erfolgreiche Abschluss allein reichte für die Desktopabnahme nicht
+aus. Erst nach diesem unveränderten Durchlauf wurden die folgenden
+Befunde im isolierten Gast untersucht und dort einzeln korrigiert.
+
+* Plasma konnte in `~/.local/share` keine Benutzerdaten schreiben.
+  Der Ordner gehörte root. Die Ersteinrichtung legt ihn jetzt ausdrücklich
+  für den Desktopbenutzer an. Danach funktionierte die Sitzungsmigration.
+* Eine fehlende CA für das selbst signierte Zertifikat verhinderte
+  Aktionsabruf und Versionsprüfung trotz hinterlegtem Schlüsselabdruck.
+  Die Ausnahme greift nur mit expliziter Freigabe und passendem
+  Schlüsselabdruck. Ein lokaler HTTPS-Test mit falschem Schlüssel
+  lieferte curl-Fehler 90. Ohne Freigabe oder ohne hinterlegten Schlüssel
+  blieb die Zertifikatsprüfung aktiv und lieferte Fehler 60.
+* Der Audiotimer konnte vor der ersten Anmeldung fehlschlagen. Bei
+  fehlender Audiositzung beendet er den Versuch ohne Fehler. Bei der
+  nächsten Ausführung hat das weitergeleitete Mikrofon Vorrang.
+* Zwei abgebrochene Snap-Downloads blieben trotz anschließend erfolgreicher
+  Paketinstallation unbemerkt. Thunderbird beendete sich mit Status 3.
+  Nach dem Nachladen von `gnome-46-2404` und `mesa-2404` waren alle
+  fünf benötigten Verbindungen vorhanden. Thunderbird 162.0 startete
+  unter dem normalen Desktopbenutzer.
+
+Chrome öffnete die noVNC-Konsole über die VM-Karte im Dashboard.
+Der virtuelle Monitor hatte 1920 × 1080 Pixel. Der Test startete KCalc
+per Tastatur und klickte mit der Maus `299 + 1 =` an. Der
+[Rechner zeigte 300 an](evidence/r1-clean-install/2026-12-13/rechner-299.png).
+Anschließend öffnete sich der
+[Einrichtungsdialog von Thunderbird](evidence/r1-clean-install/2026-12-13/mail-299.png).
+Es wurden keine E-Mail-Zugangsdaten eingegeben.
+
+Die Änderungen aus `4d1bce6` umfassen zusätzlich die Serialisierung
+gleichzeitiger Statusänderungen durch den Desktop und die beiden
+Gasttimer. Die Tests reproduzierten vorher sowohl den Verlust von
+Statusfeldern als auch das Überschreiben des letzten Paketfehlers bei
+einer fehlgeschlagenen Aktionsabfrage. Danach bestanden alle 187
+betroffenen Tests.
