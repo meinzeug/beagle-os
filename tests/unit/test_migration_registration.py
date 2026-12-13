@@ -601,6 +601,12 @@ def test_public_stream_port_cannot_collide_after_a_roundtrip(hosts, monkeypatch,
     monkeypatch.setitem(sys.modules, spec.name, registry)
     with patch("registry.create_provider", return_value=a.provider):
         spec.loader.exec_module(registry)
+    # This runtime class keeps an independent default for its JSON state.
+    # Do not let the isolated test create directories under /var/lib.
+    monkeypatch.setattr(registry.DeviceRegistryService, "STATE_FILE", manager / "device-registry.json")
+    monkeypatch.setattr(registry.AttestationService, "STATE_FILE", manager / "attestation.json")
+    monkeypatch.setattr(registry.MDMPolicyService, "STATE_FILE", manager / "mdm-policies.json")
+    monkeypatch.setattr(registry.FleetTelemetryService, "STATE_DIR", manager / "fleet-telemetry")
 
     assert registry.endpoint_http_surface_service()._build_vm_profile is registry._desktop_stream_profile
     assert registry.stream_http_surface_service()._build_vm_profile is registry._desktop_stream_profile
