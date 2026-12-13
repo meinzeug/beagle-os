@@ -62,8 +62,9 @@ try {
     successful('/auth/login'), successful('/vms'), successful('/health'), page.locator('#connect-button').click(),
   ]);
   step('login-and-core-requests-accepted');
-  const user = (await login.json()).user;
-  if (user?.username !== username || !Array.isArray(user.permissions) || !user.permissions.length) {
+  const { user, access_token: loggedInAccess } = await login.json();
+  if (user?.username !== username || !Array.isArray(user.permissions) || !user.permissions.length
+      || typeof loggedInAccess !== 'string' || !loggedInAccess) {
     throw new Error('First login did not return the administrator identity and permissions');
   }
   await page.locator('#auth-modal').waitFor({ state: 'hidden' });
@@ -104,11 +105,22 @@ try {
   step('logout-action-complete');
   await logoutDeadline(page.locator('#auth-modal').waitFor({ state: 'visible' }), 'login-form-after-logout');
   step('login-form-visible-after-logout');
-  const body = await logoutDeadline(logout.json(), 'logout-response-body');
-  step('logout-response-checked', {revoked: body?.revoked === true});
+  // The UI does not consume this fetch body. Chromium may never expose the
+  // unconsumed body through Playwright. Check actual revocation instead of
+  // relying on the response's self-reported boolean.
   const remaining = await logoutDeadline(refreshCookies(), 'logout-cookie-check');
   step('logout-cookie-state', {remaining: remaining.length});
-  if (!body?.revoked || remaining.length) {
+  const denied = await logoutDeadline(page.evaluate(async token => {
+    const response = await fetch('/beagle-api/api/v1/auth/me', {
+      headers: { Authorization: 'Bearer ' + token },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(6000),
+    });
+    return response.status;
+  }, loggedInAccess), 'old-session-revocation');
+  step('old-session-status', {status: denied});
+  if (logout.status() !== 200 || denied !== 401 || remaining.length) {
     throw new Error('Sign-out did not revoke the session and remove its cookie');
   }
   step('logout-confirmed');
