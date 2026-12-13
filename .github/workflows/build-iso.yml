@@ -464,7 +464,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: thin-client-boot-console
-          path: ${{ runner.temp }}/boot-console/*.png
+          path: |
+            ${{ runner.temp }}/boot-console/*.png
+            ${{ runner.temp }}/boot-console/windows-fat32.raw
           retention-days: 3
           if-no-files-found: ignore
 

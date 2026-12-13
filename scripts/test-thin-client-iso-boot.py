@@ -5,11 +5,13 @@ No host disks or physical USB devices are passed to QEMU. The Windows test
 uses a temporary FAT image with the same partition layout as DiskPart.
 """
 import argparse
+import hashlib
 import json
 import os
 import selectors
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,7 +36,34 @@ CHECK = (
     b"echo BEAGLE_MEDIA_$((41+2))_READY || echo BEAGLE_MEDIA_$((41+2))_FAILED\n"
 )
 BOOT_ERRORS = (b"Unknown command `if'", b"error: no suitable video mode found", b"Kernel panic",
-               b"Unable to find a medium", b"systemd-ssh-generator failed with exit status", b"BEAGLE_MEDIA_43_FAILED")
+               b"Unable to find a medium", b"systemd-ssh-generator failed with exit status", b"BEAGLE_MEDIA_43_FAILED",
+               b"BdsDxe: No bootable option or device was found.", b"No bootable device.")
+
+
+def verify_windows_boot_disk(raw: Path, boot: Path, config: Path) -> None:
+    """Verify the MBR, both FAT32 boot records and the files OVMF must read."""
+    with raw.open("rb") as disk:
+        mbr = disk.read(512)
+        start, sectors = struct.unpack_from("<II", mbr, 454)
+        if (mbr[446] != 0x80 or mbr[450] != 0x0C or mbr[510:] != b"\x55\xaa" or start != 2048
+                or not sectors or (start + sectors) * 512 > raw.stat().st_size):
+            raise ValueError("Invalid MBR for the Windows USB boot test")
+        disk.seek(start * 512)
+        vbr = disk.read(512)
+        hidden, total = struct.unpack_from("<II", vbr, 28)
+        reserved = struct.unpack_from("<H", vbr, 14)[0]
+        backup = struct.unpack_from("<H", vbr, 50)[0]
+        if (vbr[510:] != b"\x55\xaa" or struct.unpack_from("<H", vbr, 11)[0] != 512 or vbr[82:90] != b"FAT32   "
+                or hidden != start or not 0 < total <= sectors or not 0 < backup < reserved):
+            raise ValueError(f"Invalid FAT32 geometry: partition={start}, hidden={hidden}, size={total}")
+        disk.seek((start + backup) * 512)
+        if disk.read(512) != vbr:
+            raise ValueError("Mismatched FAT32 backup boot sector")
+    for source, dest in ((boot / "bootx64.efi", "EFI/BOOT/BOOTX64.EFI"), (config, "boot/grub/grub.cfg")):
+        data = subprocess.check_output(["mtype", "-i", f"{raw}@@{start * 512}", "::/" + dest], timeout=30)
+        if not data or data != source.read_bytes():
+            raise ValueError(f"Windows boot image readback failed for {dest}")
+        print(f"Verified {dest} sha256={hashlib.sha256(data).hexdigest()}", flush=True)
 
 
 def windows_boot_disk(iso: Path, work: Path) -> Path:
@@ -50,7 +79,9 @@ def windows_boot_disk(iso: Path, work: Path) -> Path:
         disk.truncate(96 * 1024 * 1024)
     subprocess.run(["sfdisk", "-q", raw], input=b"label: dos\nstart=2048, type=c, bootable\n",
                    check=True, timeout=30)
-    subprocess.run(["mkfs.vfat", "-F", "32", "--offset=2048", raw], check=True, timeout=30)
+    # For a file, --offset positions the filesystem but leaves the FAT
+    # hidden-sector count at zero. DiskPart uses the partition offset.
+    subprocess.run(["mkfs.vfat", "-F", "32", "-h", "2048", "--offset=2048", raw], check=True, timeout=30)
     # Execute only pure boot helpers from the actual writer. Never invoke DiskPart.
     writer = Path(__file__).resolve().parents[1] / "thin-client-assistant/usb/pve-thin-client-usb-installer.ps1"
     harness = work / "boot.ps1"
@@ -85,6 +116,7 @@ try {
                    check=True, timeout=30)
     for source, dest in ((boot / "bootx64.efi", "::/EFI/BOOT/BOOTX64.EFI"), (config, "::/boot/grub/grub.cfg")):
         subprocess.run(["mcopy", "-i", spec, source, dest], check=True, timeout=30)
+    verify_windows_boot_disk(raw, boot, config)
     return raw
 
 
@@ -100,6 +132,7 @@ def save_boot_screen(monitor: Path, destination: Path) -> None:
             for command in (
                 {"execute": "qmp_capabilities"},
                 {"execute": "screendump", "arguments": {"filename": str(destination.resolve()), "format": "png"}},
+                {"execute": "query-blockstats"},
             ):
                 control.sendall(json.dumps(command).encode() + b"\n")
                 while True:
@@ -107,6 +140,12 @@ def save_boot_screen(monitor: Path, destination: Path) -> None:
                     if "event" not in reply:
                         if "return" not in reply:
                             raise ValueError(f"QMP {command['execute']} failed")
+                        if command["execute"] == "query-blockstats":
+                            for device in reply["return"]:
+                                stats = device.get("stats", {})
+                                print("QEMU disk", device.get("device") or device.get("qdev"),
+                                      "bytes read", stats.get("rd_bytes"), "reads", stats.get("rd_operations"),
+                                      file=sys.stderr)
                         break
     print(f"Boot console saved to {destination}", file=sys.stderr)
 
@@ -170,6 +209,11 @@ def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int, diag
                     save_boot_screen(monitor, diagnostics / f"{firmware}-{medium}.png")
                 except (OSError, ValueError) as exc:
                     print(f"Cannot save boot console: {exc}", file=sys.stderr)
+            if diagnostics and windows and image == work / "windows.raw":
+                # This small synthetic FAT fixture contains only GRUB and a
+                # test menu. Keep the exact failed image for a local replay.
+                diagnostics.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(image, diagnostics / "windows-fat32.raw")
             raise RuntimeError(f"{name} failed to reach the expected boot milestone")
         finally:
             proc.kill()
@@ -180,7 +224,7 @@ def main() -> None:
     parser.add_argument("iso", type=Path)
     parser.add_argument("--timeout", type=int, default=540, help="seconds allowed per boot")
     parser.add_argument("--medium", choices=["all", "dvd", "usb", "winusb"], default="all")
-    parser.add_argument("--diagnostics-dir", type=Path, help="save a PNG of the test console on boot failure")
+    parser.add_argument("--diagnostics-dir", type=Path, help="save the console and any failed synthetic FAT image")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file():
