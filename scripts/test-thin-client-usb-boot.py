@@ -26,10 +26,19 @@ FATAL = (
     "[No Bundled Preset Found]", "[No Network Hardware]",
 )
 FIRMWARE = ("bios", "uefi")
+USB_CONTROLLERS = {"xhci": "qemu-xhci", "ehci": "usb-ehci"}
+# Only fixed models, guest device names and partition paths go into the test.
+DISKS = {
+    "virtio": ("virtio-blk-pci", "/dev/vda", "/dev/vda2"),
+    "sata": ("ide-hd,bus=ahci.0", "/dev/sda", "/dev/sda2"),
+    "nvme": ("nvme", "/dev/nvme0n1", "/dev/nvme0n1p2"),
+}
 
 
 def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None, port: int | None,
-              *, offline_install: bool = False):
+              *, offline_install: bool = False, disk_bus="virtio", usb_controller="xhci"):
+    if disk_bus not in DISKS or usb_controller not in USB_CONTROLLERS:
+        raise ValueError("Unknown virtual hardware")
     args = ["qemu-system-x86_64", "-nodefaults", "-display", "none", "-vga", "std",
             "-monitor", "none", "-no-reboot", "-boot", "strict=on", "-m", "1472",
             "-smp", "1", "-chardev", "stdio,id=tty,signal=off,logfile=serial.log",
@@ -55,22 +64,26 @@ def qemu_args(work: Path, firmware: str, stick: Path | None, target: Path | None
                  "-drive", "if=pflash,unit=1,format=raw,file=vars.fd"]
     if stick:
         escaped = str(stick).replace(",", ",,")
-        args += ["-device", "qemu-xhci",
+        args += ["-device", USB_CONTROLLERS[usb_controller],
                  "-drive", f"if=none,id=stick,format=raw,snapshot=on,file={escaped}",
                  "-device", "usb-storage,drive=stick,removable=on,serial=BEAGLELABUSB,bootindex=1"]
     if target:
         # Never accept a destination from the command line.
         if target != work / "target.raw" or not target.is_file() or target.is_symlink():
             raise ValueError("Invalid scratch disk")
+        if disk_bus == "sata":
+            args += ["-device", "ich9-ahci,id=ahci"]
+        model = DISKS[disk_bus][0]
         args += ["-drive", "if=none,id=target,format=raw,file=target.raw",
-                 "-device", "virtio-blk-pci,drive=target,serial=BEAGLEINSTALL,bootindex=2"]
+                 "-device", f"{model},drive=target,serial=BEAGLEINSTALL,bootindex=2"]
     return args
 
 
 @contextlib.contextmanager
 def guest(work: Path, firmware: str, stick: Path | None, target: Path | None, port=None,
-          *, offline_install: bool = False):
-    args = qemu_args(work, firmware, stick, target, port, offline_install=offline_install)
+          *, offline_install: bool = False, disk_bus="virtio", usb_controller="xhci"):
+    args = qemu_args(work, firmware, stick, target, port, offline_install=offline_install,
+                     disk_bus=disk_bus, usb_controller=usb_controller)
     (work / "serial.log").write_bytes(b"")
     # QEMU also creates a writable snapshot for the simulated USB device.
     env = {**os.environ, "TMPDIR": str(work.resolve())}
@@ -107,16 +120,22 @@ def install(work: Path, args) -> Path:
     steps = [
         (("[Beagle OS Installer]", "1) Start preset installation", "Choice:"), b"1"),
         (("[Internet Connection]", network, "Choice:"), b"1"),
-        (("The disk /dev/vda will be fully erased.", "Type YES to continue:"), b"YES"),
+        ((f"The disk {DISKS[args.disk_bus][1]} will be fully erased.", "Type YES to continue:"), b"YES"),
         (("Installation is complete. Remove the USB stick now.", "Press ENTER to continue."), b""),
     ]
-    with guest(work, args.firmware, args.stick, target, offline_install=args.offline_install) as proc:
+    with guest(work, args.firmware, args.stick, target, offline_install=args.offline_install,
+               disk_bus=args.disk_bus, usb_controller=args.usb_controller) as proc:
         deadline = time.monotonic() + args.timeout
         start = 0
         for terms, answer in steps:
             while time.monotonic() < deadline and proc.poll() is None:
                 text = console(work)
-                if all(term in text[start:] for term in terms):
+                screen = text[start:]
+                if answer == b"YES" and "Type YES to continue:" in screen:
+                    disks = re.findall(r"The disk (\S+) will be fully erased\.", screen)
+                    if disks != [DISKS[args.disk_bus][1]]:
+                        raise RuntimeError("Unexpected or ambiguous installation disk")
+                if all(term in screen for term in terms):
                     print(terms[0], flush=True)
                     start = len(text)
                     proc.stdin.write(answer + b"\n")
@@ -168,11 +187,11 @@ sys.exit(0 if ok else 1)
 """
 
 
-def desktop_check(firmware: str, installed: bool, *, verify_health: bool = False) -> str:
+def desktop_check(firmware: str, installed: bool, *, verify_health: bool = False, disk_bus="virtio") -> str:
     probe = ""
     if verify_health:
         probe = shlex.join(["sudo", "-n", "python3", "-I", "-c", HEALTH_PROBE, "/", "disk" if installed else "live"])
-    medium = "/dev/vda2 ext4" if installed else "/dev/sda1 vfat"
+    medium = DISKS[disk_bus][2] + " ext4" if installed else "/dev/sda1 vfat"
     firmware_test = "test -d /sys/firmware/efi" if firmware == "uefi" else "test ! -d /sys/firmware/efi"
     return f"""set -eu
 {firmware_test}
@@ -210,9 +229,10 @@ def desktop(work: Path, args, target: Path | None) -> None:
         "-o", f"UserKnownHostsFile={work / 'known_hosts'}", "-o", "PubkeyAuthentication=no",
         "-o", "NumberOfPasswordPrompts=1", "-o", "PasswordAuthentication=yes", "-n",
         "-p", str(port), "thinclient@127.0.0.1",
-        desktop_check(firmware, bool(target), verify_health=args.verify_health),
+        desktop_check(firmware, bool(target), verify_health=args.verify_health, disk_bus=args.disk_bus),
     ]
-    with guest(work, firmware, None if target else args.stick, target, port) as proc:
+    with guest(work, firmware, None if target else args.stick, target, port,
+               disk_bus=args.disk_bus, usb_controller=args.usb_controller) as proc:
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline and proc.poll() is None:
             time.sleep(5)
@@ -231,7 +251,8 @@ def desktop(work: Path, args, target: Path | None) -> None:
             if result.returncode == 0 and b"BEAGLE_USB_DESKTOP_OK" in result.stdout.splitlines():
                 console(work)
                 extra = " health" if args.verify_health else ""
-                print(f"BEAGLE_USB_DESKTOP_OK {args.kind} {firmware} DHCP Xorg Openbox client{extra}", flush=True)
+                hardware = f"usb={args.usb_controller} disk={args.disk_bus if target else 'none'}"
+                print(f"BEAGLE_USB_DESKTOP_OK {args.kind} {firmware} DHCP Xorg Openbox client{extra} {hardware}", flush=True)
                 return
             if result.returncode in (5, 6, 7):
                 raise RuntimeError("The test login or host key was rejected")
@@ -244,6 +265,9 @@ def main():
     parser.add_argument("stick", type=Path, help="raw file from test-thin-client-usb-writer.sh")
     parser.add_argument("--firmware", choices=FIRMWARE, default="uefi")
     parser.add_argument("--disk-firmware", choices=FIRMWARE, help="optional firmware for the cold boot")
+    parser.add_argument("--usb-controller", choices=USB_CONTROLLERS, default="xhci",
+                        help="USB 3 (xhci) or USB 2 (ehci) for the simulated stick")
+    parser.add_argument("--disk-bus", choices=DISKS, help="model of the new, disposable installation target")
     parser.add_argument("--offline-install", action="store_true",
                         help="omit the network adapter during installation, then check DHCP after the cold boot")
     parser.add_argument("--verify-health", action="store_true",
@@ -255,6 +279,9 @@ def main():
         parser.error("Run QEMU as an unprivileged user")
     if args.disk_firmware and args.kind != "installer":
         parser.error("--disk-firmware requires installer")
+    if args.disk_bus and args.kind != "installer":
+        parser.error("--disk-bus requires installer")
+    args.disk_bus = args.disk_bus or "virtio"
     if args.offline_install and args.kind != "installer":
         parser.error("--offline-install requires installer")
     if not args.stick.is_file() or args.stick.is_symlink() or args.stick.stat().st_size != 8 * 1024**3:

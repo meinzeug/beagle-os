@@ -146,7 +146,8 @@ def test_wrong_menu_cannot_trigger_offline_disk_confirmation(tmp_path, monkeypat
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
-    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw", timeout=1)
+    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw",
+                           timeout=1, disk_bus="virtio", usb_controller="xhci")
     proc = MagicMock()
     proc.poll.return_value = None
     clock = iter([0, 0, 0, 2])
@@ -222,3 +223,56 @@ def test_health_probe_allows_unreachable_broker_but_rejects_bad_runtime_and_wron
     command = usb.desktop_check("bios", installed, verify_health=True)
     assert command.index("sudo -n") < command.index("echo BEAGLE_USB_DESKTOP_OK")
     assert "sudo -n" not in usb.desktop_check("bios", installed)
+
+
+@pytest.mark.parametrize(("bus", "device", "partition"), [
+    ("virtio", "virtio-blk-pci", "/dev/vda2"),
+    ("sata", "ide-hd", "/dev/sda2"),
+    ("nvme", "nvme", "/dev/nvme0n1p2"),
+])
+def test_scratch_disk_and_usb_controller_are_bound_to_the_selected_hardware(
+    tmp_path, private_network, bus, device, partition
+):
+    target = tmp_path / "target.raw"
+    target.touch()
+    stick = tmp_path / "stick.raw"
+    boot = usb.qemu_args(tmp_path, "bios", stick, target, None, disk_bus=bus, usb_controller="ehci")
+    cold = usb.qemu_args(tmp_path, "bios", None, target, 22222, disk_bus=bus)
+    for args in (boot, cold):
+        assert "if=none,id=target,format=raw,file=target.raw" in args
+        assert any(item.startswith(device + ",") and "drive=target" in item and
+                   "serial=BEAGLEINSTALL" in item for item in args)
+        assert ("ich9-ahci,id=ahci" in args) == (bus == "sata")
+    assert "usb-ehci" in boot and "qemu-xhci" not in boot
+    assert "usb-ehci" not in cold and "qemu-xhci" not in cold
+    assert partition + " ext4" in usb.desktop_check("bios", True, disk_bus=bus)
+    assert "/dev/sda1 vfat" in usb.desktop_check("bios", False, disk_bus=bus)
+    with pytest.raises(ValueError):
+        usb.qemu_args(tmp_path, "bios", stick, target, None, disk_bus="/dev/sdb")
+    with pytest.raises(ValueError):
+        usb.qemu_args(tmp_path, "bios", stick, target, None, usb_controller="usb-host")
+
+
+@pytest.mark.parametrize(("bus", "unexpected"), [
+    ("sata", "/dev/sdb"), ("nvme", "/dev/sda"), ("sata", "/dev/vda"),
+    ("nvme", "/dev/nvme0n1 will be fully erased.\nThe disk /dev/sda"),
+])
+def test_wrong_disk_name_never_gets_confirmation(tmp_path, monkeypatch, bus, unexpected):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, call
+
+    args = SimpleNamespace(offline_install=True, firmware="bios", stick=tmp_path / "stick.raw",
+                           timeout=1, disk_bus=bus, usb_controller="ehci")
+    proc = MagicMock()
+    proc.poll.return_value = None
+    clock = iter([0, 0, 0, 0, 2])
+    monkeypatch.setattr(usb.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(usb.time, "sleep", lambda seconds: None)
+    menu = "[Beagle OS Installer]\n1) Start preset installation\nChoice:"
+    network = menu + "\n[Internet Connection]\n1) offline\nChoice:"
+    wrong = network + f"\nThe disk {unexpected} will be fully erased.\nType YES to continue:"
+    with patch.object(usb, "guest") as launch, patch.object(usb, "console", side_effect=[menu, network, wrong]):
+        launch.return_value.__enter__.return_value = proc
+        with pytest.raises(RuntimeError, match="ambiguous installation disk"):
+            usb.install(tmp_path, args)
+        assert proc.stdin.write.call_args_list == [call(b"1\n"), call(b"1\n")]
