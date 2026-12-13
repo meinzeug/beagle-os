@@ -57,3 +57,23 @@ beagle_log_event() {
     logger -t beagle-runtime "phase=$phase $message" >/dev/null 2>&1 || true
   fi
 }
+
+# A live or installed thin client runs its desktop through the tty1 override.
+# A normal console login must never be treated as a Beagle launcher.
+beagle_active_login_unit() {
+  local unit command_line
+  if systemctl is-active --quiet getty@tty1.service >/dev/null 2>&1; then
+    command_line="$(systemctl show -p ExecStart --value getty@tty1.service 2>/dev/null || true)"
+    if [[ "$command_line" =~ (^|[[:space:]])path=/usr/local/bin/pve-thin-client-tty-login([[:space:]]|$) ]]; then
+      printf '%s\n' getty@tty1.service
+      return 0
+    fi
+  fi
+  for unit in beagle-kiosk.service beagle-autologin.service pve-thin-client-autologin.service; do
+    if systemctl is-active --quiet "$unit" >/dev/null 2>&1; then
+      printf '%s\n' "$unit"
+      return 0
+    fi
+  done
+  return 1
+}

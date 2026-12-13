@@ -527,9 +527,12 @@ def test_endpoint_dispatch_supports_launcher_reboot_shutdown_with_fallback_servi
     script = ENDPOINT_DISPATCH.read_text(encoding="utf-8")
 
     assert "restart_launcher_session()" in script
-    assert "beagle-kiosk.service" in script
-    assert "beagle-autologin.service" in script
-    assert "pve-thin-client-autologin.service" in script
+    assert "beagle_active_login_unit" in script
+    owners = (ROOT / "thin-client-assistant/runtime/runtime_beagle_state.sh").read_text(encoding="utf-8")
+    assert "beagle-kiosk.service" in owners
+    assert "beagle-autologin.service" in owners
+    assert "pve-thin-client-autologin.service" in owners
+    assert "getty@tty1.service" in owners
     assert "display-manager.service" in script
     assert "restart-session|restart-launcher" in script
     assert "restart-runtime|restart-thin-client" in script

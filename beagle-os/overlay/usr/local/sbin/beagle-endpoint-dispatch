@@ -75,11 +75,11 @@ upload_support_bundle() {
   local -a curl_args tls_args
   filename="$(basename "$local_artifact_path")"
   response_file="$(mktemp)"
-  curl_args=(curl -fsS --connect-timeout 8 --max-time 300 --output "$response_file" --write-out '%{http_code}' -H "Authorization: Bearer $manager_token" -H 'Content-Type: application/gzip')
+  curl_args=(curl -fsS --connect-timeout 8 --max-time 300 --output "$response_file" --write-out '%{http_code}' --header @- -H 'Content-Type: application/gzip')
   mapfile -t tls_args < <(beagle_curl_tls_args "${manager_url%/}/api/v1/endpoints/support-bundles/upload" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY:-}" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_CA_CERT:-}")
   curl_args+=("${tls_args[@]}")
   upload_status="$(
-    "${curl_args[@]}" \
+    printf 'Authorization: Bearer %s\n' "$manager_token" | "${curl_args[@]}" \
       --data-binary @"$local_artifact_path" \
       "${manager_url%/}/api/v1/endpoints/support-bundles/upload?node=${node}&vmid=${vmid}&action_id=${action_id}&filename=${filename}" || true
   )"
@@ -96,11 +96,15 @@ upload_support_bundle() {
 }
 
 restart_launcher_session() {
-  systemctl restart beagle-kiosk.service >/dev/null 2>&1 && return 0
-  systemctl restart beagle-autologin.service >/dev/null 2>&1 && return 0
-  systemctl restart pve-thin-client-autologin.service >/dev/null 2>&1 && return 0
-  systemctl restart display-manager.service >/dev/null 2>&1 && return 0
-  return 1
+  local owner
+  if declare -F beagle_active_login_unit >/dev/null && owner="$(beagle_active_login_unit)"; then
+    systemctl restart "$owner" >/dev/null 2>&1
+    return $?
+  fi
+  # Starting an inactive kiosk can stop tty1 through Conflicts= even if
+  # its boot conditions skip startup. Only restart a running fallback.
+  systemctl is-active --quiet display-manager.service >/dev/null 2>&1 || return 1
+  systemctl restart display-manager.service >/dev/null 2>&1
 }
 
 if [[ -r "$ENDPOINT_FILE" ]]; then
@@ -140,11 +144,11 @@ cat >"$pull_payload" <<EOF
 {"node":"$node","vmid":$vmid}
 EOF
 
-curl_args=(curl -fsS --connect-timeout 4 --max-time 10 --output "$response_file" --write-out '%{http_code}' -H "Authorization: Bearer $manager_token" -H 'Content-Type: application/json')
+curl_args=(curl -fsS --connect-timeout 4 --max-time 10 --output "$response_file" --write-out '%{http_code}' --header @- -H 'Content-Type: application/json')
 mapfile -t tls_args < <(beagle_curl_tls_args "${manager_url%/}/api/v1/endpoints/actions/pull" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY:-}" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_CA_CERT:-}")
 curl_args+=("${tls_args[@]}")
 http_status="$(
-  "${curl_args[@]}" \
+  printf 'Authorization: Bearer %s\n' "$manager_token" | "${curl_args[@]}" \
     --data @"$pull_payload" \
     "${manager_url%/}/api/v1/endpoints/actions/pull" || true
 )"
@@ -321,10 +325,10 @@ while IFS= read -r action_json; do
   "stored_artifact_size": $stored_artifact_size
 }
 EOF
-  curl_args=(curl -fsS --connect-timeout 4 --max-time 10 --output /dev/null -H "Authorization: Bearer $manager_token" -H 'Content-Type: application/json')
+  curl_args=(curl -fsS --connect-timeout 4 --max-time 10 --output /dev/null --header @- -H 'Content-Type: application/json')
   mapfile -t tls_args < <(beagle_curl_tls_args "${manager_url%/}/api/v1/endpoints/actions/result" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY:-}" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_CA_CERT:-}")
   curl_args+=("${tls_args[@]}")
-  "${curl_args[@]}" \
+  printf 'Authorization: Bearer %s\n' "$manager_token" | "${curl_args[@]}" \
     --data @"$result_payload" \
     "${manager_url%/}/api/v1/endpoints/actions/result" >/dev/null 2>&1 || true
   rm -f "$result_payload"

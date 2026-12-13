@@ -119,7 +119,8 @@ def test_update_and_stream_diagnostics_survive_endpoint_summary(summarize):
     assert report["update_rollback_recommended"] is True
 
 
-def run_healthcheck(folder, port, *, installed=True, broker="", egress=False, api=False, mode="BEAGLE_STREAM_CLIENT"):
+def run_healthcheck(folder, port, *, installed=True, broker="", egress=False, api=False, mode="BEAGLE_STREAM_CLIENT",
+                    owner="", getty_path=""):
     """Run the shipped check and its runtime helpers against local test doubles."""
     import shutil
 
@@ -136,8 +137,9 @@ def run_healthcheck(folder, port, *, installed=True, broker="", egress=False, ap
     for command in ["python3", "tr", "sed", "awk", "head", "date", "install", "mktemp", "cp",
                     "grep", "rm", "mv", "chmod", "cut", "timeout", "base64", "cat"]:
         (tools / command).symlink_to(shutil.which(command))
-    for command in ["hostname", "systemctl", "ip", "systemd-detect-virt", "xrandr"]:
+    for command in ["hostname", "ip", "systemd-detect-virt", "xrandr"]:
         executable(command, "echo test")
+    executable("systemctl", SYSTEMCTL)
     # ICMP never answers, even for the working stream listener.
     executable("ping", "exit 1")
     if installed:
@@ -164,6 +166,7 @@ case "$*" in
 esac
 ''')
     (folder / "common.sh").write_text(r'''
+source "$RUNTIME_SCRIPT_DIR/runtime_beagle_state.sh"
 runtime_resolve_helper_path() { printf '%s/%s\n' "$RUNTIME_SCRIPT_DIR" "$1"; }
 render_template() { printf '%s\n' "$1"; }
 cmdline_var() { true; }
@@ -199,7 +202,7 @@ load_runtime_config() { true; }
             "PVE_THIN_CLIENT_BEAGLE_MANAGER_URL": "https://manager.invalid",
             "PVE_THIN_CLIENT_BEAGLE_MANAGER_TOKEN": "qa-private", "PVE_THIN_CLIENT_BEAGLE_VMID": "296",
             "PVE_THIN_CLIENT_BEAGLE_EGRESS_MODE": "secure" if egress else "direct",
-            "BROKER": broker, "API": str(int(api)),
+            "BROKER": broker, "API": str(int(api)), "OWNER": owner, "GETTY_PATH": getty_path,
         })
     assert completed.returncode == 0, completed.stderr
     health = (folder / "state/health.status").read_text()
@@ -255,3 +258,124 @@ def test_non_streaming_modes_do_not_need_a_stream_client(tmp_path, mode):
     assert result == "clear-health-failed"
     assert not health["connectivity_issues"]
     assert "/api/apps" not in requests
+
+
+GETTY = "getty@tty1.service"
+TTY_LOGIN = "/usr/local/bin/pve-thin-client-tty-login"
+SYSTEMCTL = r'''
+case "$1" in
+  show) echo "{ path=$GETTY_PATH ; argv[]=$GETTY_PATH tty1 ; }" ;;
+  is-active)
+    if [[ "${!#}" == "$OWNER" ]]; then echo active; exit 0; fi
+    echo inactive; exit 3 ;;
+  restart)
+    echo "${!#}" >> "$TESTDIR/restarts"
+    [[ "${!#}" == "$OWNER" && "${FAIL_RESTART:-0}" == 0 ]] ;;
+  *) exit 99 ;;
+esac
+'''
+
+
+@pytest.mark.parametrize("unit, path, expected", [
+    (GETTY, TTY_LOGIN, "active"),
+    (GETTY, "/sbin/agetty", "inactive"),
+    (GETTY, TTY_LOGIN + "-other", "inactive"),
+    ("", TTY_LOGIN, "inactive"),
+    ("beagle-autologin.service", "", "active"),
+    ("pve-thin-client-autologin.service", "", "active"),
+    ("beagle-kiosk.service", "", "active"),
+])
+def test_healthcheck_reports_the_actual_session_owner(tmp_path, unit, path, expected):
+    _, health, _ = run_healthcheck(tmp_path / "tc", 9, owner=unit, getty_path=path)
+    assert health["autologin_state"] == expected
+
+
+@pytest.mark.parametrize("owner, path, failed, attempted", [
+    (GETTY, TTY_LOGIN, False, [GETTY]),
+    (GETTY, TTY_LOGIN, True, [GETTY]),
+    (GETTY, "/sbin/agetty", False, []),
+    ("beagle-kiosk.service", "", False, ["beagle-kiosk.service"]),
+    ("beagle-autologin.service", "", False, ["beagle-autologin.service"]),
+    ("pve-thin-client-autologin.service", "", False, ["pve-thin-client-autologin.service"]),
+    ("display-manager.service", "", False, ["display-manager.service"]),
+    ("", "", False, []),
+])
+def test_launcher_action_restarts_only_the_current_session(tmp_path, owner, path, failed, attempted):
+    folder = tmp_path / "tc"
+    run_healthcheck(folder, 9, owner=owner, getty_path=path)
+    script = (SBIN / "beagle-endpoint-dispatch").read_text()
+    function = script.split("restart_launcher_session() {", 1)[1].split("\n}", 1)[0]
+    run = subprocess.run(
+        ["/bin/bash", "-ec", 'source "$RUNTIME_SCRIPT_DIR/runtime_beagle_state.sh"\n'
+         + "restart_launcher_session() {" + function + "\n}\nrestart_launcher_session"],
+        cwd=folder, env={
+            "PATH": str(folder / "bin"), "TESTDIR": str(folder), "RUNTIME_SCRIPT_DIR": str(RUNTIME),
+            "OWNER": owner, "GETTY_PATH": path, "FAIL_RESTART": str(int(failed)),
+        }, capture_output=True, timeout=5, check=False,
+    )
+    recorded = folder / "restarts"
+    assert (recorded.read_text().splitlines() if recorded.exists() else []) == attempted
+    assert (run.returncode == 0) == (bool(attempted) and not failed)
+
+
+@pytest.mark.parametrize("command, calls", [
+    ("report", ["check-in"]),
+    ("dispatch", ["actions/pull", "actions/result", "support-bundles/upload", "actions/result"]),
+])
+def test_endpoint_transfers_keep_the_header_out_of_process_arguments(tmp_path, command, calls):
+    folder = tmp_path / "tc"
+    run_healthcheck(folder, 9)
+    tools = folder / "bin"
+    (tools / "curl").write_text(r'''#!/bin/bash
+set -eu
+echo "$*" >>"$TESTDIR/argv"
+url="${!#}"
+route=${url#*/api/v1/endpoints/}
+echo "${route%%\?*}" >>"$TESTDIR/routes"
+[[ "$*" == *"--header @-"* ]]
+IFS= read -r line
+[[ "$line" == "Authorization: Bearer qa-private" ]]
+dest=/dev/null
+while (( $# )); do
+    case "$1" in
+      --output) dest=$2; shift ;;
+      --data|--data-binary) test -s "${2#@}"; shift ;;
+    esac
+    shift
+done
+case "$route" in
+  check-in) echo '{"stored_at":"now"}' >"$dest"; echo 200 ;;
+  actions/pull)
+    echo '{"actions":[{"action":"healthcheck","action_id":"a"},{"action":"support-bundle","action_id":"b"}]}' >"$dest"
+    echo 200 ;;
+  support-bundles/upload*) echo '{"bundle_id":"abc","stored_path":"a","download_path":"b","size":8}' >"$dest";echo 201 ;;
+  actions/result) echo 200 ;;
+  *) exit 99 ;;
+esac
+''')
+    for name in ("beagle-healthcheck", "beagle-support-bundle", "beagle-usbctl.sh"):
+        path = tools / name
+        path.write_text("#!/bin/sh\necho \"$TESTDIR/bundle.tar.gz\"\n")
+        path.chmod(0o755)
+    (folder / "bundle.tar.gz").write_bytes(b"testdata")
+    script = (SBIN / f"beagle-endpoint-{command}").read_text()
+    for path, target in [
+        ("/var/lib/beagle-os", folder / "state"), ("/var/log/beagle-os", folder / "log"),
+        ("/var/lib/pve-thin-client", folder / "live"), ("/run/user/", f"{folder}/run/"),
+        ("/etc/beagle-os", folder / "etc"),
+        ("/usr/local/lib/pve-thin-client/runtime/common.sh", folder / "common.sh"),
+        ("/usr/local/lib/pve-thin-client/runtime/beagle-usbctl.sh", tools / "beagle-usbctl.sh"),
+        ("/usr/local/sbin/", f"{tools}/"),
+    ]:
+        script = script.replace(path, str(target))
+    completed = subprocess.run(["/bin/bash", "-s"], input=script, text=True, capture_output=True,
+        cwd=folder, timeout=15, env={
+            "PATH": str(tools), "TESTDIR": str(folder), "HOME": str(folder), "TMPDIR": str(folder),
+            "RUNTIME_SCRIPT_DIR": str(RUNTIME), "BEAGLE_ENDPOINT_MANAGER_URL": "https://manager.invalid",
+            "BEAGLE_ENDPOINT_MANAGER_TOKEN": "qa-private", "BEAGLE_ENDPOINT_BEAGLE_VMID": "296",
+            "BEAGLE_ENDPOINT_BEAGLE_NODE": "node-a",
+        }, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert "qa-private" not in (folder / "argv").read_text() + completed.stdout + completed.stderr
+    assert (folder / "routes").read_text().splitlines() == calls
+    assert not list(folder.glob("tmp.*"))

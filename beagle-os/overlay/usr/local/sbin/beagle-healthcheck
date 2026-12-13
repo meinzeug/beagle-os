@@ -45,11 +45,18 @@ ip_summary="$(ip -br addr 2>/dev/null | tr '\n' ';' | sed 's/;$/\n/' || true)"
 default_route="$(ip route show default 2>/dev/null | head -n 1 || true)"
 network_state="$(systemctl is-active NetworkManager.service 2>/dev/null || true)"
 ssh_state="$(systemctl is-active ssh.service 2>/dev/null || true)"
-autologin_state="$(systemctl is-active beagle-autologin.service 2>/dev/null || true)"
+if declare -F beagle_active_login_unit >/dev/null && beagle_active_login_unit >/dev/null; then
+  autologin_state=active
+else
+  autologin_state="$(systemctl is-active beagle-autologin.service 2>/dev/null || true)"
+fi
 endpoint_report_timer_state="$(systemctl is-active beagle-endpoint-report.timer 2>/dev/null || true)"
 endpoint_dispatch_timer_state="$(systemctl is-active beagle-endpoint-dispatch.timer 2>/dev/null || true)"
 update_scan_timer_state="$(systemctl is-active beagle-update-scan.timer 2>/dev/null || true)"
-prepare_state="$(systemctl is-active beagle-thin-client-prepare.service 2>/dev/null || systemctl is-active pve-thin-client-prepare.service 2>/dev/null || true)"
+prepare_state="$(systemctl is-active beagle-thin-client-prepare.service 2>/dev/null || true)"
+if [[ "$prepare_state" != active ]] && systemctl is-active --quiet pve-thin-client-prepare.service >/dev/null 2>&1; then
+  prepare_state=active
+fi
 guest_agent_state="$(systemctl is-active qemu-guest-agent.service 2>/dev/null || true)"
 beagle_stream_client_binary="0"
 beagle_stream_binary="0"

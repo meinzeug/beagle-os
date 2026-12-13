@@ -222,11 +222,11 @@ if isinstance(usb, dict):
 payload_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 PY
 
-curl_args=(curl -fsS --connect-timeout 4 --max-time 12 --output "$response_file" --write-out '%{http_code}' -H "Authorization: Bearer $manager_token" -H 'Content-Type: application/json')
+curl_args=(curl -fsS --connect-timeout 4 --max-time 12 --output "$response_file" --write-out '%{http_code}' --header @- -H 'Content-Type: application/json')
 mapfile -t tls_args < <(beagle_curl_tls_args "${manager_url%/}/api/v1/endpoints/check-in" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_PINNED_PUBKEY:-}" "${PVE_THIN_CLIENT_BEAGLE_MANAGER_CA_CERT:-}")
 curl_args+=("${tls_args[@]}")
 http_status="$(
-  "${curl_args[@]}" \
+  printf 'Authorization: Bearer %s\n' "$manager_token" | "${curl_args[@]}" \
     --data @"$payload_file" \
     "${manager_url%/}/api/v1/endpoints/check-in" || true
 )"
