@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "beagle-host" / "services"))
 from ubuntu_beagle_provisioning import UbuntuBeagleProvisioningService
 
 
-def render_seed(directory, username, password_hash, **policy):
+def render_seed(directory, username, password_hash, manager_pin="", **policy):
     host = ROOT / "beagle-host"
     service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)
     service._template_dir = host / "templates/ubuntu-beagle"
@@ -30,7 +30,7 @@ def render_seed(directory, username, password_hash, **policy):
     service._version = "test"
     service._ubuntu_beagle_beagle_stream_server_url = "https://manager.invalid/runtime"
     service._ubuntu_beagle_stream_server_sha256 = ""
-    service._manager_pinned_pubkey = ""
+    service._manager_pinned_pubkey = manager_pin
     service._ubuntu_beagle_tokens_dir = lambda: directory
     service.local_iso_storage_dir = lambda: directory
     service._run_checked = lambda *args, **kwargs: None
@@ -95,3 +95,67 @@ def test_seed_installs_camera_receiver_for_assigned_port(tmp_path, ports, expect
     firstboot = files['/usr/local/sbin/beagle-ubuntu-firstboot.sh']['content']
     assert 'ffmpeg v4l2loopback-dkms v4l2loopback-utils' in firstboot
     assert 'systemctl enable --now beagle-usb-attach.service beagle-camera-receive.service' in firstboot
+
+
+MANAGER_PIN = "sha256//" + "A" * 43 + "="
+RECONFIGURE = ROOT / "scripts/configure-beagle-stream-server-guest.sh"
+
+
+@pytest.mark.parametrize("pin", ["", MANAGER_PIN])
+def test_stream_broker_uses_the_provisioned_manager_pin(tmp_path, pin):
+    install = render_seed(tmp_path, "customer", "$6$synthetic", manager_pin=pin)
+    script = install["user-data"]["write_files"][0]["content"]
+    assert f'CALLBACK_PINNED_PUBKEY="{pin}"' in script
+    assert "EnvironmentFile=-/etc/beagle/stream-server.env" in script
+    broker = script.split("write_beagle_stream_server_broker_env() {", 1)[1].split("\n}", 1)[0]
+    assert "BEAGLE_MANAGER_PINNED_PUBKEY=${CALLBACK_PINNED_PUBKEY}" in broker
+    assert "BEAGLE_TLS_INSECURE" not in broker
+
+
+def run_reconfigure_env(tmp_path, *args):
+    source = RECONFIGURE.read_text()
+    functions = source[source.index("write_beagle_stream_server_broker_env() {"):source.index("qm_guest_exec_sync() {")]
+    script = """set -eu
+DESKTOP_PACKAGES=()
+IDENTITY_LOCALE=de_DE.UTF-8
+VMID=321
+BEAGLE_STREAM_SERVER_TOKEN=test
+BEAGLE_MANAGER_URL=https://manager.invalid/beagle-api
+BEAGLE_MANAGER_PINNED_PUBKEY=
+""" + functions.replace("/etc/beagle", str(tmp_path / "beagle")) + """
+parse_args "$@"
+bash -eu <<EOF
+VMID=$(printf '%q' "$VMID")
+BEAGLE_STREAM_SERVER_TOKEN=$(printf '%q' "$BEAGLE_STREAM_SERVER_TOKEN")
+BEAGLE_MANAGER_URL=$(printf '%q' "$BEAGLE_MANAGER_URL")
+BEAGLE_MANAGER_PINNED_PUBKEY=$(printf '%q' "$BEAGLE_MANAGER_PINNED_PUBKEY")
+$(declare -f write_beagle_stream_server_broker_env)
+write_beagle_stream_server_broker_env
+EOF
+"""
+    return subprocess.run(["bash", "-s", "--", *args], input=script, capture_output=True, text=True)
+
+
+def test_reconfigure_guest_keeps_the_pin_for_the_same_manager_only(tmp_path):
+    source = RECONFIGURE.read_text()
+    assert "$(declare -f write_beagle_stream_server_broker_env)" in source
+    assert "BEAGLE_MANAGER_PINNED_PUBKEY=" in source.split("guest_script=\"$(cat <<EOF", 1)[1]
+    result = run_reconfigure_env(tmp_path, "--beagle-manager-pinned-pubkey", MANAGER_PIN)
+    assert result.returncode == 0, result.stderr
+    target = tmp_path / "beagle/stream-server.env"
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert f"BEAGLE_MANAGER_PINNED_PUBKEY={MANAGER_PIN}" in target.read_text().splitlines()
+    assert run_reconfigure_env(tmp_path).returncode == 0
+    assert f"BEAGLE_MANAGER_PINNED_PUBKEY={MANAGER_PIN}" in target.read_text().splitlines()
+    assert run_reconfigure_env(tmp_path, "--beagle-manager-url", "https://other.invalid").returncode == 0
+    assert MANAGER_PIN not in target.read_text()
+
+
+@pytest.mark.parametrize("invalid", ["sha256//bad", MANAGER_PIN + "\nOTHER=1", "/tmp/file.pem"])
+def test_invalid_manager_pin_cannot_replace_broker_configuration(tmp_path, invalid):
+    target = tmp_path / "beagle/stream-server.env"
+    target.parent.mkdir()
+    target.write_text("unchanged\n")
+    result = run_reconfigure_env(tmp_path, "--beagle-manager-pinned-pubkey", invalid)
+    assert result.returncode != 0
+    assert target.read_text() == "unchanged\n"

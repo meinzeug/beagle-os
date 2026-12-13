@@ -1481,6 +1481,8 @@ class UbuntuBeagleProvisioningService:
                 "localhost",
                 "--beagle-manager-url",
                 self._public_manager_url,
+                "--beagle-manager-pinned-pubkey",
+                self._manager_pinned_pubkey,
                 "--vmid",
                 str(vmid),
                 "--guest-user",

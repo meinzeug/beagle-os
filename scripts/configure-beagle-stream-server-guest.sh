@@ -18,6 +18,7 @@ BEAGLE_HOST="${BEAGLE_HOST:-beagle.local}"
 VMID="${VMID:-}"
 GUEST_USER="${GUEST_USER:-beagle}"
 BEAGLE_MANAGER_URL="${BEAGLE_MANAGER_URL:-}"
+BEAGLE_MANAGER_PINNED_PUBKEY="${BEAGLE_MANAGER_PINNED_PUBKEY:-}"
 VMID="${VMID:-}"
 GUEST_PASSWORD="${GUEST_PASSWORD:-}"
 USB_ATTACH_HOST="${BEAGLE_USB_TUNNEL_ATTACH_HOST:-192.168.123.1}"
@@ -98,7 +99,7 @@ STREAM_RUNTIME_STATUS_FILE="/etc/beagle/stream-runtime.env"
 
 usage() {
   cat <<EOF
-Usage: $0 --vmid VMID [--beagle-host HOST] [--beagle-manager-url URL] [--guest-user USER] [--guest-password PASS] [--identity-locale LOCALE] [--identity-keymap KEYMAP] [--desktop-id ID] [--desktop-label LABEL] [--desktop-session SESSION] [--desktop-package PKG]... [--software-package PKG]... [--package-preset ID]... [--extra-package PKG]... [--beagle-user USER@REALM] [--beagle-password PASS|--beagle-token TOKEN] [--beagle-stream-server-user USER] --beagle-stream-server-password PASS --beagle-stream-server-token TOKEN [--beagle-stream-server-port PORT] [--public-stream-host HOST]
+Usage: $0 --vmid VMID [--beagle-host HOST] [--beagle-manager-url URL] [--beagle-manager-pinned-pubkey SHA256_PIN] [--guest-user USER] [--guest-password PASS] [--identity-locale LOCALE] [--identity-keymap KEYMAP] [--desktop-id ID] [--desktop-label LABEL] [--desktop-session SESSION] [--desktop-package PKG]... [--software-package PKG]... [--package-preset ID]... [--extra-package PKG]... [--beagle-user USER@REALM] [--beagle-password PASS|--beagle-token TOKEN] [--beagle-stream-server-user USER] --beagle-stream-server-password PASS --beagle-stream-server-token TOKEN [--beagle-stream-server-port PORT] [--public-stream-host HOST]
 EOF
 }
 
@@ -130,13 +131,24 @@ resolve_beagle_stream_server_install_mode() {
 }
 
 write_beagle_stream_server_broker_env() {
+  local target=/etc/beagle/stream-server.env config pin="${BEAGLE_MANAGER_PINNED_PUBKEY:-}"
+  # A manual profile refresh may omit the pin. Reuse it only for the same manager.
+  if [[ -z "$pin" && -f "$target" ]] && grep -Fxq "BEAGLE_CONTROL_PLANE=$BEAGLE_MANAGER_URL" "$target"; then
+    pin="$(sed -n 's/^BEAGLE_MANAGER_PINNED_PUBKEY=//p' "$target")"
+  fi
+  if [[ -n "$pin" && ! "$pin" =~ ^sha256//[A-Za-z0-9+/]{43}=$ ]]; then
+    echo "Invalid Beagle Manager public key pin" >&2
+    return 1
+  fi
   install -d -m 0755 /etc/beagle
-  cat > /etc/beagle/stream-server.env <<EOF
+  config="$(mktemp /etc/beagle/.stream-server.XXXXXX)"
+  cat > "$config" <<EOF
 BEAGLE_CONTROL_PLANE=${BEAGLE_MANAGER_URL}
+BEAGLE_MANAGER_PINNED_PUBKEY=${pin}
 BEAGLE_STREAM_TOKEN=${BEAGLE_STREAM_SERVER_TOKEN}
 BEAGLE_VM_ID=${VMID}
 EOF
-  chmod 0600 /etc/beagle/stream-server.env
+  mv -fT "$config" "$target"
 }
 
 resolve_beagle_manager_url() {
@@ -246,6 +258,7 @@ parse_args() {
       --beagle-password) BEAGLE_PASSWORD="$2"; shift 2 ;;
       --beagle-token) BEAGLE_TOKEN="$2"; shift 2 ;;
       --beagle-manager-url) BEAGLE_MANAGER_URL="$2"; shift 2 ;;
+      --beagle-manager-pinned-pubkey) BEAGLE_MANAGER_PINNED_PUBKEY="$2"; shift 2 ;;
       --beagle-stream-server-user) BEAGLE_STREAM_SERVER_USER="$2"; shift 2 ;;
       --beagle-stream-server-password) BEAGLE_STREAM_SERVER_PASSWORD="$2"; shift 2 ;;
       --beagle-stream-server-token) BEAGLE_STREAM_SERVER_TOKEN="$2"; shift 2 ;;
@@ -629,7 +642,8 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 GUEST_USER='${GUEST_USER}'
 VMID='${VMID}'
-BEAGLE_MANAGER_URL='${BEAGLE_MANAGER_URL}'
+BEAGLE_MANAGER_URL=$(printf '%q' "$BEAGLE_MANAGER_URL")
+BEAGLE_MANAGER_PINNED_PUBKEY=$(printf '%q' "$BEAGLE_MANAGER_PINNED_PUBKEY")
 IDENTITY_LOCALE='${IDENTITY_LOCALE:-de_DE.UTF-8}'
 IDENTITY_LANGUAGE='${IDENTITY_LANGUAGE:-de:de}'
 IDENTITY_KEYMAP='${IDENTITY_KEYMAP:-de}'
@@ -1163,13 +1177,8 @@ TimeoutStartSec=210
 WantedBy=graphical.target
 BEAGLE_STREAM_SERVERSVC
 
-install -d -m 0755 /etc/beagle
-cat > /etc/beagle/stream-server.env <<BROKERENV
-BEAGLE_CONTROL_PLANE=\$BEAGLE_MANAGER_URL
-BEAGLE_STREAM_TOKEN=\$BEAGLE_STREAM_SERVER_TOKEN
-BEAGLE_VM_ID=\$VMID
-BROKERENV
-chmod 0600 /etc/beagle/stream-server.env
+$(declare -f write_beagle_stream_server_broker_env)
+write_beagle_stream_server_broker_env
 cat > /etc/beagle/beagle-stream-server-healthcheck.env <<HEALTHENV
 BEAGLE_STREAM_SERVER_USER=\$BEAGLE_STREAM_SERVER_USER
 BEAGLE_STREAM_SERVER_PASSWORD=\$(printf '%q' "\$BEAGLE_STREAM_SERVER_PASSWORD")

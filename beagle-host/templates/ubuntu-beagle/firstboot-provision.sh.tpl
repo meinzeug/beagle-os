@@ -66,12 +66,15 @@ EOF
 
 write_beagle_stream_server_broker_env() {
   install -d -m 0755 /etc/beagle
-  cat > /etc/beagle/stream-server.env <<EOF
+  local config
+  config="$(mktemp /etc/beagle/.stream-server.XXXXXX)"
+  cat > "$config" <<EOF
 BEAGLE_CONTROL_PLANE=${BEAGLE_MANAGER_URL}
+BEAGLE_MANAGER_PINNED_PUBKEY=${CALLBACK_PINNED_PUBKEY}
 BEAGLE_STREAM_TOKEN=${BEAGLE_STREAM_SERVER_TOKEN}
 BEAGLE_VM_ID=${VMID}
 EOF
-  chmod 0600 /etc/beagle/stream-server.env
+  mv -fT "$config" /etc/beagle/stream-server.env
 }
 
 install_beagle_guest_updater() {
