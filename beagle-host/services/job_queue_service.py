@@ -18,7 +18,8 @@ Design decisions:
   job instead of enqueuing a new one.
 - ``JobWorker`` (Schritt 2) is a separate module that consumes jobs from
   this service.
-- Thread-safety: a single ``threading.Lock`` guards all mutable state.
+- Writers serialize state transitions and their durable saves. Queries only
+  take the in-memory lock and can continue while a save waits on storage.
 
 Status lifecycle:
 
@@ -32,6 +33,8 @@ from __future__ import annotations
 import time
 import threading
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -143,6 +146,7 @@ class JobQueueService:
         self._job_retention = float(job_retention)
         self._stuck_threshold = float(stuck_threshold)
         self._utcnow = utcnow
+        self._writer_lock = threading.Lock()
         self._lock = threading.Lock()
         # ordered pending queue
         self._queue: list[str] = []
@@ -171,7 +175,7 @@ class JobQueueService:
         payload = dict(payload or {})
         now = self._utcnow()
 
-        with self._lock:
+        with self._mutation() as persist:
             if reuse_active:
                 for job in self._jobs.values():
                     if (job.status in {STATUS_PENDING, STATUS_RUNNING} and job.name == name
@@ -202,7 +206,7 @@ class JobQueueService:
             self._queue.append(job_id)
             if idempotency_key:
                 self._idem[idempotency_key] = (job_id, now)
-            self._persist_locked()
+            persist()
 
         return job
 
@@ -215,7 +219,7 @@ class JobQueueService:
 
         Returns ``None`` if the queue is empty. Called by the worker thread.
         """
-        with self._lock:
+        with self._mutation() as persist:
             for idx, job_id in enumerate(self._queue):
                 job = self._jobs.get(job_id)
                 if job is None:
@@ -225,52 +229,52 @@ class JobQueueService:
                     job.started_at = self._utcnow()
                     job.heartbeat_at = job.started_at
                     self._queue.pop(idx)
-                    self._persist_locked()
+                    persist()
                     return job
         return None
 
     def heartbeat(self, job_id: str) -> None:
-        with self._lock:
+        with self._mutation() as persist:
             job = self._require(job_id)
             job.heartbeat_at = self._utcnow()
-            self._persist_locked()
+            persist()
 
     # ------------------------------------------------------------------
     # State transitions
     # ------------------------------------------------------------------
 
     def update_progress(self, job_id: str, percent: int, message: str = "") -> None:
-        with self._lock:
+        with self._mutation() as persist:
             job = self._require(job_id)
             self._assert_running(job)
             job.progress = max(0, min(100, int(percent)))
             job.message = str(message)
             job.heartbeat_at = self._utcnow()
-            self._persist_locked()
+            persist()
 
     def complete(self, job_id: str, result: Any = None) -> None:
-        with self._lock:
+        with self._mutation() as persist:
             job = self._require(job_id)
             self._assert_running(job)
             job.status = STATUS_COMPLETED
             job.progress = 100
             job.result = result
             job.finished_at = self._utcnow()
-            self._persist_locked()
+            persist()
 
     def fail(self, job_id: str, error: str = "") -> None:
-        with self._lock:
+        with self._mutation() as persist:
             job = self._require(job_id)
             if job.status in TERMINAL_STATUSES:
                 return  # idempotent — don't raise if already failed
             job.status = STATUS_FAILED
             job.error = str(error or "")
             job.finished_at = self._utcnow()
-            self._persist_locked()
+            persist()
 
     def cancel(self, job_id: str) -> bool:
         """Request cancellation. Returns True if the cancel was accepted."""
-        with self._lock:
+        with self._mutation() as persist:
             job = self._require(job_id)
             if job.status in TERMINAL_STATUSES:
                 return False
@@ -282,11 +286,11 @@ class JobQueueService:
                     self._queue.remove(job_id)
                 except ValueError:
                     pass
-                self._persist_locked()
+                persist()
                 return True
             # Running — signal worker
             job.cancel_requested = True
-            self._persist_locked()
+            persist()
             return True
 
     # ------------------------------------------------------------------
@@ -340,7 +344,7 @@ class JobQueueService:
         """
         now = self._utcnow()
         reaped: list[str] = []
-        with self._lock:
+        with self._mutation() as persist:
             for job in self._jobs.values():
                 if job.status != STATUS_RUNNING:
                     continue
@@ -355,7 +359,7 @@ class JobQueueService:
                     job.finished_at = now
                     reaped.append(job.job_id)
             if reaped:
-                self._persist_locked()
+                persist()
         return reaped
 
     # ------------------------------------------------------------------
@@ -369,7 +373,7 @@ class JobQueueService:
         """
         now = self._utcnow()
         to_delete: list[str] = []
-        with self._lock:
+        with self._mutation() as persist:
             for job_id, job in self._jobs.items():
                 if job.status not in TERMINAL_STATUSES:
                     continue
@@ -384,7 +388,7 @@ class JobQueueService:
                     if value[0] != job_id
                 }
             if to_delete:
-                self._persist_locked()
+                persist()
         return len(to_delete)
 
     # ------------------------------------------------------------------
@@ -447,15 +451,26 @@ class JobQueueService:
                 if job.idempotency_key:
                     self._idem[job.idempotency_key] = (job.job_id, job.created_at)
 
-    def _persist_locked(self) -> None:
-        if self._store is None:
-            return
-        self._store.save(
-            {
-                "jobs": [job.as_dict() for job in self._jobs.values()],
-                "idempotency": {
-                    key: {"job_id": value[0], "created_at": value[1]}
-                    for key, value in self._idem.items()
-                },
-            }
-        )
+    @contextmanager
+    def _mutation(self) -> Iterator[Callable[[], None]]:
+        """Keep durable transitions ordered without blocking status polls on fsync."""
+        snapshot = None
+
+        def persist() -> None:
+            nonlocal snapshot
+            if self._store is not None:
+                snapshot = {
+                    "jobs": [job.as_dict() for job in self._jobs.values()],
+                    "idempotency": {
+                        key: {"job_id": value[0], "created_at": value[1]}
+                        for key, value in self._idem.items()
+                    },
+                }
+
+        # Take the writer lock first. A writer waiting for an earlier save
+        # must not hold the in-memory lock needed by GET and SSE requests.
+        with self._writer_lock:
+            with self._lock:
+                yield persist
+            if snapshot is not None:
+                self._store.save(snapshot)

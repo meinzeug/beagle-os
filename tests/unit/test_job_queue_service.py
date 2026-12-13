@@ -402,3 +402,47 @@ def test_reuse_active_job_is_scoped_to_owner_and_input_and_allows_retry(q):
     assert enqueue().job_id == first.job_id
     q.fail(first.job_id, "temporary mirror error")
     assert enqueue().job_id != first.job_id
+
+
+def test_slow_state_save_does_not_block_status_queries_or_reorder_writes(tmp_path, monkeypatch):
+    state_file = tmp_path / "jobs.json"
+    queue = JobQueueService(state_file=state_file)
+    job = queue.enqueue("provisioning.prepare_media")
+    assert queue.claim_next_pending() is job
+    started, release, queried = threading.Event(), threading.Event(), threading.Event()
+    real_save = queue._store.save
+    calls = []
+    observed = []
+
+    def slow_save(data):
+        status = data["jobs"][0]["status"]
+        calls.append(status)
+        if status == STATUS_RUNNING:
+            started.set()
+            assert release.wait(5)
+        real_save(data)
+
+    def poll():
+        current = queue.get(job.job_id)
+        observed.append((current.progress, current.message, len(queue.list_jobs()), queue.pending_count()))
+        queried.set()
+
+    monkeypatch.setattr(queue._store, "save", slow_save)
+    writer = threading.Thread(target=queue.update_progress, args=(job.job_id, 65, "copying"))
+    reader = threading.Thread(target=poll)
+    finish = threading.Thread(target=queue.complete, args=(job.job_id,))
+    writer.start()
+    try:
+        assert started.wait(2)
+        reader.start()
+        finish.start()
+        assert queried.wait(1), "job reads waited for storage"
+        assert observed == [(65, "copying", 1, 0)]
+        assert calls == [STATUS_RUNNING]
+    finally:
+        release.set()
+        for thread in (writer, reader, finish):
+            if thread.ident is not None:
+                thread.join(5)
+    assert calls == [STATUS_RUNNING, STATUS_COMPLETED]
+    assert JobQueueService(state_file=state_file).get(job.job_id).status == STATUS_COMPLETED
