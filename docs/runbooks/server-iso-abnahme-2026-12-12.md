@@ -487,3 +487,77 @@ Gasttimer. Die Tests reproduzierten vorher sowohl den Verlust von
 Statusfeldern als auch das Überschreiben des letzten Paketfehlers bei
 einer fehlgeschlagenen Aktionsabfrage. Danach bestanden alle 187
 betroffenen Tests.
+
+### Wiederholung auf einer zweiten, leeren Desktopplatte
+
+Am 13. Dezember wurden auf demselben isolierten Testhost die drei
+Provisionierungsdateien aus `4d1bce6` nach einem Prüfsummenvergleich
+eingespielt. VM 299 blieb ausgeschaltet. Über Chrome entstand um 02:31 UTC
+die neue VM 301 mit zwei virtuellen CPUs, 4 GiB RAM und 40 GiB Platte.
+Die Medienvorbereitung lieferte HTTP 202 und das Anlegen der VM HTTP 201.
+Das Ubuntu-Abbild war bereits im Cache. Das ist eine frische
+Desktopinstallation auf dem zuvor installierten Testhost.
+
+Der Manager meldete um 03:38 UTC den Abschluss. Nach dem Neustart zeigten
+System- und Benutzerinstanz von systemd keine fehlgeschlagenen Dienste.
+`~/.local/share` gehörte dem Desktopbenutzer. Streaming-Server, Mikrofonbrücke,
+USB-Attach und NetBridge liefen. Thunderbird hatte die benötigten Snap-
+Verbindungen einschließlich GTK und Mesa. Das Profil und die Pakete
+mussten in diesem Gast vor dem Anwendungstest nicht repariert werden.
+
+* In der noVNC-Konsole zeigte [KCalc das Ergebnis 301](evidence/r1-clean-install/2026-12-13/rechner-301.png)
+  nach der Eingabe `300 + 1 =`. Anschließend erschien die
+  [Einrichtung von Thunderbird](evidence/r1-clean-install/2026-12-13/mail-301.png).
+  Die Bilder zeigen ausschließlich den Testdesktop.
+* Mit zwei VM-Karten verdeckte die benachbarte Karte einen Teil des
+  Konsolenmenüs. Nach `e0d6bfc` erreichte Chrome beide Untermenüs in
+  Listen- und Kachelansicht bei hellem und dunklem Design. Beim
+  Konsolentest wurde das korrigierte CSS gezielt im Testbrowser geladen.
+* Der erste Aufruf von KRunner überschritt unter hoher Plattenlast um
+  03:51:11 UTC die fünf Sekunden der Plasma-Unit. Der nächste Aufruf
+  gelang. `daa2dd7` erhöht ausschließlich die Startfrist auf 30 Sekunden.
+  Nach Einspielen der Unit-Ergänzung in VM 301 bestätigte systemd um
+  04:36:06 UTC die neuen 30 Sekunden, die bisherigen fünf Sekunden zum
+  Beenden und einen erfolgreichen Dienstneustart.
+
+### Anmeldung des Streaming-Dienstes und Paketwechsel
+
+Die Statusprüfung des Gast-Updaters war bereits erfolgreich. Der separate
+Streaming-Dienst konnte seine Richtlinie vom privaten Manager weiterhin
+nicht lesen. Das Zertifikat enthielt den Labornamen und die Loopback-Adresse.
+Die konfigurierte Adresse des Managers war eine andere IP. Der mit dem
+Installationsprofil ausgelieferte öffentliche Schlüssel stimmte. Ein
+Kontrollabruf mit diesem Schlüssel lieferte HTTP 200 einschließlich der
+Richtlinie. `b34ff56` übergibt den Schlüssel auch an den Streaming-Dienst.
+
+Der Pakettest in VM 301 zeigte eine zweite, unabhängige Ursache. APT sah
+zwei verschiedene Binärdateien unter derselben Debian-Version
+`sunshine 0.1.0` und wollte das vorhandene Programm behalten. Die Simulation
+mit `--reinstall` schlug genau eine Neuinstallation und keine Entfernung
+vor. Nach Prüfung des SHA-256 wurde die Installation zweimal mit dem
+verifizierten lokalen Paket wiederholt. Beide Male stimmten die installierte
+Datei und die ausführbare Datei des laufenden Prozesses byteweise mit dem
+jeweiligen Paketinhalt überein.
+
+| Paket | Beobachtung im HTTPS-Log des Testmanagers in UTC |
+|---|---|
+| `9bb65dc` | Ab 04:38:22 Registrierung mit HTTP 201 und sieben Konfigurationsabrufe mit HTTP 200 bis 04:44:24. |
+| [`162512a`](https://github.com/meinzeug/beagle-stream-server/actions/runs/49067166762) | Um 04:44:45 erfolgte ein Aufruf während des Dienstwechsels mit Status 499. Nach dem expliziten Start um 04:44:52 Registrierung mit HTTP 201, dann HTTP 200 um 04:44:52, 04:45:52 und 04:46:52. |
+
+Die Anfragen enthielten keinen Token in der URL. Der registrierte Gast
+verwendete eine Konfigurationsdatei mit Modus 0600. Die nativen
+Integrationstests prüfen auch die Ablehnung eines falschen Schlüssels.
+Für die beiden nachfolgenden Builds wurden die Zuordnung der Git-Tags
+zum gebauten Commit und die Prüfsummen der Downloads separat kontrolliert.
+Frühere Tags können auf den Standardbranch zeigen und sollten anhand des
+jeweiligen Buildprotokolls eingeordnet werden.
+
+| Komponente | Commit | SHA-256 des veröffentlichten Downloads |
+|---|---|---|
+| Streaming-Server, Ubuntu 24.04 | `162512a161d84ddff53524da5241a19847d80e45` | `8b45f37ecdd19e781329e249f1d3b387f45f24e4131ef920fdefb51f48853760` |
+| [Streaming-Client, AppImage](https://github.com/meinzeug/beagle-stream-client/actions/runs/49067172265) | `9008de2739e9883e44d47f157b6b72b997b0370c` | `c74c67da3a57de0e2fbc42b4548a620874156156291fe55ec6f226cfff11deb3` |
+
+Der Paketwechsel, der neue Manager-Schlüssel für den Dienst und die
+angepasste KRunner-Frist wurden nach dem ersten Start im Labor angewandt.
+Eine weitere unveränderte Erstinstallation prüft, ob die Auslieferung
+dieser drei Änderungen zusammen funktioniert.
