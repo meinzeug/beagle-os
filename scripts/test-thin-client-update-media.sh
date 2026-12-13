@@ -36,11 +36,15 @@ for fs in vfat ext4; do
   [[ "$(findmnt -rn -o FSTYPE --mountpoint "$medium")" == "$fs" ]]
   python3 -IB - "$updater" "$medium" "$fs" <<'PY'
 import errno
+import hashlib
+import io
 import importlib.machinery
 import importlib.util
 import os
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -72,16 +76,63 @@ with patch.object(Path, "read_text", read_text):
     assert not pointer.exists()
     assert client.ensure_slot_layout({}, writable=True) == (medium, "a")
     assert pointer.is_symlink() == (filesystem == "ext4")
-    client.copy_slot_assets(live / "a", live / "b")
-    for before, after in (("a", "b"), ("b", "a")):
-        client.select_boot_slot(medium, {}, before, after, {"installed_slot": after})
-        assert client.linked_slot(pointer) == after
-        assert client.read_pending_install_manifest(medium)["installed_slot"] == after
-        subprocess.run(["grub-script-check", str(menu)], check=True)
-        args = next(line.split() for line in menu.read_text().splitlines() if line.strip().startswith("linux "))
-        assert args[1] == f"/live/{after}/vmlinuz"
-        assert {"ip=none", "systemd.ssh_auto=no", f"live-media-path=/live/{after}"} <= set(args)
-        client.clear_pending_install_manifest(medium)
+    with tempfile.TemporaryDirectory(dir=medium.parent) as tmp:
+        # Keep the actual updater's volatile paths and persistent symlinks
+        # inside the isolated test tree, including during confirm-boot.
+        client.STATE_ROOT = Path(tmp) / "state"
+        client.CACHE_ROOT = Path(tmp) / "cache"
+        client.STATUS_FILE = client.STATE_ROOT / "status.json"
+        client.PREVIOUS_MANIFEST_FILE = client.STATE_ROOT / "install-manifest.previous.json"
+        client.STAGED_MANIFEST_FILE = client.STATE_ROOT / "staged-manifest.json"
+        client.INSTALL_CONFIG_DIR = Path(tmp) / "config"
+        client.PERSISTENT_MIN_FREE_BYTES = 1024 * 1024
+        client.boot_mode = lambda: "runtime"
+        client.running_build_version = lambda: "1.0"
+        client.ensure_dirs()
+        assert client.STATE_ROOT.resolve() == client.persistent_state_dir(medium) / "update"
+        payload = Path(tmp) / "payload.tar.gz"
+        files = {name: b"new " + name.encode() for name in ("vmlinuz", "initrd.img", "filesystem.squashfs")}
+        files["SHA256SUMS"] = "".join(f"{hashlib.sha256(body).hexdigest()}  {name}\n"
+                                      for name, body in files.items()).encode()
+        with tarfile.open(payload, "w:gz") as archive:
+            for name, body in files.items():
+                entry = tarfile.TarInfo("dist/pve-thin-client-installer/live/" + name)
+                entry.size = len(body)
+                archive.addfile(entry, io.BytesIO(body))
+        client.download_payload = lambda *_: (payload, "2.0")
+        state = client.stage_update({"latest_version": "2.0", "available": True,
+                                     "payload_sha256": client.sha256sum(payload)}, {})
+        assert state["staged_slot"] == "b" and client.linked_slot(pointer) == "a"
+        for before, after, switch, version in (("a", "b", client.apply_update, "2.0"),
+                                                ("b", "a", client.rollback_update, "1.0")):
+            # Exercise each rejection on the real filesystem. The boot
+            # pointer and menu must still reference the running system.
+            kernel = live / after / "vmlinuz"
+            saved, previous_menu = kernel.read_bytes(), menu.read_bytes()
+            kernel.write_bytes(b"damaged")
+            try:
+                switch({})
+            except RuntimeError as exc:
+                assert "checksum mismatch" in str(exc), exc
+            else:
+                raise AssertionError("updater selected a corrupt kernel")
+            assert client.linked_slot(pointer) == before and menu.read_bytes() == previous_menu
+            assert not client.read_pending_install_manifest(medium)
+            kernel.write_bytes(saved)
+            assert switch({})["next_slot"] == after
+            assert client.linked_slot(pointer) == after
+            assert client.read_pending_install_manifest(medium)["installed_slot"] == after
+            subprocess.run(["grub-script-check", str(menu)], check=True)
+            args = next(line.split() for line in menu.read_text().splitlines() if line.strip().startswith("linux "))
+            assert args[1] == f"/live/{after}/vmlinuz"
+            assert {"ip=none", "systemd.ssh_auto=no", f"live-media-path=/live/{after}"} <= set(args)
+            cmdline = " ".join(args[2:])
+            state = client.confirm_boot({})
+            assert state["current_slot"] == after and state["previous_slot"] == before
+            assert state["current_version"] == version
+            assert not state["pending_confirm"] and not state["pending_reboot"]
+            assert not client.read_pending_install_manifest(medium)
+        print("UPDATE_VERIFIED_SWITCH_AND_ROLLBACK", filesystem, flush=True)
     if filesystem == "vfat":
         # Verify the original pointer survives ENOSPC on an actual FAT volume.
         filler = medium / "filler"
@@ -115,6 +166,20 @@ PY
     test "$(readlink "$medium/live/current")" = a
   fi
   grep -m1 -E '^[[:space:]]*linux ' "$medium/boot/grub/grub.cfg" | grep -q 'live-media-path=/live/a '
+  python3 -IB - "$medium" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+state = Path(sys.argv[1]) / "pve-thin-client/state"
+installed = json.loads((state / "install-manifest.json").read_text())
+previous = json.loads((state / "install-manifest.previous.json").read_text())
+status = json.loads((state / "update/status.json").read_text())
+assert (installed["installed_slot"], installed["project_version"]) == ("a", "1.0")
+assert (previous["installed_slot"], previous["project_version"]) == ("b", "2.0")
+assert (status["current_slot"], status["previous_slot"]) == ("a", "b")
+assert not (state / "install-manifest.pending.json").exists()
+PY
   umount "$medium"
   echo "UPDATE_BOOT_MEDIA_OK $fs A-B-A"
 done

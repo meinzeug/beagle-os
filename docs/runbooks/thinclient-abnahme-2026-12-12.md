@@ -555,6 +555,16 @@ die vorherige Auswahl blieb lesbar. Die Testdateien für diesen
 Dateisystemtest sind klein. Die großen Kernel- und Systemdateien werden
 in den separaten Startprüfungen verwendet.
 
+Am 13. Dezember um 02:36:50 UTC führte derselbe Test auf Hetzner mit
+dem Updater aus `26676e2` zusätzlich eine echte Archivextraktion auf
+beiden Dateisystemen aus. Vor dem Aktivieren und vor dem Zurückwechseln
+wurde der jeweils andere Kernel beschädigt. Der Updater lehnte beide
+Wechsel ab und ließ Menü, Auswahl und ausstehende Bestätigung unverändert.
+Nach Wiederherstellung der Datei gelangen beide Wechsel. Der Test
+simuliert die Kernelargumente des nächsten Starts aus dem erzeugten
+GRUB-Eintrag. Nach erneutem Einhängen im Lesemodus waren die Versionen
+1.0 in A und 2.0 in B sowie beide Slot-Zuweisungen korrekt.
+
 ### Wiederaufnahme und Cache
 
 Die Übertragung eines 1 111 741 573 Bytes großen Updatepakets an die
@@ -664,3 +674,65 @@ Die Veröffentlichungslisten stimmten, die temporären Kopien waren
 entfernt. Eine tatsächliche Änderung am Skriptinhalt erzeugt weiterhin
 eine andere Prüfsumme. Dieser Hash identifiziert nur das lokale
 Testpaket.
+
+### Auf srv1 angebotene Medien nach der Korrektur des Offline-Starts
+
+Auf dem temporären CX23 in Helsinki liefen am 13. Dezember 2026 sechs
+weitere Prüfungen mit dem über HTTPS geladenen Stand `09a6bec`.
+Die Hashes der ISO und des USB-Pakets im Downloadverzeichnis waren
+`e544affc57b685e1c0f895444af8209b6b76864bbbdc7ad6e3477e5c2fb0fcaf`
+und `207634739406768f79306a1d77a3193ed2ad4f68d235af420417c4dea5b24509`.
+Die Prüfsummenliste der ISO-Livedateien hatte SHA-256
+`d61767b0974cd31f5f6bee26c3c122e75e2f01e44ee590057f92859530fdaa6b`.
+
+| Startmedium | Firmware beim ersten Start | Installation beendet (UTC) | Ergebnis des Desktoptests (UTC) |
+|---|---|---|---|
+| ISO als USB-Massenspeicher mit Shell-Profil | UEFI | 01:34:52 | UEFI von Zielplatte um 01:42:14 |
+| ISO als DVD mit PowerShell-Profil | BIOS | 01:52:35 | BIOS von Zielplatte um 01:59:56 |
+| Shell-Installer | BIOS | 02:07:22 | UEFI von Zielplatte um 02:14:42 |
+| Shell Live | UEFI | entfällt | Live vom Stick um 02:08:30 |
+| PowerShell-Installer | UEFI | 02:15:58 | BIOS von Zielplatte um 02:23:25 |
+| PowerShell Live | BIOS | entfällt | Live vom Stick um 02:25:13 |
+
+Beide ISO-Installationen liefen im Offline-Modus. Der USB-Gast hatte
+keine Netzwerkkarte, der DVD-Gast eine VirtIO-Karte. Beide kamen ohne
+fehlgeschlagenen Netzwerk-Wartedienst aus. Für jeden Kaltstart enthielt
+das neue QEMU-Gerätemodell nur noch die Zielplatte und die zum Test
+nötige Netzwerkverbindung. Bei Live-Starts blieb der simulierte Stick
+angesteckt. Der Desktoptest prüfte den Bootmodus und das Medium, X11,
+Openbox, die Netzwerkkonfiguration, die Runtime, den NetBridge-Dienst
+und die SHA-256 des ausführbaren Streaming-Clients (`a91294f11512…`).
+Die Profile zeigten auf einen getrennten Testmanager. Eine produktive
+Desktop-Sitzung war nicht Teil dieser sechs Prüfungen.
+
+Die Linux-Schreiber nutzten den simulierten USB-Wechseldatenträger
+im Linux-Kernel, PowerShell 7 auf Linux die nachgebildeten
+Windows-Laufwerksfunktionen. Der getrennte DiskPart-Test oben deckt
+den nativen Windows-Schreibpfad ab.
+
+### Unterbrochenes Update und Rückkehr zur vorherigen Installation
+
+Ausgangspunkt war eine Kopie der mit PowerShell erstellten Installation
+von Version 8.3.20. Der alte Updater brach bei langsamer Übertragung ab.
+Auf dem Testgerät lief danach der korrigierte Client aus `/run`. Ein
+absichtlich auf 480 Sekunden begrenzter Transfer brach mehrfach ab.
+Weitere Aufrufe setzten denselben Download ab 220 299 264, 699 383 808
+und 1 077 313 536 Bytes fort. Das vollständige Archiv mit 1 111 741 573
+Bytes hatte SHA-256
+`e7d9bbda9b26494706b39bc912b183b97cbf98617eaf3ad1eb65873f6e5a8e25`.
+
+Der Start von Slot B bestätigte Version 8.3.21 unter UEFI. Beide
+Kennzeichen für einen ausstehenden Neustart oder eine Bestätigung waren
+danach aus. Der Rückweg startete Slot A unter BIOS bis zum Desktop.
+Dessen ältere Windows-Installation meldete `unknown` als Version und
+zeigte als vorherigen Slot fälschlich erneut A an. Zwei Aufrufe des
+reparierten `confirm-boot` auf demselben Testgerät erkannten A mit
+8.3.20 und B mit 8.3.21. Die gesicherte Fassung blieb bytegleich.
+
+Der anschließende Regressionstest reproduzierte 16 Fehlerfälle. Seit
+`26676e2` muss der ausgewählte Slot zum Manifest passen. Der Updater
+prüft Kernel, Initramfs und SquashFS vor dem Aktivieren und vor einem
+Rollback. Der erste Wechsel eines Live-Sticks erhält ein Manifest für
+die ursprünglichen Dateien. Sobald ein neuer Download den inaktiven
+Slot ersetzt, kann die alte Rücksprungversion nicht mehr ausgewählt
+werden. Alle 263 betroffenen USB-, Thinclient- und Update-Tests bestanden.
