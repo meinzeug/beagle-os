@@ -97,3 +97,66 @@ def test_multiple_transfers(tmp_path):
     assert svc.get_current_node("s-001") == "node-3"
     s = svc.get_session("s-001")
     assert len(s["transfers"]) == 2
+    assert [c["source_node"] for c in s["checkpoints"]] == ["node-1", "node-2"]
+
+
+def test_checkpoint_failure_records_failed_handover(tmp_path):
+    def failing_save(vmid, path):
+        raise RuntimeError("disk full")
+
+    audits = []
+    svc = make_svc(tmp_path, save_vm_state=failing_save, audit_event=lambda *a: audits.append(a))
+    register(svc)
+    with pytest.raises(RuntimeError, match="Checkpoint failed"):
+        svc.transfer_session("s-001", "node-2")
+    assert svc.get_current_node("s-001") == "node-1"
+    events = svc.list_handover_events(status="failed")
+    assert len(events) == 1 and events[0]["target_node"] == "node-2"
+    assert svc.get_session("s-001")["transfers"][-1]["status"] == "failed"
+    assert audits[-1] == ("session_handover_failed", "error")
+
+
+def test_ended_session_cannot_be_transferred(tmp_path):
+    svc = make_svc(tmp_path)
+    register(svc)
+    svc.end_session("s-001")
+    with pytest.raises(ValueError, match="active"):
+        svc.transfer_session("s-001", "node-2")
+    assert svc.get_current_node("s-001") == "node-1"
+
+
+def test_release_and_reassignment_while_in_flight_do_not_restore_previous_lease(tmp_path):
+    worker = make_svc(tmp_path)
+    restored = []
+
+    def reassign(*_):
+        worker.end_session("s-001")
+        # The pool can hand out the same composite ID in the same second.
+        register(worker)
+
+    broker = make_svc(tmp_path, transfer_checkpoint=reassign, restore_vm_state=lambda *args: restored.append(args))
+    register(broker)
+    assert broker.transfer_session("s-001", "node-2").status == "failed"
+    assert restored == []
+    current = worker.get_session("s-001")
+    assert current["current_node"] == "node-1"
+    assert current["transfers"] == current["checkpoints"] == []
+    assert len(worker.list_handover_events(status="failed")) == 1
+
+
+def test_unrelated_registration_survives_provider_calls(tmp_path):
+    writer = make_svc(tmp_path)
+    broker = make_svc(tmp_path, save_vm_state=lambda *_: register(writer, "s-002"),
+                      restore_vm_state=lambda *_: register(writer, "s-003"))
+    register(broker)
+    assert broker.transfer_session("s-001", "node-2").status == "completed"
+    assert {s["session_id"] for s in writer.list_sessions()} == {"s-001", "s-002", "s-003"}
+
+
+def test_checkpoint_only_uses_a_single_filename(tmp_path):
+    calls = []
+    broker = make_svc(tmp_path, save_vm_state=lambda *a: calls.append(a))
+    register(broker, "outside/directory")
+    with pytest.raises(ValueError, match="Invalid session ID"):
+        broker.checkpoint_session("outside/directory")
+    assert not calls

@@ -408,6 +408,36 @@ def test_session_current_blocks_direct_access_when_pool_requires_vpn() -> None:
     assert "vpn_required" in response["payload"]["error"]
 
 
+def test_session_current_only_accepts_the_bound_vm() -> None:
+    service = _service()
+    for identity, query in [
+        ({"vmid": 101}, {"vmid": ["100"]}),
+        ({"vmid": 101}, {"session_id": ["pool-a:100"]}),
+        ({}, {"vmid": ["100"]}),
+        ({"vmid": "invalid"}, {"session_id": ["pool-a:100"]}),
+    ]:
+        response = service.route_get("/api/v1/session/current", endpoint_identity=identity, query=query)
+        assert int(response["status"]) in (403, 404)
+        assert "stream_host" not in response["payload"]
+
+
+def test_session_current_does_not_replace_an_unknown_lease_with_direct_access(tmp_path) -> None:
+    from session_manager import SessionManagerService
+
+    service = _service(network_mode="vpn_required")
+    manager = SessionManagerService(state_file=tmp_path / "sessions", checkpoint_dir=tmp_path / "checkpoints")
+    service._session_manager = manager
+    identity = {"vmid": 100, "node": "beagle-0"}
+    path = "/api/v1/session/current"
+    direct = service.route_get(path, endpoint_identity=identity, query={})
+    assert direct["payload"]["session_id"] == "vm:100"
+    manager.register_session(session_id="pool-a:100", pool_id="pool-a", vm_id=100, user_id="alice", node_id="beagle-0")
+    for sid, expected in [("expired", 404), ("vm:100", 403), ("pool-a:100", 403)]:
+        response = service.route_get(path, endpoint_identity=identity, query={"session_id": [sid]})
+        assert int(response["status"]) == expected
+        assert "stream_host" not in response["payload"]
+
+
 def test_session_current_allows_when_pool_requires_vpn_and_wireguard_is_active() -> None:
     service = _service(network_mode="vpn_required")
     service.route_post(

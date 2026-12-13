@@ -108,6 +108,21 @@ def test_find_active_session_by_vmid(tmp_path):
     assert session["session_id"] == "s-001"
 
 
+def test_explicit_session_must_match_vm_and_user(tmp_path):
+    svc = make_svc(tmp_path)
+    register(svc)
+    assert svc.find_active_session(session_id="s-001", vm_id=101) is None
+    assert svc.find_active_session(session_id="s-001", user_id="bob") is None
+    assert svc.find_active_session(session_id="s-001", vm_id=100, user_id="alice")
+
+
+def test_location_read_reflects_separate_broker_writer(tmp_path):
+    reader = make_svc(tmp_path)
+    register(reader)
+    make_svc(tmp_path).transfer_session("s-001", "node-2")
+    assert reader.get_current_node("s-001") == "node-2"
+
+
 def test_end_session(tmp_path):
     svc = make_svc(tmp_path)
     register(svc)

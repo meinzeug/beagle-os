@@ -5,6 +5,8 @@ GoEnterprise Plan 06, Schritte 1 + 2 + 3
 from __future__ import annotations
 
 import ipaddress
+import uuid
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -85,8 +87,6 @@ class SessionManagerService:
         self._audit_event = audit_event
         self._slow_handover_threshold_seconds = max(0.0, float(slow_handover_threshold_seconds or 0.0))
         self._session_repo: SessionRepository | None = session_repository
-        self._state = {}
-        self._refresh_state()
 
     # ------------------------------------------------------------------
     # Session registration
@@ -102,7 +102,6 @@ class SessionManagerService:
         node_id: str,
     ) -> dict[str, Any]:
         """Register a new active session so it can be checkpointed/transferred."""
-        self._refresh_state()
         geo_routing = None
         if self._user_geo_resolver is not None:
             try:
@@ -113,6 +112,8 @@ class SessionManagerService:
                 geo_routing = None
         entry = {
             "session_id": session_id,
+            # A pool reuses its session ID after release, even within a second.
+            "lease_id": uuid.uuid4().hex,
             "pool_id": pool_id,
             "vm_id": vm_id,
             "user_id": user_id,
@@ -124,17 +125,15 @@ class SessionManagerService:
         }
         if geo_routing:
             entry["session_geo_routing"] = geo_routing
-        self._state["sessions"][session_id] = entry
-        self._save()
+        self._update(lambda state: state["sessions"].update({session_id: entry}))
         return entry
 
     def get_session(self, session_id: str) -> dict[str, Any] | None:
-        self._refresh_state()
-        return self._state["sessions"].get(session_id)
+        return self._load()["sessions"].get(session_id)
 
     def get_current_node(self, session_id: str) -> str:
         """Return current node for a session (for client redirect after transfer)."""
-        s = self._state["sessions"].get(session_id)
+        s = self.get_session(session_id)
         if not s:
             raise KeyError(f"Session {session_id!r} not found")
         return str(s.get("current_node", ""))
@@ -146,16 +145,13 @@ class SessionManagerService:
         vm_id: int = 0,
         user_id: str = "",
     ) -> dict[str, Any] | None:
-        self._refresh_state()
         session_key = str(session_id or "").strip()
         user_key = str(user_id or "").strip()
         vmid = int(vm_id or 0)
-        if session_key:
-            session = self.get_session(session_key)
-            if session and str(session.get("status") or "") == "active":
-                return session
-            return None
-        for session in self._state["sessions"].values():
+        sessions = self._load()["sessions"]
+        for key, session in sessions.items():
+            if session_key and key != session_key:
+                continue
             if str(session.get("status") or "") != "active":
                 continue
             if vmid > 0 and int(session.get("vm_id") or 0) != vmid:
@@ -166,16 +162,18 @@ class SessionManagerService:
         return None
 
     def set_session_geo_routing(self, session_id: str, geo_routing: dict[str, Any] | None) -> dict[str, Any]:
-        self._refresh_state()
-        session = self._state["sessions"].get(str(session_id or "").strip())
-        if not isinstance(session, dict):
-            raise KeyError(f"Session {session_id!r} not found")
-        if isinstance(geo_routing, dict) and geo_routing:
-            session["session_geo_routing"] = geo_routing
-        else:
-            session.pop("session_geo_routing", None)
-        self._save()
-        return session
+        key = str(session_id or "").strip()
+
+        def change(state):
+            session = state["sessions"].get(key)
+            if not isinstance(session, dict):
+                raise KeyError(f"Session {session_id!r} not found")
+            if isinstance(geo_routing, dict) and geo_routing:
+                session["session_geo_routing"] = geo_routing
+            else:
+                session.pop("session_geo_routing", None)
+
+        return self._update(change)["sessions"][key]
 
     # ------------------------------------------------------------------
     # Checkpoint (Plan 06, Schritt 1)
@@ -186,11 +184,28 @@ class SessionManagerService:
         Save VM state to disk (virsh managedsave equivalent).
         Requires save_vm_state injectable.
         """
-        self._refresh_state()
-        s = self._state["sessions"].get(session_id)
-        if not s:
-            raise KeyError(f"Session {session_id!r} not found")
+        return self._checkpoint(self._active_session(session_id))
 
+    def _active_session(self, session_id: str) -> dict[str, Any]:
+        session = self.get_session(session_id)
+        if not session:
+            raise KeyError(f"Session {session_id!r} not found")
+        if session.get("status") != "active":
+            raise ValueError(f"Session {session_id!r} is not active")
+        return session
+
+    @staticmethod
+    def _same_lease(current, expected) -> bool:
+        fields = ("lease_id", "started_at", "vm_id", "pool_id", "user_id", "current_node")
+        return bool(
+            current and current.get("status") == "active"
+            and all(current.get(key) == expected.get(key) for key in fields)
+        )
+
+    def _checkpoint(self, s: dict[str, Any]) -> SessionCheckpoint:
+        session_id = s["session_id"]
+        if not session_id or Path(session_id).name != session_id or session_id in (".", ".."):
+            raise ValueError("Invalid session ID for checkpoint")
         checkpoint_path = str(self._ckpt_dir / f"{session_id}.checkpoint")
         ckpt = SessionCheckpoint(
             session_id=session_id,
@@ -212,9 +227,14 @@ class SessionManagerService:
             # No provider: mark ready (used in tests / offline mode)
             ckpt = SessionCheckpoint(**{**asdict(ckpt), "status": "ready"})
 
-        s["checkpoints"].append(asdict(ckpt))
-        s["last_checkpoint"] = asdict(ckpt)
-        self._save()
+        def record(state):
+            current = state["sessions"].get(session_id)
+            if not self._same_lease(current, s):
+                raise RuntimeError("Session changed during checkpoint")
+            current.setdefault("checkpoints", []).append(asdict(ckpt))
+            current["last_checkpoint"] = asdict(ckpt)
+
+        self._update(record)
         return ckpt
 
     # ------------------------------------------------------------------
@@ -222,126 +242,98 @@ class SessionManagerService:
     # ------------------------------------------------------------------
 
     def transfer_session(self, session_id: str, target_node: str) -> SessionTransfer:
-        """
-        Transfer a checkpointed session to target_node and restore it there.
-        Steps:
-        1. Checkpoint the session (if not already done)
-        2. Transfer checkpoint file to target node
-        3. Restore VM on target node
-        4. Update session's current_node
-        """
-        self._refresh_state()
-        s = self._state["sessions"].get(session_id)
-        if not s:
-            raise KeyError(f"Session {session_id!r} not found")
+        """Transfer a session checkpoint, then publish the new location."""
+        session = self._active_session(session_id)
+        target_node = str(target_node or "").strip()
+        if not target_node:
+            raise ValueError("A target node is required")
         started_ts = self._monotonic()
-        self._record_handover_event(
-            {
-                "session_id": session_id,
-                "pool_id": str(s.get("pool_id") or ""),
-                "user_id": str(s.get("user_id") or ""),
-                "source_node": str(s.get("current_node") or ""),
-                "target_node": str(target_node or ""),
-                "status": "started",
-                "started_at": self._utcnow(),
-            }
-        )
-        self._save()
-        self._emit_audit("session_handover_started", "success")
-
-        # Ensure we have a ready checkpoint
-        last_ckpt = s.get("last_checkpoint")
-        if not last_ckpt or last_ckpt.get("status") != "ready":
-            ckpt = self.checkpoint_session(session_id)
-            if ckpt.status != "ready":
-                raise RuntimeError(f"Checkpoint failed for session {session_id!r}")
-            last_ckpt = asdict(ckpt)
-        self._refresh_state()
-        s = self._state["sessions"].get(session_id)
-        if not isinstance(s, dict):
-            raise KeyError(f"Session {session_id!r} not found")
-
-        source_node = str(s.get("current_node", ""))
-        src_path = last_ckpt["checkpoint_path"]
-        dst_path = src_path  # same path on target node
-
         transfer = SessionTransfer(
             session_id=session_id,
-            source_node=source_node,
+            source_node=str(session.get("current_node") or ""),
             target_node=target_node,
-            checkpoint_path=src_path,
+            checkpoint_path="",
             started_at=self._utcnow(),
         )
+        event = {
+            "session_id": session_id,
+            "pool_id": str(session.get("pool_id") or ""),
+            "user_id": str(session.get("user_id") or ""),
+            "source_node": transfer.source_node,
+            "target_node": target_node,
+            "started_at": transfer.started_at,
+        }
 
+        def start(state):
+            if not self._same_lease(state["sessions"].get(session_id), session):
+                raise RuntimeError("Session changed before handover")
+            state["handover_events"].append({**event, "status": "started"})
+
+        self._update(start)
+        self._emit_audit("session_handover_started", "success")
+
+        checkpoint_error = None
         try:
-            if self._transfer_checkpoint:
-                self._transfer_checkpoint(src_path, target_node, dst_path)
-            if self._restore_vm_state:
-                self._restore_vm_state(int(s.get("vm_id", 0)), dst_path)
-            duration_seconds = max(0.0, self._monotonic() - started_ts)
-            transfer = SessionTransfer(
-                **{**asdict(transfer),
-                   "status": "completed",
-                   "completed_at": self._utcnow(),
-                   "duration_seconds": duration_seconds}
-            )
-            s["current_node"] = target_node
-            self._record_handover_event(
-                {
-                    "session_id": session_id,
-                    "pool_id": str(s.get("pool_id") or ""),
-                    "user_id": str(s.get("user_id") or ""),
-                    "source_node": source_node,
-                    "target_node": str(target_node or ""),
-                    "status": "completed",
-                    "started_at": transfer.started_at,
-                    "completed_at": transfer.completed_at,
-                    "duration_seconds": duration_seconds,
-                }
-            )
-            self._emit_audit("session_handover_completed", "success")
-            if self._slow_handover_threshold_seconds > 0 and duration_seconds > self._slow_handover_threshold_seconds:
-                self._record_handover_alert(
-                    {
-                        "session_id": session_id,
-                        "user_id": str(s.get("user_id") or ""),
-                        "severity": "warning",
-                        "metric": "handover_duration_seconds",
-                        "threshold": self._slow_handover_threshold_seconds,
-                        "current_value": duration_seconds,
-                        "message": (
-                            f"session {session_id} handover took {duration_seconds:.2f}s"
-                            f" > {self._slow_handover_threshold_seconds:.2f}s"
-                        ),
-                        "fired_at": self._utcnow(),
-                    }
-                )
-        except Exception as e:
-            duration_seconds = max(0.0, self._monotonic() - started_ts)
-            transfer = SessionTransfer(
-                **{**asdict(transfer),
-                   "status": "failed",
-                   "error": str(e),
-                   "duration_seconds": duration_seconds}
-            )
-            self._record_handover_event(
-                {
-                    "session_id": session_id,
-                    "pool_id": str(s.get("pool_id") or ""),
-                    "user_id": str(s.get("user_id") or ""),
-                    "source_node": source_node,
-                    "target_node": str(target_node or ""),
-                    "status": "failed",
-                    "started_at": transfer.started_at,
-                    "completed_at": self._utcnow(),
-                    "duration_seconds": duration_seconds,
-                    "error": str(e),
-                }
-            )
-            self._emit_audit("session_handover_failed", "error")
+            checkpoint = session.get("last_checkpoint") or {}
+            if checkpoint.get("status") != "ready" or checkpoint.get("source_node") != transfer.source_node:
+                checkpoint = asdict(self._checkpoint(session))
+            if checkpoint["status"] != "ready":
+                raise RuntimeError(f"Checkpoint failed for session {session_id!r}")
+            transfer.checkpoint_path = checkpoint["checkpoint_path"]
+        except Exception as exc:
+            checkpoint_error = exc
+            transfer.status = "failed"
+            transfer.error = str(exc)
 
-        s["transfers"].append(asdict(transfer))
-        self._save()
+        if checkpoint_error is None:
+            try:
+                path = transfer.checkpoint_path
+                if self._transfer_checkpoint:
+                    self._transfer_checkpoint(path, target_node, path)
+                if self._restore_vm_state:
+                    if not self._same_lease(self.get_session(session_id), session):
+                        raise RuntimeError("Session changed before restore")
+                    self._restore_vm_state(int(session.get("vm_id") or 0), path)
+                transfer.status = "completed"
+            except Exception as exc:
+                transfer.status = "failed"
+                transfer.error = str(exc)
+
+        transfer.duration_seconds = max(0.0, self._monotonic() - started_ts)
+        transfer.completed_at = self._utcnow()
+
+        def finish(state):
+            current = state["sessions"].get(session_id)
+            same_lease = self._same_lease(current, session)
+            if not same_lease:
+                transfer.status = "failed"
+                transfer.error = "Session changed during handover"
+            else:
+                current.pop("last_checkpoint", None)
+                current.setdefault("transfers", []).append(asdict(transfer))
+                if transfer.status == "completed":
+                    current["current_node"] = target_node
+            state["handover_events"].append({
+                **event, "status": transfer.status, "completed_at": transfer.completed_at,
+                "duration_seconds": transfer.duration_seconds, "error": transfer.error,
+            })
+            threshold = self._slow_handover_threshold_seconds
+            if transfer.status == "completed" and 0 < threshold < transfer.duration_seconds:
+                state["handover_alerts"].append({
+                    "session_id": session_id,
+                    "user_id": event["user_id"],
+                    "severity": "warning",
+                    "metric": "handover_duration_seconds",
+                    "threshold": threshold,
+                    "current_value": transfer.duration_seconds,
+                    "message": f"session {session_id} handover took {transfer.duration_seconds:.2f}s > {threshold:.2f}s",
+                    "fired_at": transfer.completed_at,
+                })
+
+        self._update(finish)
+        self._emit_audit(f"session_handover_{transfer.status}", "success" if transfer.status == "completed" else "error")
+        if checkpoint_error is not None:
+            raise checkpoint_error
         return transfer
 
     # ------------------------------------------------------------------
@@ -349,18 +341,17 @@ class SessionManagerService:
     # ------------------------------------------------------------------
 
     def end_session(self, session_id: str) -> dict[str, Any]:
-        self._refresh_state()
-        s = self._state["sessions"].get(session_id)
-        if not s:
-            raise KeyError(f"Session {session_id!r} not found")
-        s["status"] = "ended"
-        s["ended_at"] = self._utcnow()
-        self._save()
-        return s
+        def end(state):
+            session = state["sessions"].get(session_id)
+            if not session:
+                raise KeyError(f"Session {session_id!r} not found")
+            session.update(status="ended", ended_at=self._utcnow())
+            session.pop("last_checkpoint", None)
+
+        return self._update(end)["sessions"][session_id]
 
     def list_sessions(self, status: str | None = None) -> list[dict[str, Any]]:
-        self._refresh_state()
-        sessions = list(self._state["sessions"].values())
+        sessions = list(self._load()["sessions"].values())
         if status:
             sessions = [s for s in sessions if s.get("status") == status]
         return sessions
@@ -376,8 +367,7 @@ class SessionManagerService:
         session_key = str(session_id or "").strip()
         user_key = str(user_id or "").strip()
         status_key = str(status or "").strip().lower()
-        self._refresh_state()
-        items = list(self._state.get("handover_events") or [])
+        items = self._load()["handover_events"]
         result: list[dict[str, Any]] = []
         for item in items:
             if not isinstance(item, dict):
@@ -397,8 +387,7 @@ class SessionManagerService:
     def list_handover_alerts(self, *, session_id: str = "", user_id: str = "") -> list[dict[str, Any]]:
         session_key = str(session_id or "").strip()
         user_key = str(user_id or "").strip()
-        self._refresh_state()
-        items = list(self._state.get("handover_alerts") or [])
+        items = self._load()["handover_alerts"]
         result: list[dict[str, Any]] = []
         for item in items:
             if not isinstance(item, dict):
@@ -462,42 +451,37 @@ class SessionManagerService:
     # Internals
     # ------------------------------------------------------------------
 
-    def _save(self) -> None:
+    def _load(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
+        if state is None:
+            state = self._store.load()
+        sessions = state.setdefault("sessions", {})
+        state.setdefault("handover_events", [])
+        state.setdefault("handover_alerts", [])
         if self._session_repo is not None:
-            for session_dict in self._state.get("sessions", {}).values():
-                try:
-                    self._session_repo.save(session_dict)
-                except Exception:  # pragma: no cover
-                    pass
-            # Remove sessions deleted from in-memory state from the repository
-            repo_ids = {s["session_id"] for s in self._session_repo.list()}
-            mem_ids = set(self._state.get("sessions", {}).keys())
-            for stale_id in repo_ids - mem_ids:
-                try:
-                    self._session_repo.delete(stale_id)
-                except Exception:  # pragma: no cover
-                    pass
-        self._store.save(self._state)
+            for row in self._session_repo.list():
+                sid = row.get("session_id")
+                if sid and sid not in sessions:
+                    row.setdefault("vm_id", row.get("vmid"))
+                    row.setdefault("current_node", row.get("node_id", ""))
+                    sessions[sid] = row
+        return state
 
-    def _refresh_state(self) -> None:
-        self._state = self._store.load()
-        self._state.setdefault("sessions", {})
-        self._state.setdefault("handover_events", [])
-        self._state.setdefault("handover_alerts", [])
-        if self._session_repo is not None:
-            # Overlay sessions from SQLite repository (authoritative when repo is set)
-            for session_dict in self._session_repo.list():
-                sid = session_dict.get("session_id")
-                if sid:
-                    self._state["sessions"].setdefault(sid, session_dict)
+    def _update(self, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        # HTTP workers and the migration listener can run in separate
+        # processes. Never write back a snapshot taken before a provider call.
+        def apply(state):
+            self._load(state)
+            before = deepcopy(state["sessions"]) if self._session_repo is not None else {}
+            change(state)
+            if self._session_repo is not None:
+                for sid, session in state["sessions"].items():
+                    if before.get(sid) == session:
+                        continue
+                    self._session_repo.save({
+                        **session, "node_id": session.get("current_node"), "vmid": session.get("vm_id")
+                    })
 
-    def _record_handover_event(self, event: dict[str, Any]) -> None:
-        self._state.setdefault("handover_events", [])
-        self._state["handover_events"].append(event)
-
-    def _record_handover_alert(self, alert: dict[str, Any]) -> None:
-        self._state.setdefault("handover_alerts", [])
-        self._state["handover_alerts"].append(alert)
+        return self._store.update(apply)
 
     def _emit_audit(self, event_type: str, outcome: str) -> None:
         if self._audit_event is None:

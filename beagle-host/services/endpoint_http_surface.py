@@ -279,19 +279,27 @@ class EndpointHttpSurfaceService:
             session_id = str((query.get("session_id") or [""])[0] or "").strip()
             vmid_text = str((query.get("vmid") or [""])[0] or "").strip()
             try:
-                vmid = int(vmid_text or identity.get("vmid") or 0)
+                vmid = int(identity.get("vmid") or 0)
             except (TypeError, ValueError):
                 vmid = 0
-            if not session_id and vmid <= 0:
-                return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "session_id or vmid is required"})
+            if vmid <= 0 or (vmid_text and vmid_text != str(vmid)):
+                return self._json_response(HTTPStatus.FORBIDDEN, {"ok": False, "error": "endpoint scope mismatch"})
 
-            session = self._session_manager.find_active_session(session_id=session_id, vm_id=vmid)
-            if session is None and vmid > 0:
+            # A direct desktop ID is an alias for the bound VM. Resolve a
+            # current pool lease first so a cached ID cannot skip its policy.
+            requested_lease = "" if session_id == f"vm:{vmid}" else session_id
+            session = self._session_manager.find_active_session(session_id=requested_lease, vm_id=vmid)
+            if session is not None and (
+                str(session.get("vm_id") or "") != str(vmid)
+                or (requested_lease and session.get("session_id") != requested_lease)
+            ):
+                return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "session not found"})
+            if session is None and not requested_lease:
                 vm = self._find_vm(vmid)
                 if vm is None:
                     return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "session not found"})
                 session = {
-                    "session_id": session_id or f"vm:{vmid}",
+                    "session_id": f"vm:{vmid}",
                     "pool_id": "",
                     "vm_id": vmid,
                     "user_id": str(identity.get("hostname", "") or ""),
