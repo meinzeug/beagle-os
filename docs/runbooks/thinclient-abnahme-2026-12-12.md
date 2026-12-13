@@ -211,8 +211,21 @@ beschreibbares `TMPDIR` mitgeben. Auf dem 4-GiB-Testhost füllten zwei
 parallele Installationen das 1,9 GiB große RAM-Dateisystem unter `/tmp`.
 QEMU hielt beide Gäste mit dem Fehler `nospace` an.
 
-Der Test bestätigt ausschließlich `/dev/vda`. Im zweiten
-QEMU-Prozess fehlt der USB-Speicher. Der separate Netzwerk-Namespace
+Ohne zusätzliche Optionen verwendet der Test einen xHCI-Controller
+und eine neue VirtIO-Platte. Mit `--usb-controller ehci` arbeitet der
+Stick an USB 2.0. Der Installer unterstützt zusätzlich `--disk-bus sata`
+oder `--disk-bus nvme`. Für jeden Lauf erzeugt das Testprogramm die
+Zieldatei selbst. Die Auswahl eines vorhandenen Ziellaufwerks ist
+ausgeschlossen. Vor der Bestätigung muss die Konsole genau einmal das
+zum Modell passende Ziel nennen.
+
+| Option | Zulässiges Ziel im Gast | Laufzeit nach Kaltstart |
+|---|---|---|
+| `--disk-bus virtio` | `/dev/vda` | `/dev/vda2` (ext4) |
+| `--disk-bus sata` | `/dev/sda` | `/dev/sda2` (ext4) |
+| `--disk-bus nvme` | `/dev/nvme0n1` | `/dev/nvme0n1p2` (ext4) |
+
+Im zweiten QEMU-Prozess fehlt der USB-Speicher. Der separate Netzwerk-Namespace
 enthält nur Loopback. QEMU stellt DHCP und eine Standardroute bereit.
 `BEAGLE_USB_DESKTOP_OK` setzt den richtigen Bootmodus, das erwartete
 Dateisystem, eine DHCP-Adresse mit Standardroute, die aktive Laufzeit,
@@ -1048,3 +1061,198 @@ Laufzeitfehler oder eine Rollback-Empfehlung aus. Zusätzlich bestand
 der SSH-Prüfbefehl des USB-Testskripts als Benutzer `thinclient` auf
 beiden Live-Systemen. Damit ist der Start bis zum Desktop belegt.
 Die Bildübertragung zu einem echten Stream-Ziel ist ein eigener Test.
+
+### Auf srv1 angebotene Zwischenfassung `da1d850`
+
+Der Lauf auf srv1 endete am 13. Dezember 2026 um 06:31:18 UTC.
+Das per HTTPS gelesene Archiv enthielt dasselbe Manifest und dieselben
+drei Live-Dateien wie der Host. Die Thinclient-ISO hatte 1 413 222 400
+Bytes mit SHA-256 `2770575ac61b2f4292fa5f956eeb31f1210b43090ba26448cc2a13479d95d4a0`,
+das USB-Archiv 1 441 723 006 Bytes mit SHA-256
+`172c583da2107e3215a5db635095b3f909ab5a9f1ef9054598837ec6689e02bc`.
+Der Client im SquashFS war noch `a91294f11512`.
+
+Auf dem Hetzner-Host lasen die Shell-Skripte die frisch geschriebenen
+Sticks um 06:37:10 und 06:40:30 UTC erfolgreich zurück. Zusätzlich
+durchliefen die Windows-Skripte unter PowerShell 7 auf Linux die
+Dateiauswahl und Vorbereitung des Sticks. Ein FAT32-Testmedium mit
+den erzeugten Dateien und dem GRUB-Bootcode bestand die Leseprüfung
+um 06:40:52 und 06:41:22 UTC. Der gesonderte DiskPart-Test für
+den neuen Stand folgt im nächsten Abschnitt.
+
+| Installationsmedium | Firmware am Stick | Installation beendet | Kaltstart ohne Stick | Desktop erreicht | Version im Manifest |
+|---|---|---|---|---|---|
+| Linux | UEFI | 07:06:12 | 07:06:25 BIOS | 07:15:07 | 8.3.20 |
+| PowerShell 7 und FAT32 | BIOS | 07:06:28 | 07:06:41 UEFI | 07:15:22 | `unknown` |
+
+Beide Zielplatten starteten von `/dev/vda2` mit ext4. Beide Systeme
+meldeten sich beim Testmanager an (HTTP 201) und synchronisierten ihre
+Gerätedaten (HTTP 200). Der Windows-Pfad bestand die Versionsprüfung
+dieser Zwischenfassung nicht. In `/etc/beagle-os/build-info` stand
+8.3.20, im Installationsmanifest und im Updater jeweils `unknown`.
+Das installierte `install_payload_assets.sh` mit SHA-256-Präfix
+`a333aa56d2fa` entsprach exakt `da1d850`. Bei gebündelten Dateien ohne
+USB-Manifest fehlte dort die Abfrage der Build-Version. Der bereits
+in `26676e2` korrigierte Installer und die Kontrolle mit `--verify-health`
+decken diesen Fall ab.
+
+Die Live-Sticks dieser Veröffentlichung starteten mit BIOS (Linux,
+07:22:34 UTC) und UEFI (PowerShell 7, 07:23:21 UTC) von `/dev/sda1`.
+Beide meldeten 8.3.20 im Build, einen erreichbaren Desktop mit Openbox,
+erfolgreiche Registrierung (HTTP 201) und Abgleich (HTTP 200). Die
+Installation auf der zweiten Platte und das zugehörige Manifest sind
+bei einem Live-Start kein Bestandteil der Prüfung.
+
+### Gemeinsamer Stand für ISO und USB-Skripte auf `main`
+
+Der [Build von `30d619d`](https://github.com/meinzeug/beagle-os/actions/runs/49077193204)
+erzeugte Version 8.3.20 mit dem korrigierten Installer, dem neuen
+Updater und dem Client `c74c67da3a57`. Der Hetzner-Host validierte den
+SHA-256-Wert des vollständigen CI-Archivs (`036cab08e5de…`, 5 309 640 294
+Bytes). Die drei extrahierten Live-Dateien der ISO stimmten byteweise
+mit dem Verzeichnis `live` überein. GRUB-BIOS, EFI-Loader und dreizehn
+Programme und Skripte im SquashFS stimmten mit ihren Referenzen überein.
+
+| Datei oder Medium | SHA-256 |
+|---|---|
+| Thinclient-ISO, 1 073 700 864 Bytes | `f34d44a64d2bc8d2aa119835ae791eb16c0f483d7cfeab98032aeb3b62cbabd1` |
+| Manifest der Live-Dateien | `6832ebf1a9ed6f28ffdee06ecc62839eca79c778223ee1fe34c7ecd40d7ab723` |
+| Auf dem Testhost gepacktes USB-Archiv | `04dfe565b58c0f2b4922be70c97a5063a758d279c2a20fcd2c5534beb0d58f25` |
+| Windows-VHD, Installation | `ce8802a49c10cdb9b6737280a2be1ffdb59d93d29c3507c543c8e62c78add819` |
+| Windows-VHD, Live | `c7edae6ede5222412afb1ee94f09966c315e00131c533621683ab59d39b9d596` |
+
+Neben dem Windows-Test im Hauptlauf erzeugte ein
+[isolierter Windows-Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49078564744)
+mit Windows PowerShell und DiskPart zwei VHDs. Die beiden
+verschlüsselt übertragenen Abbilder bestanden auf Hetzner die Prüfung
+der VHD-Prüfsummen, der FAT-Struktur, der Bootdateien und des
+jeweiligen Profils. Das Transferarchiv, der Testbranch und der
+Entschlüsselungsschlüssel wurden entfernt. Die beiden Linux-Skripte
+schrieben je ein simuliertes 8-GiB-Wechselmedium und bestanden den
+Lesevergleich nach dem Neuanschluss um 07:07:55 UTC (Live) und
+07:09:42 UTC (Installation).
+
+Die ISO wurde auf Hetzner in zwei gesonderten Gästen ohne Netzwerk
+installiert. Jeder erhielt ein zweites FAT-Medium mit dem passenden
+VM-Profil. Der Neustart erfolgte jeweils in einem neuen QEMU-Prozess
+mit der Zielplatte und Netzwerkkarte, ohne ISO oder Profilmedium.
+
+| ISO als | Profil | Firmware | Start UTC | Installation fertig | Erster Start der Platte | Desktop bestätigt | Laufzeit geprüft |
+|---|---|---|---|---|---|---|---|
+| USB-Massenspeicher | `.sh` | UEFI | 07:23:13 | 07:31:16 | 07:31:25 | 07:38:01 | 07:40:22 |
+| DVD | `.ps1` | BIOS | 07:23:34 | 07:31:11 | 07:31:20 | 07:38:50 | 07:40:29 |
+
+Beide Zielplatten lieferten `/dev/vda2` (ext4), Slot `a` und 8.3.20 in
+Build, Installationsmanifest und Updater. Der isolierte Manager zählte
+zwei Registrierungen (201), sechs Hardwareabgleiche (200) und 14
+Aktionsabfragen (200). Xorg, Openbox als `thinclient`, Autologin,
+NetBridge, Streaming-Client und Gesundheitstimer liefen. Der Updater
+meldete `current` bzw. entsprechend dem zweiten Profil `disabled`.
+Ein absichtlich unerreichbarer Sitzungsdienst verursachte jeweils
+einen Verbindungshinweis, keinen Laufzeitfehler und keine
+Rollback-Empfehlung. Auch die Gastprüfung aus `--verify-health`
+bestand in beiden Sitzungen.
+
+Die aus den Skripten erzeugten Installationssticks starteten mit dem
+gleichen Stand. Beim Kaltstart wechselte die Firmware. Die Zielplatten
+enthielten jeweils mehr als 1,13 GB geschriebene Daten.
+
+| Skript und Werkzeug | Start am Stick | Installation beendet | Platte allein | Desktop erreicht | Versionsprüfung |
+|---|---|---|---|---|---|
+| Linux Shell | BIOS 07:40:45 | 07:47:03 | UEFI 07:47:10 | 07:53:45 | 8.3.20 um 07:54:13 |
+| Windows PowerShell und DiskPart | UEFI 07:41:00 | 07:47:05 | BIOS 07:47:11 | 07:53:50 | 8.3.20 um 07:54:14 |
+
+Beide Gäste starteten von `/dev/vda2` (ext4). Build-Information,
+`install-manifest.json` und `update/status.json` enthielten jeweils
+8.3.20. Der frühere Windows-Befund `unknown` trat beim neuen Installer
+nicht mehr auf. Beide erreichten `current`, Slot `a` ohne ausstehenden
+Neustart oder Bestätigung. Sie bestanden `--verify-health` und die
+zusätzliche Kontrolle der Zustände für den unerreichbaren Sitzungsdienst.
+Im Messfenster bis 07:53:35 UTC kamen zwei Registrierungen mit 201,
+vier Hardwareabgleiche und vier Aktionsabfragen mit 200 an.
+
+| Live-Stick | Start direkt vom Stick | Desktop bestätigt | Gastprüfung aus dem Repository |
+|---|---|---|---|
+| Linux Shell | UEFI 07:54:23 | 08:01:54 | 08:01:57 |
+| Windows PowerShell und DiskPart | BIOS 07:54:29 | 08:02:08 | 08:02:04 |
+
+Beide liefen von `/dev/sda1` (FAT32). Nach dem Anlaufen der Dienste
+bestanden die Prüfung der Desktop-Sitzung und die Versionskontrolle
+auf beiden Live-Systemen. Die ersten frühen Prüfversuche hatten noch
+kein positives Ergebnis geliefert. Die lokale Laufzeit meldete mit
+8.3.20 einen aktiven Autologin sowie beide Streaming-Programme.
+Die Dienstprotokolle enthielten zwei Registrierungen mit 201 und
+vier hardwaregebundene Abgleiche mit 200. Der Profilwert für Updates
+war unter Linux aktiv, im Windows-Live-Profil deaktiviert. Es gab
+keinen Rollback-Vorschlag.
+
+**Gegenprobe mit dem Testprogramm des Repositorys**
+
+Die unveränderten Abbilder dienten ein zweites Mal als Eingabe, jeweils
+mit umgekehrter Firmware. Die Prozesse liefen als unprivilegierter
+Testbenutzer in getrennten Netzwerk-Namespaces. Beim Installieren
+war keine Netzwerkkarte vorhanden. Erst für den Kaltstart erhielt der
+Gast eine lokale DHCP-Verbindung. Das Programm prüfte mit
+`--verify-health` sowohl die Anmeldung als auch den laufenden Desktop.
+
+| Installationsstick | Firmware am Stick | Installation beendet UTC | Platte allein | Desktop und Laufzeit bestätigt |
+|---|---|---|---|---|
+| Linux Shell | UEFI | 08:08:21 | BIOS 08:08:27 | 08:15:30 |
+| Windows PowerShell und DiskPart | BIOS | 08:08:08 | UEFI 08:08:15 | 08:14:57 |
+
+Den Linux-Live-Stick und den mit Windows PowerShell und DiskPart
+geschriebenen Live-Stick prüften wir danach zusätzlich mit
+`--usb-controller ehci`. Beide Gäste liefen ohne Zielplatte. Das
+Testprogramm bestätigte jeweils die gestartete Firmware, DHCP, Xorg,
+Openbox, den Streaming-Client und die Laufzeitprüfung.
+
+| Live-Stick | USB | Firmware | Vollständiger Test beendet UTC |
+|---|---|---|---|
+| Windows PowerShell und DiskPart | 2.0 | UEFI | 08:22:57 |
+| Linux Shell | 2.0 | BIOS | 08:23:36 |
+
+**Andere Zielplatten im Hetzner-Test**
+
+| Stick | Controller und Firmware | Platte | Installation fertig UTC | Kaltstart ohne Stick | Desktop und Laufzeit bestätigt |
+|---|---|---|---|---|---|
+| Linux Shell | USB 2.0 BIOS | SATA | 08:31:13 | 08:31:19 | 08:38:04 |
+| Windows PowerShell und DiskPart | USB 3.0 UEFI | NVMe | 08:29:40 | 08:29:46 | 08:36:16 |
+
+**Veröffentlichte Medien von srv1**
+
+Der Build `30d619d` erreichte um 08:39:03 UTC den Zustand `ok / finalize`.
+Alle vier angebotenen Skripte und der über HTTPS abgerufene USB-Download
+mit 1.441.705.208 Bytes wurden geprüft. Auf Hetzner stimmten die
+ISO-Prüfsumme `43004688a0c71df147441725220d7fbcf760c9e0ea91e614b5edfc95a66a19c5`
+und das Manifest der drei Bootdateien mit der Veröffentlichung überein.
+Die Linux-Writer schrieben und lasen Live- und Installationsstick um
+08:44:10 und 08:46:48 UTC erfolgreich zurück. Die Gegenprobe der
+PowerShell-Funktionen auf Linux mit FAT32 endete um 08:47:19 und
+08:47:40 UTC. Das war ein separater Lesevergleich. Die weiter oben
+protokollierten Windows-Starts verwendeten die mit DiskPart erstellten
+VHDs des CI-Builds desselben Commits.
+
+**ISO und separater Profilstick**
+
+Das Testprogramm kann eine unveränderte VM-Datei ohne Ausführung
+auf einen zweiten FAT32-Stick kopieren, sie erneut lesen und nach der
+Bestätigung der VM-Nummer diesen Stick über QMP entfernen. Für die
+DVD-Variante `--iso-medium dvd` verwenden. Beispiel für den isolierten
+Test mit einem Wegwerfprofil und einem zuvor geprüften ISO
+
+```bash
+sudo systemd-run --collect --wait --pipe --uid="$(id -u)" --gid="$(id -g)" \
+  -p PrivateNetwork=yes -p NoNewPrivileges=yes --working-directory="$PWD" \
+  /usr/bin/python3 -u scripts/test-thin-client-usb-boot.py iso "$PWD/beagle-os-installer-amd64.iso" \
+  --profile-writer "$PWD/pve-thin-client-usb-installer-vm-296.ps1" --iso-medium usb \
+  --firmware bios --disk-firmware uefi --disk-bus nvme --offline-install \
+  --verify-health --password-file "$HOME/test-password"
+```
+
+Auf Hetzner entfernte der Test mit dem ISO aus CI den PS1-Profilstick
+um 08:39:39 UTC und den Shell-Profilstick um 08:41:51 UTC. In beiden
+Fällen war die VM-Nummer 296 bestätigt und die Netzwerkkarte abwesend.
+Die Installation vom Hybrid-USB auf NVMe endete um 08:44:27 UTC,
+die von der DVD auf SATA um 08:46:27 UTC. Die Kaltstarts um
+08:44:34 und 08:46:34 UTC hatten jeweils nur die neue Zielplatte.
+Die Laufzeitprüfung erfolgt getrennt vom Installationsabschluss.

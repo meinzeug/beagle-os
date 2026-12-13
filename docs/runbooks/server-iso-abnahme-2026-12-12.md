@@ -619,3 +619,62 @@ laufende VM ohne beide Installationsmedien. Die API wechselte zu
   bestanden Anmeldung, Erneuerung und Abmeldung je zweimal mit 200.
   Playwright prüfte `Secure`, `HttpOnly`, `SameSite=Strict` und das
   Löschen nach Abmeldung.
+
+**Abgleich der Webzugänge**
+
+Am 13. Dezember um 08:09:21 UTC bestätigten zwei HTTPS-Anfragen ohne
+bestehende Sitzung auf srv1 den unpassenden Cookie-Pfad am Dashboard.
+Die Anpassung beschränkte sich auf den Authentifizierungsblock der
+vorgeschalteten Nginx-Instanz. Die alte Konfiguration wurde vorab
+gesichert. `nginx -t` bestand vor und nach der Anpassung. Nach dem
+Neuladen bestätigten die öffentlichen Anfragen um 08:10:24 UTC
+`/api/v1/auth` und `/beagle-api/api/v1/auth` jeweils separat mit
+`Max-Age=0`. Keine Benutzersitzung wurde beendet. VM 100 blieb aktiv.
+
+Die beiden Tests `test-login-flow-smoke.py` und
+`test-session-cookie-flags-smoke.py` liefen mit temporären Zugangsdaten
+durch denselben isolierten Testproxy gegen den frisch installierten
+Host. Alle vier Kombinationen prüften die Antwort und hoben die eigene
+Sitzung wieder auf. Die lokalen Gegenproben mit verweigertem Login,
+falschem Pfad, unvollständigen Attributen, ungültiger Laufzeit und
+fehlender Löschung wurden jeweils als Fehler erkannt. Der lokale
+Integrationstest von `01b1506` verwendete die Authentifizierungsdienste
+und Weboberfläche aus dem Repository, einen eigenen TLS-Proxy und ein
+leeres Testinventar. Chrome bestätigte Ersteinrichtung, Berechtigungen,
+leeres Inventar, Cookie und Abmeldung. Der separate HTTP-Test bestätigte
+die Übereinstimmung von Anmeldung und Benutzerprofil.
+
+**Abschluss der Installation von VM 302**
+
+Am 13. Dezember um 08:43:56 UTC meldete das Inventar
+`completed / complete`. Nach dem automatischen Neustart waren die
+beiden Bestätigungsdateien vorhanden. Plasma, NetBridge und Stream-Server
+liefen. Chrome öffnete die Konsole über das Dashboard, empfing ein Bild
+mit 1920 × 1080 und startete KCalc per Tastatur. Der Gast bestätigte
+den Prozess. VM 302 wurde über ihren Gastagenten heruntergefahren.
+
+**WireGuard beim ersten Start**
+
+Der unveränderte Host `30d619d` erreichte 40 erfolgreiche Prüfungen
+und zwei Warnungen zum Ersatzdownload. Trotzdem fehlte das Gateway.
+Bei der Installation im chroot wurde die Einrichtung übersprungen.
+Der erste reguläre Start holte nur Gastnetz, Rückrufadresse und Speicher
+nach. Die neue Prüfung meldete am 13. Dezember um 08:40:18 UTC den
+fehlenden Zugang.
+
+`1b29b0c` bereitet die Initialisierung im installierten System vor.
+Die bestehende Systemd-Unit läuft vor dem Broker und stellt bei weiteren
+Starts die Weiterleitung wieder her. Die Firewall wird beim erstmaligen
+Einrichten gemäß Installationsvorgabe angepasst. Eine explizite
+Deaktivierung bleibt erhalten.
+
+Auf dem isolierten Testhost wurde die geänderte Unit mit einer
+temporären Konfiguration geprüft. Der erste Versuch in `/run` wurde
+wegen `noexec` abgelehnt. Mit ausführbarem Testpfad unter `/opt`
+bestätigte der Prüfer um 08:43:40 UTC Identität, UDP-Port, Weiterleitung
+und NAT. Erneutes Anwenden ließ Interface-Index und Konfiguration
+unverändert. Der bereits gestartete Testmanager las die Einstellungen
+nach seinem Neustart ein. Ein kompletter ISO-Neubau mit dieser
+Änderung und der Nachweis eines frischen Streams bis zum Client
+stehen noch aus. Der zusätzliche lokale Installationsversuch mit dem
+Profil von VM 302 wurde beim Aufräumen vor dem Kaltstart beendet.
