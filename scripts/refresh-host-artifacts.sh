@@ -21,9 +21,7 @@ CURRENT_STEP="init"
 CURRENT_PROGRESS=0
 CURRENT_MESSAGE="Artifact-Refresh initialisiert ..."
 ERROR_EXCERPT=""
-CURRENT_DETAIL=""
-CURRENT_HINT=""
-CURRENT_ACTIVE_PROCESSES=""
+CURRENT_ACTIVITY=""
 STATUS_HEARTBEAT_PID=""
 
 write_status_payload() {
@@ -34,7 +32,7 @@ write_status_payload() {
   duration="$(( end_ts - START_TS ))"
 
   install -d -m 0755 "$STATUS_DIR"
-  python3 - "$REFRESH_STATUS_FILE" "$REFRESH_HISTORY_FILE" "$status" "$BUILD_VERSION" "$BUILD_COMMIT" "$START_TS" "$end_ts" "$duration" "$CURRENT_STEP" "$CURRENT_PROGRESS" "$CURRENT_MESSAGE" "$ERROR_EXCERPT" "$CURRENT_DETAIL" "$CURRENT_HINT" "$CURRENT_ACTIVE_PROCESSES" <<'PY'
+  python3 - "$REFRESH_STATUS_FILE" "$REFRESH_HISTORY_FILE" "$status" "$BUILD_VERSION" "$BUILD_COMMIT" "$START_TS" "$end_ts" "$duration" "$CURRENT_STEP" "$CURRENT_PROGRESS" "$CURRENT_MESSAGE" "$ERROR_EXCERPT" "$CURRENT_ACTIVITY" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
@@ -52,10 +50,25 @@ step = sys.argv[9]
 progress = int(sys.argv[10])
 message = sys.argv[11]
 error_excerpt = sys.argv[12]
-detail = sys.argv[13]
-hint = sys.argv[14]
-active_processes_raw = sys.argv[15]
+activity = json.loads(sys.argv[13] or "{}")
 started_at = datetime.fromtimestamp(started, timezone.utc).isoformat()
+if activity:
+    # Packaging resumes after the live build. Don't reset progress to the
+    # parent's earlier milestone or lose the phase between two subprocesses.
+    try:
+        last = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    if (isinstance(last, dict) and last.get("status") == "running"
+            and last.get("started_at") == started_at and last.get("build_commit") == build_commit):
+        if type(last.get("progress")) is int:
+            progress = max(progress, last["progress"])
+        if not activity.get("step") and isinstance(last.get("build_activity"), dict):
+            activity = {**last["build_activity"], **activity}
+    step = activity.get("step", step)
+    progress = max(progress, activity.get("progress", 0))
+    message = activity.get("label", message)
+    activity["progress"] = progress
 updated_at = datetime.fromtimestamp(ended, timezone.utc).isoformat()
 
 payload = {
@@ -74,19 +87,8 @@ if status in {"ok", "failed"}:
     payload["finished_at"] = updated_at
 if error_excerpt:
     payload["error_excerpt"] = error_excerpt
-if detail or hint or active_processes_raw:
-    payload["build_activity"] = {
-        "running": status == "running",
-        "label": step,
-        "detail": detail,
-        "hint": hint,
-        "elapsed_seconds": duration,
-        "active_processes": [
-            line.strip()[:220]
-            for line in active_processes_raw.splitlines()
-            if line.strip()
-        ][:12],
-    }
+if activity:
+    payload["build_activity"] = dict(activity, running=status == "running", elapsed_seconds=duration)
 path.write_text(json.dumps(payload, indent=2) + "\n")
 
 try:
@@ -131,75 +133,14 @@ update_refresh_step() {
   CURRENT_STEP="$1"
   CURRENT_PROGRESS="$2"
   CURRENT_MESSAGE="$3"
-  CURRENT_DETAIL=""
-  CURRENT_HINT=""
-  CURRENT_ACTIVE_PROCESSES=""
+  CURRENT_ACTIVITY=""
   write_status_payload "running"
-}
-
-detect_refresh_activity() {
-  local processes process_blob
-  processes="$(pgrep -af 'repo-auto-update|refresh-host-artifacts|prepare-host-downloads|package.sh|build-thin-client-installer|build-server-installer|build-server-installimage|/usr/lib/live/build|lb build|apt-get|dpkg|update-initramfs|mkinitramfs|mksquashfs|xorriso|grub-mkrescue|npm run dist' 2>/dev/null | grep -v 'pgrep -af' | head -12 || true)"
-  process_blob="$(printf '%s' "$processes" | tr '[:upper:]' '[:lower:]')"
-  CURRENT_ACTIVE_PROCESSES="$processes"
-  CURRENT_HINT="Die WebUI aktualisiert diesen Live-Status automatisch. Lange ISO-/SquashFS-Builds koennen 10 bis 30 Minuten dauern."
-
-  if [[ "$process_blob" == *"mksquashfs"* ]]; then
-    CURRENT_STEP="thin-client-squashfs"
-    CURRENT_PROGRESS=68
-    CURRENT_MESSAGE="Thin-Client-Root-Dateisystem wird komprimiert ..."
-    CURRENT_DETAIL="SquashFS packt das komplette Live-System. Dieser Schritt ist CPU-/IO-intensiv und kann lange ohne sichtbaren Prozent-Sprung laufen."
-  elif [[ "$process_blob" == *"xorriso"* || "$process_blob" == *"grub-mkrescue"* ]]; then
-    CURRENT_STEP="thin-client-iso"
-    CURRENT_PROGRESS=76
-    CURRENT_MESSAGE="Thin-Client-ISO wird geschrieben ..."
-    CURRENT_DETAIL="Bootloader, Kernel, Initramfs und Live-Dateisystem werden zur startfaehigen ISO zusammengebaut."
-  elif [[ "$process_blob" == *"mkinitramfs"* || "$process_blob" == *"update-initramfs"* ]]; then
-    CURRENT_STEP="thin-client-initramfs"
-    CURRENT_PROGRESS=58
-    CURRENT_MESSAGE="Boot-Image fuer den Thin Client wird vorbereitet ..."
-    CURRENT_DETAIL="Kernel- und Initramfs-Dateien werden im Live-System erzeugt."
-  elif [[ "$process_blob" == *"chroot_hooks"* ]]; then
-    CURRENT_STEP="thin-client-config"
-    CURRENT_PROGRESS=54
-    CURRENT_MESSAGE="Beagle Live-System wird konfiguriert ..."
-    CURRENT_DETAIL="Beagle-Hooks konfigurieren Runtime, Installer, Dienste und Bootverhalten im chroot."
-  elif [[ "$process_blob" == *"chroot_install-packages"* || "$process_blob" == *"apt-get"* || "$process_blob" == *"dpkg"* ]]; then
-    CURRENT_STEP="thin-client-packages"
-    CURRENT_PROGRESS=42
-    CURRENT_MESSAGE="Pakete und Treiber werden in das Live-System installiert ..."
-    CURRENT_DETAIL="Debian-Pakete, Firmware, Grafik-/Audio-Komponenten, BeagleStream-/Beagle Stream Client-Abhaengigkeiten und Installer-Tools werden installiert."
-  elif [[ "$process_blob" == *"binary_rootfs"* || "$process_blob" == *"/usr/lib/live/build/binary"* ]]; then
-    CURRENT_STEP="thin-client-binary"
-    CURRENT_PROGRESS=64
-    CURRENT_MESSAGE="Bootfaehiges Live-Image wird zusammengesetzt ..."
-    CURRENT_DETAIL="Live-build erzeugt die finalen Binary-Artefakte aus dem vorbereiteten Root-Dateisystem."
-  elif [[ "$process_blob" == *"build-thin-client-installer"* || "$process_blob" == *"/usr/lib/live/build"* ]]; then
-    CURRENT_STEP="thin-client-live-build"
-    CURRENT_PROGRESS=35
-    CURRENT_MESSAGE="Thin-Client-Live-Image wird gebaut ..."
-    CURRENT_DETAIL="Das Beagle OS Thin-Client-Image wird inklusive Bootloader, Runtime und Installer erzeugt."
-  elif [[ "$process_blob" == *"build-server-installimage"* ]]; then
-    CURRENT_STEP="server-installimage"
-    CURRENT_PROGRESS=84
-    CURRENT_MESSAGE="Server-Installimage wird gebaut ..."
-    CURRENT_DETAIL="Das Bare-Metal-Server-Installimage wird vorbereitet und paketiert."
-  elif [[ "$process_blob" == *"build-server-installer"* ]]; then
-    CURRENT_STEP="server-installer"
-    CURRENT_PROGRESS=80
-    CURRENT_MESSAGE="Server-Installer-ISO wird gebaut ..."
-    CURRENT_DETAIL="Die Beagle Server-Installer-ISO wird erzeugt."
-  elif [[ "$process_blob" == *"package.sh"* ]]; then
-    CURRENT_STEP="package"
-    CURRENT_PROGRESS=28
-    CURRENT_MESSAGE="Release-Paketierung laeuft ..."
-    CURRENT_DETAIL="Downloads, Checksummen und versionierte Artefakte werden zusammengefuehrt."
-  fi
 }
 
 refresh_status_heartbeat() {
   while true; do
-    detect_refresh_activity
+    # $$ remains the refresh parent inside this background subshell.
+    CURRENT_ACTIVITY="$(python3 "$ROOT_DIR/scripts/lib/artifact_activity.py" "$$" || true)"
     write_status_payload "running"
     sleep 10
   done
@@ -300,13 +241,14 @@ update_refresh_step "preflight" 5 "Host-Umgebung und Download-Variablen werden v
 export PVE_DCV_PROXY_SERVER_NAME="${PVE_DCV_PROXY_SERVER_NAME:-$(hostname -f 2>/dev/null || hostname)}"
 export PVE_DCV_PROXY_LISTEN_PORT="${PVE_DCV_PROXY_LISTEN_PORT:-443}"
 export PVE_DCV_DOWNLOADS_PATH="${PVE_DCV_DOWNLOADS_PATH:-/beagle-downloads}"
-export PVE_DCV_DOWNLOADS_BASE_URL="$(
+PVE_DCV_DOWNLOADS_BASE_URL="$(
   if [[ "${PVE_DCV_PROXY_LISTEN_PORT:-443}" == "443" ]]; then
     printf 'https://%s%s\n' "${PVE_DCV_PROXY_SERVER_NAME}" "${PVE_DCV_DOWNLOADS_PATH}"
   else
     printf 'https://%s:%s%s\n' "${PVE_DCV_PROXY_SERVER_NAME}" "${PVE_DCV_PROXY_LISTEN_PORT}" "${PVE_DCV_DOWNLOADS_PATH}"
   fi
 )"
+export PVE_DCV_DOWNLOADS_BASE_URL
 export BEAGLE_HOST_PROVIDER="${BEAGLE_HOST_PROVIDER:-beagle}"
 
 update_refresh_step "prepare-host-downloads" 20 "Host-Downloads, Statusdateien und Installer-Launcher werden abgeglichen ..."
