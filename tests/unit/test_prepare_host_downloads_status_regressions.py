@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -191,3 +192,45 @@ def test_rolling_payload_includes_live_medium_update_and_agent_units():
                  "beagle-update-confirm.service"):
         assert name in script
         assert script.count(name) >= 2
+
+
+def test_public_catalog_builder_needs_no_operator_credentials(tmp_path: Path) -> None:
+    script = (ROOT / "scripts" / "prepare-host-downloads.sh").read_text(encoding="utf-8")
+    start = script.index('python3 "$PREPARE_HOST_DOWNLOADS_HELPER" generate-vm-installers-metadata')
+    build_catalog = script[start:].split("\n\n", 1)[0]
+    provider = tmp_path / "fake_provider.py"
+    provider.write_text(
+        "def list_vms():\n"
+        "    return [{'vmid': 100, 'node': 'beagle-0', 'type': 'qemu'}]\n"
+        "def vm_config(node, vmid):\n"
+        "    return {'name': 'demo-100', 'description': 'beagle-stream-client-host=10.10.0.4'}\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "index.json"
+    # Run the actual shell invocation. These synthetic values must not
+    # become arguments of the metadata builder or appear in its output.
+    result = subprocess.run(
+        ["bash", "-eu", "-c", 'python3() { printf "%s\\n" "$@" >&2; command python3 "$@"; }\n' + build_catalog],
+        cwd=tmp_path, env={
+            **os.environ,
+            "PREPARE_HOST_DOWNLOADS_HELPER": str(HELPER),
+            "PROVIDER_MODULE_PATH": str(provider),
+            "VM_INSTALLERS_METADATA_PATH": str(output),
+            "SERVER_NAME": "beagle.invalid",
+            "INSTALLER_ISO_URL": "https://beagle.invalid/installer.iso",
+            "BEAGLE_MANAGER_URL": "https://beagle.invalid/beagle-api",
+            "DEFAULT_BEAGLE_USERNAME": "private-user-canary",
+            "DEFAULT_BEAGLE_PASSWORD": "private-password-canary",
+            "DEFAULT_BEAGLE_TOKEN": "private-token-canary",
+        }, check=True, capture_output=True, text=True, timeout=15,
+    )
+    data = output.read_text(encoding="utf-8")
+    assert "-canary" not in result.stderr + result.stdout + data
+    assert "--default-beagle-" not in result.stderr
+    assert "/etc/beagle/credentials.env" not in script
+    entry, = json.loads(data)
+    assert entry["vmid"] == 100
+    assert entry["name"] == "demo-100"
+    for medium, name in (("installer", "installer"), ("live_usb", "live-usb")):
+        for suffix, extension in (("", "sh"), ("_windows", "ps1")):
+            assert entry[f"{medium}{suffix}_url"] == f"/beagle-api/api/v1/vms/100/{name}.{extension}"

@@ -80,25 +80,6 @@ VM_INSTALLERS_METADATA_PATH="$DIST_DIR/beagle-vm-installers.json"
 INSTALLER_SHA256=""
 PAYLOAD_SHA256=""
 BOOTSTRAP_SHA256=""
-CREDENTIALS_ENV_FILE="${PVE_DCV_CREDENTIALS_ENV_FILE:-/etc/beagle/credentials.env}"
-BEAGLE_MANAGER_ENV_FILE="${PVE_DCV_BEAGLE_MANAGER_ENV_FILE:-/etc/beagle/beagle-manager.env}"
-
-if [[ -f "$CREDENTIALS_ENV_FILE" ]]; then
-  # Optional operator-managed defaults for VM installer preset generation.
-  # Expected keys: PVE_THIN_CLIENT_DEFAULT_BEAGLE_USERNAME / PASSWORD / TOKEN
-  # shellcheck disable=SC1090
-  source "$CREDENTIALS_ENV_FILE"
-fi
-
-if [[ -f "$BEAGLE_MANAGER_ENV_FILE" ]]; then
-  # shellcheck disable=SC1090
-  source "$BEAGLE_MANAGER_ENV_FILE"
-fi
-
-DEFAULT_BEAGLE_USERNAME="${PVE_THIN_CLIENT_DEFAULT_BEAGLE_USERNAME:-${PVE_DCV_BEAGLE_USERNAME:-}}"
-DEFAULT_BEAGLE_PASSWORD="${PVE_THIN_CLIENT_DEFAULT_BEAGLE_PASSWORD:-${PVE_DCV_BEAGLE_PASSWORD:-}}"
-DEFAULT_BEAGLE_TOKEN="${PVE_THIN_CLIENT_DEFAULT_BEAGLE_TOKEN:-${PVE_DCV_BEAGLE_TOKEN:-}}"
-BEAGLE_MANAGER_URL="${PVE_DCV_BEAGLE_MANAGER_URL:-https://${SERVER_NAME}/beagle-api}"
 
 ensure_dist_permissions() {
   install -d -m 0755 "$DIST_DIR"
@@ -817,15 +798,13 @@ python3 "$PREPARE_HOST_DOWNLOADS_HELPER" patch-host-windows-template \
 
 install -m 0644 "$HOST_WINDOWS_LIVE_USB_VERSIONED" "$HOST_WINDOWS_LIVE_USB_LATEST"
 
+# This catalog only advertises authenticated download routes. The manager
+# builds the actual per-device preset on request after authorizing the VM.
 python3 "$PREPARE_HOST_DOWNLOADS_HELPER" generate-vm-installers-metadata \
   --provider-module-path "$PROVIDER_MODULE_PATH" \
   --metadata-path "$VM_INSTALLERS_METADATA_PATH" \
   --server-name "$SERVER_NAME" \
-  --installer-iso-url "$INSTALLER_ISO_URL" \
-  --default-beagle-username "$DEFAULT_BEAGLE_USERNAME" \
-  --default-beagle-password "$DEFAULT_BEAGLE_PASSWORD" \
-  --default-beagle-token "$DEFAULT_BEAGLE_TOKEN" \
-  --beagle-manager-url "$BEAGLE_MANAGER_URL"
+  --installer-iso-url "$INSTALLER_ISO_URL"
 
 CHECKSUM_FILE="$DIST_DIR/SHA256SUMS"
 checksum_entries=(
