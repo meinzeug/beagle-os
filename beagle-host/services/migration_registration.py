@@ -1,7 +1,9 @@
 """Preserve Beagle provider ownership across a libvirt migration and interrupted RPCs."""
 from __future__ import annotations
 
+import ipaddress
 import logging
+import re
 import threading
 import uuid
 from contextlib import contextmanager
@@ -11,10 +13,39 @@ from cluster_rpc import ClusterRpcError, ClusterRpcService
 LOG = logging.getLogger(__name__)
 
 
+class StreamRouteUnavailable(RuntimeError):
+    """The broker cannot positively identify a live destination yet."""
+
+
+def _route_fields(route):
+    # This RPC is an address lookup. Never serialize a VM profile, tokens or
+    # credentials, even when a profile builder gains new fields.
+    host = route["stream_host"]
+    local = ipaddress.IPv4Address(str(route["beagle_stream_client_local_host"]))
+    port = str(route["beagle_stream_client_port"])
+    if local.is_loopback or local.is_unspecified or local.is_link_local or local.is_multicast:
+        raise ValueError("Invalid guest address")
+    if not isinstance(host, str) or not host or len(host) > 253 or "%" in host:
+        raise ValueError("Invalid stream host")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                   for label in host.removesuffix(".").split(".")):
+            raise ValueError("Invalid stream host") from None
+    else:
+        if address.is_loopback or address.is_unspecified or address.is_link_local or address.is_multicast:
+            raise ValueError("Invalid stream host")
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) < 65535:
+        raise ValueError("Invalid stream port")
+    return {"stream_host": host, "beagle_stream_client_local_host": str(local),
+            "beagle_stream_client_port": str(int(port))}
+
+
 class MigrationRegistrationService:
     def __init__(self, *, provider, membership, credentials, invalidate, persist_location,
                  request=ClusterRpcService.request_json, in_maintenance=lambda node: False,
-                 confirm_location=None):
+                 confirm_location=None, stream_route=None):
         self.provider = provider
         self.membership = membership
         self.credentials = credentials
@@ -23,6 +54,7 @@ class MigrationRegistrationService:
         self.request = request
         self.in_maintenance = in_maintenance
         self.confirm_location = confirm_location
+        self.stream_route = stream_route
         self._lock = threading.Lock()
         self._timer = None
 
@@ -54,8 +86,45 @@ class MigrationRegistrationService:
         return self.request(
             url=member["rpc_url"], ca_cert_path=ca, cert_path=cert, key_path=key,
             method="cluster.vm.migration-registration",
-            params={**identity, "operation": operation, **data}, timeout=15,
+            params={**identity, "operation": operation, **data},
+            timeout=4 if operation == "stream-route" else 15,
         )["result"]
+
+    def _destination_route(self, vmid, source, target, domain_uuid, migration_id):
+        if not self.stream_route:
+            raise RuntimeError("Stream address lookup is unavailable")
+        return _route_fields(self.provider.registered_stream_route(
+            vmid, source, target, domain_uuid, migration_id, self.stream_route,
+        ))
+
+    def stream_profile(self, vm, local_profile):
+        """Locate an enrolled desktop without forwarding credentials or following stale redirects."""
+        if not hasattr(self.provider, "departure"):
+            return local_profile(vm)
+        try:
+            departure = self.provider.departure(vm.vmid)
+            if departure:
+                if (departure.get("forwarded") is not True or departure.get("target") != vm.node
+                        or departure.get("vmid") != vm.vmid):
+                    raise StreamRouteUnavailable("Migration has not been acknowledged")
+                identity = {k: departure[k] for k in ("vmid", "domain_uuid", "migration_id", "target")}
+                profile = _route_fields(self._notify(identity, "stream-route"))
+            else:
+                config = self.provider.get_vm_config(vm.node, vm.vmid)
+                receipt = config.get("beagle-migration-registration")
+                if receipt is None:
+                    profile = local_profile(vm)
+                else:
+                    profile = self._destination_route(
+                        vm.vmid, receipt["source"], vm.node, receipt["uuid"], receipt["migration_id"],
+                    )
+            if self.provider.departure(vm.vmid) != departure:
+                raise StreamRouteUnavailable("Desktop moved during route lookup")
+            return profile
+        except StreamRouteUnavailable:
+            raise
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError) as exc:
+            raise StreamRouteUnavailable("Desktop route is not confirmed") from exc
 
     def receive(self, params, peer):
         target = (self.membership.local_member() or {}).get("name")
@@ -68,6 +137,8 @@ class MigrationRegistrationService:
         vmid = int(params["vmid"])
         domain_uuid = str(uuid.UUID(params["domain_uuid"]))
         migration_id = str(uuid.UUID(params["migration_id"]))
+        if operation == "stream-route":
+            return self._destination_route(vmid, source, target, domain_uuid, migration_id)
         if operation == "restart-guest":
             result = self.provider.request_registered_restart(vmid, source, target, domain_uuid, migration_id)
             self.invalidate(vmid, target)

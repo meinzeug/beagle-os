@@ -139,6 +139,10 @@ class BeagleHostProvider:
         path.write_text(__import__("json").dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return payload
 
+    @property
+    def default_node_name(self) -> str:
+        return self._default_node_name
+
     def _default_nodes(self) -> list[dict[str, Any]]:
         return [
             {
@@ -709,16 +713,35 @@ class BeagleHostProvider:
                     files[layer_path] = self.shared_file_identity(layer_path)
         return list(files.values())
 
-    def request_registered_restart(self, vmid: int, source: str, target: str, domain_uuid: str, migration_id: str) -> str:
-        # The source can retry a lost acknowledgement. Reuse its first power
-        # request for this handover rather than rebooting the guest again.
-        with self.registration_lock(vmid, outgoing=True), self.registration_lock(vmid):
+    @contextmanager
+    def _registered_vm(self, vmid, source, target, domain_uuid, migration_id, *, read_only=False):
+        # A route lookup racing an onward migration must fail immediately.
+        # The reverse handoff can itself be waiting for our RPC response.
+        with self.registration_lock(vmid, outgoing=True, shared=read_only, blocking=not read_only), \
+                self.registration_lock(vmid, shared=read_only, blocking=not read_only):
             record = self._find_local_vm(vmid)
             receipt = {"source": source, "uuid": domain_uuid, "migration_id": migration_id}
             config = self._read_vm_config(target, vmid)
             if not record or record["node"] != target or config.get("beagle-migration-registration") != receipt:
                 raise VmLocationConflict("Destination has no matching migration registration for this VM")
             self._require_persistent_domain(vmid, domain_uuid)
+            yield record, config
+
+    def registered_stream_route(self, vmid, source, target, domain_uuid, migration_id, build_route):
+        with self._registered_vm(vmid, source, target, domain_uuid, migration_id, read_only=True) as (record, config):
+            if self._run_virsh("domstate", self._libvirt_domain_name(vmid)).strip().lower() != "running":
+                raise VmLocationConflict("Migrated desktop is not running")
+            # Do not reuse the previous occupant's interface cache or the
+            # address in the source host's provisioning description.
+            guest_ip = self._libvirt_guest_ipv4(vmid)
+            if not guest_ip:
+                raise VmLocationConflict("Migrated desktop has no current guest address")
+            return build_route(record, config, guest_ip)
+
+    def request_registered_restart(self, vmid: int, source: str, target: str, domain_uuid: str, migration_id: str) -> str:
+        # The source can retry a lost acknowledgement. Reuse its first power
+        # request for this handover rather than rebooting the guest again.
+        with self._registered_vm(vmid, source, target, domain_uuid, migration_id) as (record, config):
             previous = config.get("beagle-migration-power", {})
             if previous.get("migration_id") == migration_id:
                 if previous.get("result") == "pending":

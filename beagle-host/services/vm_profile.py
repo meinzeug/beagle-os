@@ -96,6 +96,23 @@ class VmProfileService:
             "ports": ports,
         }
 
+    def migrated_stream_route(self, vm: Any, config: dict[str, Any], guest_ip: str) -> dict[str, Any]:
+        """Resolve the current host without carrying the original public address across a move."""
+        meta = dict(self._parse_description_meta(config.get("description", "")))
+        meta.pop("beagle-public-stream-host", None)
+        host = guest_ip
+        # The guest was configured to listen on its assigned public base
+        # port even when a destination only offers a private connection.
+        port = int(meta.get("beagle-stream-client-port") or meta.get("beagle-public-beagle-stream-client-port") or 50000)
+        if self.should_use_public_stream(meta, guest_ip):
+            public = self.build_public_stream_details(vm, meta, guest_ip)
+            if not public:
+                raise RuntimeError("No public stream port available on destination")
+            host = public["host"]
+            port = public["beagle_stream_client_port"]
+        return {"stream_host": host, "beagle_stream_client_local_host": guest_ip,
+                "beagle_stream_client_port": port}
+
     def resolve_assigned_target(self, target_vmid: int, target_node: str, *, allow_assignment: bool) -> dict[str, Any] | None:
         del allow_assignment
         target_vm = self._find_vm(target_vmid)

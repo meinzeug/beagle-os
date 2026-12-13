@@ -71,3 +71,35 @@ def test_build_profile_reads_legacy_underscored_update_policy_overrides() -> Non
     assert profile["update_enabled"] is False
     assert profile["update_channel"] == "rolling"
     assert profile["update_behavior"] == "off"
+
+def test_moved_route_replaces_source_host_and_guest_ip_without_reading_secrets():
+    service = _service({})
+    service._parse_description_meta = lambda _: {
+        "beagle-public-stream-host": "node-a.example.org",
+        "beagle-public-beagle-stream-client-port": "51004",
+        "beagle-stream-client-local-host": "10.1.1.14",
+        "beagle-stream-server-api-url": "https://node-a.example.org:51005",
+    }
+    service._current_public_stream_host = lambda: "node-b.example.org"
+    service._stream_ports = lambda base: {"beagle_stream_client_port": base, "beagle_stream_server_api_port": base+1}
+    service._load_vm_secret = lambda *_: 1 / 0
+    assert service.migrated_stream_route(_Vm(), {}, "10.2.1.7") == {
+        "stream_host": "node-b.example.org",
+        "beagle_stream_client_local_host": "10.2.1.7",
+        "beagle_stream_client_port": 51004,
+    }
+
+
+def test_private_migrated_route_uses_live_address_and_private_port():
+    service = _service({})
+    service._parse_description_meta = lambda _: {
+        "beagle-public-stream": "0", "beagle-stream-client-port": "50010",
+        "beagle-public-stream-host": "node-a.example.org",
+        "beagle-stream-server-ip": "10.1.1.14",
+    }
+    service._current_public_stream_host = lambda: "node-b.example.org"
+    assert service.migrated_stream_route(_Vm(), {}, "10.2.1.7") == {
+        "stream_host": "10.2.1.7",
+        "beagle_stream_client_local_host": "10.2.1.7",
+        "beagle_stream_client_port": 50010,
+    }

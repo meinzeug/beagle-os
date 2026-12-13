@@ -552,3 +552,31 @@ def test_guest_and_server_credentials_have_separate_roles():
     assert endpoint_path_allowed({"role": "beagle-stream-server"}, "/api/v1/streams/303/config")
     assert not endpoint_path_allowed({"role": "thin-client"}, "/api/v1/streams/register")
     assert not endpoint_path_allowed({"role": "thin-client-installer"}, "/api/v1/vpn/register")
+
+
+def test_config_without_registration_uses_migrated_profile_port(tmp_path):
+    service, _ = _service(tmp_path, network_mode="vpn_preferred")
+    service._build_vm_profile = lambda _: {"stream_host": "dst.example.org", "beagle_stream_client_port": "50123"}
+    config = service.route_get("/api/v1/streams/303/config", query={})["payload"]["config"]
+    assert config["port"] == 50123
+
+
+def test_route_unavailable_does_not_pair_or_publish_old_config(tmp_path):
+    from migration_registration import StreamRouteUnavailable
+
+    def offline(_):
+        raise StreamRouteUnavailable("private failure detail")
+
+    issued = []
+    service, _ = _allocate_service(tmp_path, issue_pairing_token=lambda *args: issued.append(args))
+    service._build_vm_profile = offline
+    for response in (
+        service.route_post("/api/v1/streams/allocate", json_payload={"pool_id": "pool1", "device_id": "dev-1"}),
+        service.route_get("/api/v1/streams/303/config", query={}),
+        service.route_post("/api/v1/streams/register", json_payload={"vm_id": 303}),
+        service.route_post("/api/v1/streams/303/events", json_payload={"event_type": "session.resume"}),
+    ):
+        assert response["status"] == 503
+        assert "private failure detail" not in repr(response)
+    assert not issued
+    assert service._get_registration(303) is None

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from core.persistence.json_state_store import JsonStateStore
+from migration_registration import StreamRouteUnavailable
 
 
 class StreamHttpSurfaceService:
@@ -284,7 +285,15 @@ class StreamHttpSurfaceService:
         json_payload: dict[str, Any] | None = None,
         endpoint_identity: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        payload = json_payload or {}
+        try:
+            return self._route_post(path, json_payload or {}, endpoint_identity)
+        except StreamRouteUnavailable:
+            return self._route_unavailable()
+
+    def _route_unavailable(self) -> dict[str, Any]:
+        return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "stream route unavailable"})
+
+    def _route_post(self, path, payload, endpoint_identity):
         if endpoint_identity and self.handles_post(path) and path != self._ALLOCATE_ROUTE:
             event = self._EVENTS_ROUTE.match(path)
             target = event.group("vm_id") if event else payload.get("vm_id")
@@ -378,6 +387,7 @@ class StreamHttpSurfaceService:
                     {"ok": False, "error": "vpn_required: wireguard peer config unavailable"},
                 )
 
+            vm_profile = self._build_vm_profile(vm)
             pairing_token = ""
             if self._issue_pairing_token is not None:
                 try:
@@ -387,7 +397,6 @@ class StreamHttpSurfaceService:
                 except Exception:
                     pairing_token = ""
 
-            vm_profile = self._build_vm_profile(vm)
             local_stream_host = str(vm_profile.get("beagle_stream_client_local_host") or "").strip()
             public_stream_host = str(vm_profile.get("stream_host") or "").strip()
             allocation_host = local_stream_host if isinstance(wg_peer_config, dict) and wg_peer_config and local_stream_host else public_stream_host
@@ -573,14 +582,22 @@ class StreamHttpSurfaceService:
             policy_target,
             wireguard_active=wireguard_active,
         )
+        if not allowed:
+            return self._json(HTTPStatus.FORBIDDEN, {
+                "ok": False, "error": reason,
+                **self._envelope(config={"vm_id": vm_id, "connection_allowed": False, "connection_reason": reason}),
+            })
         active_session = self._find_active_session(vm_id)
-        vm_profile = self._build_vm_profile(vm)
+        try:
+            vm_profile = self._build_vm_profile(vm)
+        except StreamRouteUnavailable:
+            return self._route_unavailable()
         config_payload = {
             "vm_id": vm_id,
             "pool_id": pool_id,
             "current_node": str((active_session or {}).get("current_node") or getattr(vm, "node", "") or "").strip(),
             "stream_host": str(vm_profile.get("stream_host") or "").strip(),
-            "port": int(vm_profile.get("beagle_stream_client_port") or registration.get("port") if isinstance(registration, dict) else 47984),
+            "port": int(vm_profile.get("beagle_stream_client_port") or (registration or {}).get("port") or 47984),
             "policy": {
                 "policy_id": str(getattr(policy, "policy_id", "") or ""),
                 "name": str(getattr(policy, "name", "") or ""),
@@ -601,6 +618,4 @@ class StreamHttpSurfaceService:
             "session": active_session,
             "links": self._config_links(vm_id),
         }
-        if not allowed:
-            return self._json(HTTPStatus.FORBIDDEN, {"ok": False, "error": reason, **self._envelope(config=config_payload)})
         return self._json(HTTPStatus.OK, {"ok": True, **self._envelope(config=config_payload)})

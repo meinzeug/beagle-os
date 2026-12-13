@@ -5,6 +5,7 @@ from typing import Any, Callable
 
 from core.virtualization.streaming_profile import StreamingNetworkMode
 from endpoint_authorization import endpoint_role
+from migration_registration import StreamRouteUnavailable
 
 
 class EndpointHttpSurfaceService:
@@ -314,10 +315,6 @@ class EndpointHttpSurfaceService:
             if vm is None:
                 return self._json_response(HTTPStatus.NOT_FOUND, {"ok": False, "error": "vm not found"})
 
-            profile = self._build_vm_profile(vm) if callable(self._build_vm_profile) else {}
-            stream_host = str(profile.get("stream_host", "") or "").strip()
-            beagle_stream_client_local_host = str(profile.get("beagle_stream_client_local_host", "") or "").strip()
-            beagle_stream_client_port = str(profile.get("beagle_stream_client_port", "") or "").strip()
             pool_id = str(session.get("pool_id") or "").strip()
             network_mode = self._network_mode_for_pool(pool_id)
             wireguard_active = self._wireguard_active_for_identity(identity)
@@ -335,6 +332,13 @@ class EndpointHttpSurfaceService:
                         ),
                     },
                 )
+            try:
+                profile = self._build_vm_profile(vm) if callable(self._build_vm_profile) else {}
+            except StreamRouteUnavailable:
+                return self._json_response(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "stream route unavailable"})
+            stream_host = str(profile.get("stream_host", "") or "").strip()
+            beagle_stream_client_local_host = str(profile.get("beagle_stream_client_local_host", "") or "").strip()
+            beagle_stream_client_port = str(profile.get("beagle_stream_client_port", "") or "").strip()
             current_node = str(session.get("current_node") or vm.node or "").strip()
             reconnect_required = bool(current_node and str(identity.get("node", "")).strip() and current_node != str(identity.get("node", "")).strip())
             return self._json_response(

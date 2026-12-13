@@ -433,3 +433,193 @@ def test_stopped_storage_verification_requires_staged_offer_and_same_file(hosts,
     with a.migration():
         a.service.verify_offline_storage(VMID, b.name)
     assert not a.guest and b.guest == UUID
+
+
+def _route_vm(host):
+    return SimpleNamespace(vmid=VMID, node=host.repo.get(VMID)["node"])
+
+
+def _install_route(host, address="10.8.0.5"):
+    host.provider._libvirt_guest_ipv4 = Mock(return_value=address)
+    host.service.stream_route = Mock(return_value={
+        "stream_host": f"{host.name}.example.org",
+        "beagle_stream_client_local_host": address,
+        "beagle_stream_client_port": 50123,
+        "ignore_secret": "local-only",
+    })
+
+
+def test_stream_route_follows_acknowledged_migration_and_reverse_without_full_profiles(hosts):
+    a, b = hosts
+    _install_route(a, "10.1.0.6")
+    _install_route(b)
+    local = Mock(return_value={"stream_host": "initial"})
+    assert a.service.stream_profile(_route_vm(a), local) == {"stream_host": "initial"}
+    local.reset_mock()
+    with a.migration():
+        pass
+    a.service.request = Mock(wraps=a.request)
+    first = a.service.stream_profile(_route_vm(a), local)
+    assert first == {
+        "stream_host": "node-b.example.org", "beagle_stream_client_local_host": "10.8.0.5",
+        "beagle_stream_client_port": "50123",
+    }
+    args = a.service.request.call_args.kwargs
+    assert args["params"]["operation"] == "stream-route"
+    assert set(args["params"]) == {"operation", "target", "vmid", "migration_id", "domain_uuid"}
+    assert args["cert_path"] == "cert" and args["ca_cert_path"] == "ca"
+    assert b.service.stream_profile(_route_vm(b), local) == first
+    with b.migration():
+        pass
+    assert a.service.stream_profile(_route_vm(a), local)["stream_host"] == "node-a.example.org"
+    assert b.service.stream_profile(_route_vm(b), local)["beagle_stream_client_local_host"] == "10.1.0.6"
+    local.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", [
+    "offline", "unconfirmed", "wrong-domain", "wrong-receipt", "wrong-member", "wrong-target",
+    "stopped", "transient", "no-address", "another-move", "reply-changed", "bad-port", "bad-host",
+])
+def test_stream_route_never_falls_back_to_departed_host(hosts, reason):
+    from migration_registration import StreamRouteUnavailable
+
+    a, b = hosts
+    _install_route(b)
+    with a.migration():
+        pass
+    vm = _route_vm(a)
+    if reason == "offline":
+        b.available = False
+    elif reason == "unconfirmed":
+        a.provider.departure = Mock(return_value={**a.provider.departure(VMID), "forwarded": False})
+    elif reason == "wrong-domain":
+        b.guest = str(uuid.uuid4())
+    elif reason in {"wrong-receipt", "wrong-member"}:
+        config = b.provider.get_vm_config(b.name, VMID)
+        field = "source" if reason == "wrong-member" else "migration_id"
+        config["beagle-migration-registration"][field] = str(uuid.uuid4())
+        b.provider._write_vm_config(b.name, VMID, config)
+    elif reason == "wrong-target":
+        vm.node = "node-c"
+    elif reason == "stopped":
+        b.provider._run_virsh = lambda *args: "shut off" if args[0] == "domstate" else b.virsh(*args)
+    elif reason == "transient":
+        b.persistent = False
+    elif reason == "no-address":
+        b.provider._libvirt_guest_ipv4.return_value = ""
+    elif reason == "another-move":
+        with pytest.raises(RuntimeError, match="cancelled"), b.service.transfer(VMID, b.name, a.name):
+            with pytest.raises(StreamRouteUnavailable):
+                a.service.stream_profile(vm, lambda _: pytest.fail("stale route returned"))
+            raise RuntimeError("cancelled")
+        return
+    elif reason == "reply-changed":
+        def return_home(**kwargs):
+            result = a.request(**kwargs)
+            with b.migration():
+                pass
+            return result
+        a.service.request = return_home
+    elif reason == "bad-port":
+        b.service.stream_route.return_value["beagle_stream_client_port"] = "65536"
+    elif reason == "bad-host":
+        b.service.stream_route.return_value["stream_host"] = "stale/host\ninjected"
+    with pytest.raises(StreamRouteUnavailable):
+        a.service.stream_profile(vm, lambda _: pytest.fail("stale route returned"))
+
+
+def test_route_rpc_returns_only_current_addresses_to_matching_sender(hosts):
+    a, b = hosts
+    _install_route(b)
+    with a.migration():
+        pass
+    params = {**a.provider.departure(VMID), "operation": "stream-route"}
+    assert set(b.service.receive(params, SimpleNamespace(common_name=a.name))) == {
+        "stream_host", "beagle_stream_client_local_host", "beagle_stream_client_port",
+    }
+    with pytest.raises(ValueError):
+        b.service.receive(params, SimpleNamespace(common_name="other"))
+    with pytest.raises(RuntimeError):
+        b.service.receive({**params, "migration_id": str(uuid.uuid4())}, SimpleNamespace(common_name=a.name))
+
+
+def test_migration_and_route_over_mutual_tls_with_role_check(hosts, tmp_path):
+    from ca_manager import ClusterCaService
+    from cluster_rpc import ClusterRpcService
+    from migration_registration import StreamRouteUnavailable
+
+    a, b = hosts
+    _install_route(b)
+    ca = ClusterCaService(data_dir=tmp_path / "ca")
+    server_cert = ca.issue_node_certificate(node_name=b.name, subject_alt_names=["IP:127.0.0.1"])
+
+    def client(name):
+        cert = ca.issue_node_certificate(node_name=name)
+        return tuple(Path(cert[k]) for k in ("cert_path", "key_path", "ca_cert_path"))
+
+    rpc = ClusterRpcService(node_name=b.name, methods={"cluster.vm.migration-registration": b.service.receive})
+    server, thread = rpc.serve_in_thread(
+        host="127.0.0.1", port=0, ca_cert_path=Path(server_cert["ca_cert_path"]),
+        cert_path=Path(server_cert["cert_path"]), key_path=Path(server_cert["key_path"]),
+    )
+    try:
+        url = f"https://127.0.0.1:{server.server_port}/rpc"
+        a.members.remote_members = lambda: [{"name": b.name, "rpc_url": url}]
+        a.service.request = ClusterRpcService.request_json
+        a.service.credentials = Mock(return_value=client(a.name))
+        with a.migration():
+            pass
+        route = a.service.stream_profile(_route_vm(a), None)
+        assert route["stream_host"] == "node-b.example.org"
+        assert route["beagle_stream_client_local_host"] == "10.8.0.5"
+        a.service.credentials.return_value = client("removed-member")
+        with pytest.raises(StreamRouteUnavailable):
+            a.service.stream_profile(_route_vm(a), None)
+        b.service.stream_route.assert_called_once()
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def test_public_stream_port_cannot_collide_after_a_roundtrip(hosts, monkeypatch):
+    import importlib.util
+    from unittest.mock import patch
+    from migration_registration import StreamRouteUnavailable
+
+    a, b = hosts
+    monkeypatch.syspath_prepend(str(ROOT / "beagle-host" / "bin"))
+    spec = importlib.util.spec_from_file_location(
+        "service_registry_migration", ROOT / "beagle-host" / "services" / "service_registry.py",
+    )
+    registry = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, registry)
+    with patch("registry.create_provider", return_value=a.provider):
+        spec.loader.exec_module(registry)
+
+    assert registry.endpoint_http_surface_service()._build_vm_profile is registry._desktop_stream_profile
+    assert registry.stream_http_surface_service()._build_vm_profile is registry._desktop_stream_profile
+    monkeypatch.setattr(registry, "MIGRATION_REGISTRATION", a.service)
+    monkeypatch.setattr(registry, "current_public_stream_host", lambda: "node-a.example.org")
+    monkeypatch.setattr(registry, "resolve_public_stream_host", lambda host: host)
+    monkeypatch.setattr(registry, "list_vms", lambda **kwargs: [_route_vm(a)])
+    monkeypatch.setattr(registry, "VM_PROFILE_SERVICE", None)
+    mapping = {"beagle-0:297": 50030}
+    monkeypatch.setattr(registry, "load_public_streams", lambda: dict(mapping))
+    a.provider._libvirt_guest_ipv4 = Mock(return_value="10.1.0.6")
+    a.service.stream_route = registry._registered_desktop_route
+    cfg = a.provider.get_vm_config("beagle-0", VMID)
+    cfg["description"] = "beagle-public-beagle-stream-client-port: 50030\nbeagle-public-stream-host: stale.example.org"
+    a.provider._write_vm_config("beagle-0", VMID, cfg)
+    with a.migration():
+        pass
+    with b.migration():
+        pass
+    assert registry._desktop_stream_profile(_route_vm(a))["stream_host"] == "node-a.example.org"
+    mapping["node-a:298"] = 50030
+    with pytest.raises(StreamRouteUnavailable):
+        registry._desktop_stream_profile(_route_vm(a))
+    mapping.clear()
+    mapping["node-c:297"] = 50030
+    with pytest.raises(StreamRouteUnavailable):
+        registry._desktop_stream_profile(_route_vm(a))

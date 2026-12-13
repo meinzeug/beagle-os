@@ -3319,6 +3319,27 @@ def _confirm_desktop_location(vmid: int, sources: tuple[str, ...], target: str, 
     session_manager_service().confirm_vm_location(vmid, sources, target, migration_id)
 
 
+def _registered_desktop_route(record: dict[str, Any], config: dict[str, Any], guest_ip: str) -> dict[str, Any]:
+    vm = VmSummary(vmid=int(record["vmid"]), node=record["node"], name=record.get("name", ""),
+                   status="running", tags=record.get("tags", ""))
+    route = vm_profile_service().migrated_stream_route(vm, config, guest_ip)
+    if route["stream_host"] != guest_ip:
+        # A returning VM may still have a mapping under the original local
+        # alias (beagle-0). Leave every other node's reservation in place.
+        mappings = load_public_streams()
+        mappings.pop(public_stream_key(HOST_PROVIDER.default_node_name, vm.vmid), None)
+        used, _ = used_public_stream_base_ports(mappings, exclude_key=public_stream_key(vm.node, vm.vmid))
+        if route["beagle_stream_client_port"] in used:
+            raise RuntimeError("Destination port already belongs to a different desktop")
+    return route
+
+
+def _desktop_stream_profile(vm: VmSummary) -> dict[str, Any]:
+    if not hasattr(HOST_PROVIDER, "departure"):
+        return build_profile(vm)
+    return migration_registration_service().stream_profile(vm, build_profile)
+
+
 def migration_registration_service() -> MigrationRegistrationService:
     global MIGRATION_REGISTRATION
     if MIGRATION_REGISTRATION is None:
@@ -3326,7 +3347,7 @@ def migration_registration_service() -> MigrationRegistrationService:
             provider=HOST_PROVIDER, membership=cluster_membership_service(),
             credentials=_cluster_local_rpc_credentials, invalidate=invalidate_vm_cache, persist_location=persist_vm_node,
             in_maintenance=lambda node: maintenance_service().is_node_in_maintenance(node),
-            confirm_location=_confirm_desktop_location,
+            confirm_location=_confirm_desktop_location, stream_route=_registered_desktop_route,
         )
     return MIGRATION_REGISTRATION
 
@@ -3895,7 +3916,7 @@ def endpoint_http_surface_service() -> EndpointHttpSurfaceService:
     global ENDPOINT_HTTP_SURFACE_SERVICE
     if ENDPOINT_HTTP_SURFACE_SERVICE is None:
         ENDPOINT_HTTP_SURFACE_SERVICE = EndpointHttpSurfaceService(
-            build_vm_profile=build_profile,
+            build_vm_profile=_desktop_stream_profile,
             build_endpoint_runtime_config=endpoint_enrollment_service().build_runtime_usb_config,
             dequeue_vm_actions=dequeue_vm_actions,
             device_registry_service=device_registry_service(),
@@ -3937,7 +3958,7 @@ def stream_http_surface_service() -> StreamHttpSurfaceService:
     if STREAM_HTTP_SURFACE_SERVICE is None:
         STREAM_HTTP_SURFACE_SERVICE = StreamHttpSurfaceService(
             state_file=runtime_paths_service().data_dir() / "streams" / "servers.json",
-            build_vm_profile=build_profile,
+            build_vm_profile=_desktop_stream_profile,
             find_vm=find_vm,
             pool_manager_service=pool_manager_service(),
             stream_policy_service=stream_policy_service(),

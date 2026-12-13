@@ -745,3 +745,21 @@ def test_device_routes_require_the_enrolled_device_id():
     for path in ["/api/v1/endpoints/device/sync", "/api/v1/endpoints/device/confirm-wiped"]:
         response = service.route_post(path, endpoint_identity={"endpoint_id": "tc-1", "vmid": 100}, query={}, json_payload={"device_id": "tc-2"})
         assert response["status"] == 403
+
+
+def test_session_route_unavailable_reports_retry_after_vpn_check():
+    from migration_registration import StreamRouteUnavailable
+
+    def offline(_):
+        raise StreamRouteUnavailable("private failure detail")
+
+    for mode, status in (("vpn_required", 403), ("vpn_preferred", 503)):
+        service = _service(network_mode=mode)
+        service._build_vm_profile = offline
+        response = service.route_get(
+            "/api/v1/session/current",
+            endpoint_identity={"endpoint_id": "endpoint-a", "vmid": 100, "node": "beagle-0"},
+            query={},
+        )
+        assert response["status"] == status
+        assert "private failure detail" not in repr(response) and "stream_host" not in response["payload"]
