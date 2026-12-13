@@ -5,7 +5,11 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$root/scripts/public-deployment-environment.sh"
 source_dir=${BEAGLE_PUBLIC_SITE_DIR:-$root/public-site}
 target=${BEAGLE_PUBLIC_SITE_TARGET:?Set the Beagle website SSH destination}
-version=$(tr -d '[:space:]' < "$root/VERSION")
+version=$(python3 "$root/scripts/read-public-stable-version.py")
+if [[ -n "${BEAGLE_PUBLIC_SITE_EXPECT_VERSION:-}" && "$version" != "${BEAGLE_PUBLIC_SITE_EXPECT_VERSION#v}" ]]; then
+  echo "Website publication refused: requested version differs from the active Stable downloads" >&2
+  exit 1
+fi
 stage=$(mktemp -d)
 checkout=
 trap 'rm -rf "$stage"; if [[ -n "$checkout" ]]; then rm -rf "$checkout"; fi' EXIT
