@@ -267,3 +267,33 @@ Auswirkung des HTTP-Fehlers deshalb nicht.
 - Offen bleiben der kombinierte Test mit zwei physischen Hosts über
   das WAN, eine kürzere sichtbare Unterbrechung und die Abnahme mit
   Hardwaredekodierung.
+
+### Wiederholte Wechsel derselben Sitzung
+
+Ein einzelner Launcher erreichte am 13. Dezember um 06:00 UTC A → B → A
+ohne Benutzereingriff. Die Rückkehr zum Bild dauerte 19,75 und 18,88 s.
+Damit waren alle drei Startversuche verbraucht. Im vorherigen Stand blieb
+dieser Zähler auch nach einer langen stabilen Sitzung unverändert.
+
+Seit `70d39dc` beginnt die Erholungszeit beim ersten empfangenen
+Videopaket. Eine Verlustwarnung unterbricht sie. Wenn die Bildübertragung
+eine Minute lang ohne Verlustwarnung läuft, zählt der Launcher die
+laufende Sitzung wieder als ersten Versuch. Fehler beim Verbindungsaufbau
+und ein ausgehandeltes Videoformat allein setzen den Zähler nicht zurück.
+
+Im nächsten Lauf wechselte derselbe KVM-Gast dreimal. Auf A und B liefen
+getrennte QEMU-Prozesse, der Empfänger behielt dieselbe X-Sitzung und
+denselben Launcher.
+
+| Wechsel | Übertragung des Gasts | Gastpause | Bild nach dem Wechsel |
+|---|---:|---:|---:|
+| A → B | 1,886 s | 32 ms | 19,70 s |
+| B → A | 2,522 s | 28 ms | 20,02 s |
+| A → B | 2,336 s | 32 ms | 19,60 s |
+
+Zwischen dem zweiten und dritten Wechsel wurden 23 weitere Muster in
+70,69 s gesendet. Der Launcher protokollierte die Erholung bei 60 s im
+dritten Versuch. Beim nächsten Wechsel startete er wieder Versuch zwei.
+Alle 39 Farbmuster wurden am Empfänger dekodiert. Die vier Prüfungen von
+Boot-ID, Server-UUID und Zertifikat stimmten überein. Beide Verwaltungs-
+instanzen bestätigten nach jedem Wechsel den richtigen Zielknoten.
