@@ -179,3 +179,47 @@ Textfenster. Die 2,5-Mbit/s-Stufe lieferte nach dem Einschwingen die höchste
 Textähnlichkeit unter Last. Bei fortbestehender Überlast gibt es im
 automatischen Profil anschließend eine Stufe mit 2 Mbit/s. Für andere
 Auflösungen und Hardwaredecoder gelten diese Messwerte als Vergleichsfall.
+
+## Sitzungsziel nach einer Migration am 13. Dezember
+
+Ein zurückgebliebener Eintrag in der VM-Beschreibung konnte den Stream
+nach einer bestätigten Migration wieder an den ursprünglichen Host
+lenken. Ohne Registrierung des Streamservers verwendete die Konfigurations-API
+außerdem den Standardport, selbst wenn das Profil einen anderen Port vorgab.
+Beim Rückweg konnte eine alte Reservierung unter `beagle-0` den Port der
+eigenen VM sperren.
+
+Der Ausgangshost fragt seit `43b618c` das aktuelle Ziel über den
+Cluster-RPC ab. Der Zielhost vergleicht den Absender des TLS-Zertifikats,
+die VM-ID, die Domänen-UUID und die Übergabe-ID mit der gespeicherten
+Registrierung. Er prüft die persistente, laufende Domäne und liest die
+aktuelle Gastadresse über libvirt. Die Antwort enthält Streamhost, lokale
+Gastadresse und Port. Bei einer laufenden Weitergabe, einer fehlenden
+Bestätigung oder einem Portkonflikt meldet der Broker HTTP 503. Eine
+fehlende vorgeschriebene VPN-Verbindung liefert weiterhin HTTP 403.
+
+Seit `6dc1a63` ersetzt der Thinclient beim Zielwechsel die gespeicherten
+Adressen und behält die UUID und das Zertifikat des gekoppelten Desktops.
+Eine Ablehnung des Managers beendet diesen Verbindungsversuch. Ohne
+Antwort kann der bisherige Offline-Pfad greifen. Der direkte Modus
+fragt weiterhin kein Sitzungsziel beim Broker ab.
+
+### Prüfungen und Grenzen
+
+- Zwei getrennte Inventare mit SQLite und kontrollierten libvirt-Antworten
+  prüften A → B → A, eine verlorene Bestätigung, konkurrierende Übergaben,
+  eine veraltete Antwort, ein fehlendes Gastnetz und Portkonflikte.
+- Beim Test über HTTPS auf Loopback stellte die lokale Test-CA echte
+  Zertifikate aus. Die Registrierung und die Adressabfrage mit einem
+  aktuellen Mitglied gelangen. Ein gültiges Zertifikat eines entfernten
+  Mitglieds reichte für die Adressabfrage nicht aus.
+- Die Shell-Tests führten den Broker-Parser und die Änderung der
+  Kopplungsdatei mit synthetischen Zielen aus. Sie prüften unter anderem
+  ungültige Antworten, einen Client ohne Kopplungsdatei und das
+  Zurückweisen einer fremden VM-ID.
+- `python3 -m pytest -q tests` bestand für `6dc1a63` mit 2 571 Tests.
+  Neun Tests für laufende Systeme waren in diesem Lauf deaktiviert.
+
+Die echten VM-Migrationen und die Übertragungsmessungen oben fanden
+getrennt statt. Für die Abnahme des Medienpfads ist zusätzlich ein
+dekodiertes Bild derselben Sitzung nach dem Hostwechsel erforderlich.

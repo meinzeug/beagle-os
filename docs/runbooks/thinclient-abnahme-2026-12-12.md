@@ -736,3 +736,42 @@ Rollback. Der erste Wechsel eines Live-Sticks erhält ein Manifest für
 die ursprünglichen Dateien. Sobald ein neuer Download den inaktiven
 Slot ersetzt, kann die alte Rücksprungversion nicht mehr ausgewählt
 werden. Alle 263 betroffenen USB-, Thinclient- und Update-Tests bestanden.
+
+### Erneuter Start desselben Live-Sticks mit anderer Firmware
+
+Die [Test-ISO 8.3.21](https://github.com/meinzeug/beagle-os/actions/runs/49042991100)
+von `8dd4ec4` und die zugehörigen Linux-Skripte durchliefen am
+13. Dezember auf Hetzner folgende Tests. Die Zeitangaben sind UTC.
+
+| Medium | Installation beendet | Desktop erreicht |
+|---|---|---|
+| ISO als USB, UEFI, ohne Netzwerkkarte | 02:31:19 | 02:37:57 von Platte unter UEFI |
+| ISO als DVD, BIOS, Offline-Modus | 02:33:06 | 02:39:58 von Platte unter BIOS |
+| Installationsstick aus dem Shell-Skript | 02:44:16 unter BIOS | 02:50:43 von Platte unter UEFI |
+| Live-Stick aus dem Shell-Skript | entfällt | 02:46:47 unter UEFI und 02:54:15 unter BIOS |
+
+Auf dem Live-Stick sicherte der Test nach dem UEFI-Start eine Markierung
+und die SHA-256 des Profils. Nach dem Herunterfahren startete er den
+gleichen FAT32-Inhalt mit einem weiteren beschreibbaren Overlay unter
+BIOS. Der Gast erkannte um 02:57:07 sein Wechsellaufwerk als `/dev/sda1`,
+las die Markierung aus dem Zustandsverzeichnis und bestätigte die
+unveränderte Prüfsumme von `pve-thin-client/preset.env`. Der Test belegt
+das Speichern dieser Daten auf dem Stick. Er prüft keine vollständige
+Persistenz des Live-Desktops.
+
+### Firmwarediagnose und FAT32-Geometrie
+
+Im [ersten Lauf für 8.3.22](https://github.com/meinzeug/beagle-os/actions/runs/49055947073)
+meldete OVMF beim kleinen FAT32-Prüfabbild keine Bootoption.
+Die Sektorzahl vor der Partition war im Dateisystem mit null angegeben,
+obwohl die Partition bei Sektor 2 048 begann. Seit `6313d74` stimmen die
+Werte überein. Vor dem Start vergleicht der Test die beiden FAT32-Bootsektoren
+und liest den EFI-Loader und die GRUB-Datei zurück. Bei einem misslungenen
+Start sammelt er zusätzlich das Abbild und die Laufwerksstatistik.
+
+Je 20 lokale UEFI-Starts vor und nach der Anpassung erreichten das
+Bootmenü. Die abweichende Sektorzahl ist damit als Ursache des früheren
+CI-Ausfalls nicht belegt. Ein absichtlich leeres Medium führte zum
+erwarteten Fehler mit Konsolenbild und Lesestatistik. Der
+[neue Lauf](https://github.com/meinzeug/beagle-os/actions/runs/49057802492)
+bestand die Bootprüfungen und den Schreibtest auf Windows Server 2025.
