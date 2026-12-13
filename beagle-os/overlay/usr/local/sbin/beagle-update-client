@@ -41,6 +41,7 @@ STATUS_FILE = STATE_ROOT / "status.json"
 FEED_CACHE_FILE = STATE_ROOT / "feed.json"
 STAGED_MANIFEST_FILE = STATE_ROOT / "staged-manifest.json"
 PREVIOUS_MANIFEST_FILE = STATE_ROOT / "install-manifest.previous.json"
+INSTALL_CONFIG_DIR = Path("/etc/pve-thin-client")
 RECENT_SCAN_SECONDS = int(os.environ.get("BEAGLE_UPDATE_RECENT_SCAN_SECONDS", "21600"))
 SESSION_MONITOR_INTERVAL_SECONDS = int(os.environ.get("BEAGLE_UPDATE_SESSION_MONITOR_INTERVAL_SECONDS", "60"))
 PROMPT_COOLDOWN_SECONDS = int(os.environ.get("BEAGLE_UPDATE_PROMPT_COOLDOWN_SECONDS", "43200"))
@@ -376,6 +377,22 @@ def slot_has_assets(slot_dir: Path) -> bool:
     return all((slot_dir / name).is_file() for name in ("vmlinuz", "initrd.img", "filesystem.squashfs"))
 
 
+def check_slot_assets(slot_dir: Path, manifest: dict[str, object] | None = None) -> None:
+    """Check the actual files again before making a staged or fallback slot bootable."""
+    if slot_dir.is_symlink() or not slot_dir.is_dir():
+        raise RuntimeError("invalid boot asset directory")
+    for name, field in (("vmlinuz", "vmlinuz_sha256"), ("initrd.img", "initrd_sha256"),
+                        ("filesystem.squashfs", "filesystem_squashfs_sha256")):
+        path = slot_dir / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError(f"missing or invalid boot asset: {name}")
+        if manifest is not None:
+            expected = str(manifest.get(field, ""))
+            if not re.fullmatch(r"[a-fA-F0-9]{64}", expected):
+                raise RuntimeError(f"missing or invalid checksum for {name}")
+            verify_sha256(path, expected)
+
+
 def copy_slot_assets(source_dir: Path, target_dir: Path) -> None:
     if target_dir.exists():
         shutil.rmtree(target_dir)
@@ -630,13 +647,15 @@ def write_install_manifest(medium: Path, manifest: dict[str, object]) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     current_path = state_dir / "install-manifest.json"
     previous_path = state_dir / "install-manifest.previous.json"
-    if current_path.is_file():
-        shutil.copy2(current_path, previous_path)
-        shutil.copy2(current_path, PREVIOUS_MANIFEST_FILE)
+    current = read_install_manifest(medium)
+    # A retry after power loss, or cancelling an unbooted update, can
+    # commit the already active slot. Never replace its fallback with itself.
+    if current and current.get("installed_slot") != manifest.get("installed_slot"):
+        write_json_atomic(previous_path, current)
+        write_json_atomic(PREVIOUS_MANIFEST_FILE, current)
     write_json_atomic(current_path, manifest)
-    etc_dir = Path("/etc/pve-thin-client")
-    if etc_dir.is_dir():
-        write_json_atomic(etc_dir / "install-manifest.json", manifest)
+    if INSTALL_CONFIG_DIR.is_dir():
+        write_json_atomic(INSTALL_CONFIG_DIR / "install-manifest.json", manifest)
 
 
 def normalized_version(value: object) -> str:
@@ -655,16 +674,12 @@ def numeric_version(value: object) -> tuple[int, ...] | None:
     return parts + (0,) * (4 - len(parts))
 
 
+def running_build_version() -> str:
+    return normalized_version(read_env_file(Path("/etc/beagle-os/build-info")).get("PROJECT_VERSION"))
+
+
 def current_version(config: dict[str, str], medium: Path) -> str:
-    manifest = read_install_manifest(medium)
-    version = normalized_version(manifest.get("project_version", ""))
-    if version:
-        return version
-    build_info = read_env_file(Path("/etc/beagle-os/build-info"))
-    version = normalized_version(build_info.get("PROJECT_VERSION", ""))
-    if version:
-        return version
-    return ""
+    return normalized_version(read_install_manifest(medium).get("project_version")) or running_build_version()
 
 
 def recent_scan(status: dict) -> bool:
@@ -1159,6 +1174,10 @@ def stage_update(feed: dict, config: dict[str, str], *, force: bool = False) -> 
         if slot_dir.exists():
             shutil.rmtree(slot_dir)
         candidate.rename(slot_dir)
+        # Reusing the inactive slot retires its previous contents. A new
+        # rollback target is recorded only when the new boot is confirmed.
+        (persistent_state_dir(medium) / "install-manifest.previous.json").unlink(missing_ok=True)
+        PREVIOUS_MANIFEST_FILE.unlink(missing_ok=True)
         write_json_atomic(STAGED_MANIFEST_FILE, manifest)
     finally:
         if candidate.exists():
@@ -1166,6 +1185,8 @@ def stage_update(feed: dict, config: dict[str, str], *, force: bool = False) -> 
 
     return update_status(
         state="staged",
+        previous_slot="",
+        previous_version="",
         last_scan_at=utcnow(),
         last_stage_at=utcnow(),
         current_version=installed,
@@ -1412,6 +1433,8 @@ def apply_update(config: dict[str, str], *, reboot: bool = False) -> dict:
         return status
     if target_slot != inactive_slot(current_slot):
         raise RuntimeError("staged slot is already active")
+    if (boot_slot := running_slot()) and boot_slot != current_slot:
+        raise UpdateDeferred("booted slot differs from selected slot; confirm or restore the active slot first")
 
     if not STAGED_MANIFEST_FILE.is_file():
         raise RuntimeError("staged update manifest is missing")
@@ -1419,6 +1442,20 @@ def apply_update(config: dict[str, str], *, reboot: bool = False) -> dict:
     if not isinstance(manifest, dict) or manifest.get("installed_slot") != target_slot:
         raise RuntimeError("staged update manifest is invalid")
 
+    check_slot_assets(medium / "live" / target_slot, manifest)
+    installed = read_install_manifest(medium)
+    if installed and installed.get("installed_slot", current_slot) != current_slot:
+        raise RuntimeError("installed manifest does not match the active slot")
+    if not installed:
+        # A first update from a flat Live stick has no installer metadata.
+        # Record the migrated original images so even an unbooted switch
+        # can be cancelled and the next boot has a verified fallback.
+        original = medium / "live" / current_slot
+        check_slot_assets(original)
+        installed = build_manifest(original, running_build_version() or normalized_version(status.get("current_version")),
+                                   "", slot=current_slot, previous_version="")
+        installed["source_kind"] = "live-medium"
+        write_install_manifest(medium, installed)
     select_boot_slot(medium, config, current_slot, target_slot, manifest)
     updated = update_status(
         state="reboot-required",
@@ -1446,11 +1483,13 @@ def confirm_boot(config: dict[str, str]) -> dict:
         return update_status(state="skipped", last_error="")
     medium, current_slot = ensure_slot_layout(config)
     pending_manifest = read_pending_install_manifest(medium)
+    boot_slot = running_slot()
     if not pending_manifest:
+        if boot_slot and boot_slot != current_slot:
+            raise UpdateDeferred("booted slot differs from selected slot; retaining the installed manifest")
         status = load_json(STATUS_FILE, {})
         if isinstance(status, dict) and status.get("state") == "staged" and STAGED_MANIFEST_FILE.is_file():
             return status
-    boot_slot = running_slot()
     if pending_manifest and (not boot_slot or boot_slot != pending_manifest.get("installed_slot") or boot_slot != current_slot):
         raise RuntimeError("pending update was not booted; retaining the previous manifest")
     # Upgrade legacy updater menus once. Leave the installer's original
@@ -1463,17 +1502,33 @@ def confirm_boot(config: dict[str, str]) -> dict:
             write_grub_cfg(medium, config.get("PVE_THIN_CLIENT_HOSTNAME", "beagle-os"), current_slot)
     if pending_manifest:
         ensure_medium_writable(medium)
+        if not normalized_version(pending_manifest.get("project_version")) and (version := running_build_version()):
+            pending_manifest["project_version"] = version
         write_install_manifest(medium, pending_manifest)
         clear_pending_install_manifest(medium)
     if STAGED_MANIFEST_FILE.exists():
         STAGED_MANIFEST_FILE.unlink()
     manifest = read_install_manifest(medium)
-    version = str(manifest.get("project_version", "")).strip() or current_version(config, medium)
+    version = normalized_version(manifest.get("project_version")) or running_build_version()
+    if (boot_slot == current_slot and manifest.get("installed_slot") == current_slot
+            and not normalized_version(manifest.get("project_version")) and version):
+        # Older Windows sticks and plain ISOs did not carry a project
+        # version. Repair just this manifest, keeping the other slot intact.
+        ensure_medium_writable(medium)
+        write_install_manifest(medium, {**manifest, "project_version": version})
+    # A rollback exchanges the roles of the slots exactly like an update.
+    # Recover the pointer even after a legacy client confirmed its own slot.
+    previous = load_json(PREVIOUS_MANIFEST_FILE, {})
+    fallback = inactive_slot(current_slot)
+    have_previous = (isinstance(previous, dict) and previous.get("installed_slot") == fallback
+                     and slot_has_assets(medium / "live" / fallback))
     status = update_status(
         state="current",
         last_confirmed_at=utcnow(),
         current_slot=current_slot,
         current_version=version,
+        previous_slot=fallback if have_previous else "",
+        previous_version=normalized_version(previous.get("project_version")) if have_previous else "",
         next_slot="",
         next_version="",
         pending_reboot=False,
@@ -1528,8 +1583,9 @@ def rollback_update(config: dict[str, str], *, reboot: bool = False) -> dict:
                          else load_json(PREVIOUS_MANIFEST_FILE, {}))
     if not isinstance(previous_manifest, dict) or not previous_manifest:
         raise RuntimeError("previous install manifest is missing")
-    if previous_manifest.get("installed_slot", previous_slot) != previous_slot or not slot_has_assets(medium / "live" / previous_slot):
+    if previous_slot == current_slot or previous_manifest.get("installed_slot", previous_slot) != previous_slot:
         raise RuntimeError("previous install manifest does not match the rollback slot")
+    check_slot_assets(medium / "live" / previous_slot, previous_manifest)
     select_boot_slot(medium, config, current_slot, previous_slot, {**previous_manifest, "installed_slot": previous_slot})
     updated = update_status(
         state="rollback-reboot-required",

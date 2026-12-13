@@ -324,3 +324,29 @@ def test_iso_extraction_checks_new_files_before_replacing_existing_live_assets(t
             assert (assets / name).read_bytes() == (name.encode() if case == "valid" else b"previous")
         assert not list(assets.glob(".beagle-live.*"))
     assert (assets / "SHA256SUMS").read_text() == manifest
+
+
+def test_installed_version_on_plain_iso_and_windows_usb_uses_booted_build(tmp_path: Path):
+    build = tmp_path / "build-info"
+    build.write_text("PROJECT=beagle-os\nPROJECT_VERSION=8.3.20\nBUILD_FLAVOR=thin-client-live\n")
+    remote = tmp_path / "download"
+    remote.mkdir()
+    (remote / "VERSION").write_text("8.3.21\n")
+    script = WRITE_STAGE.with_name("install_payload_assets.sh")
+    commands = r"""
+        set -euo pipefail
+        source "$1"
+        REMOTE_PAYLOAD_TMP_DIR=
+        LIVE_MEDIUM=
+        CACHED_MANIFEST_FILE=/nonexistent
+        resolve_install_project_version "$2"
+        resolve_install_manifest_file() { echo mock.json; }
+        read_manifest_project_version() { echo 8.3.19; }
+        resolve_install_project_version "$2"
+        resolve_install_project_version /nonexistent
+        REMOTE_PAYLOAD_TMP_DIR="$3"
+        resolve_install_project_version "$2"
+    """
+    result = subprocess.run(["bash", "-c", commands, "bash", str(script), str(build), str(remote)],
+                            check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == ["8.3.20", "8.3.20", "8.3.19", "8.3.21"]

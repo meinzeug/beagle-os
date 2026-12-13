@@ -142,11 +142,21 @@ read_manifest_project_version() {
 resolve_install_project_version() {
   local manifest_file=""
   local project_version=""
+  local build_info="${1:-/etc/beagle-os/build-info}"
 
-  if [[ -n "$REMOTE_PAYLOAD_TMP_DIR" && -f "$REMOTE_PAYLOAD_TMP_DIR/VERSION" ]]; then
-    tr -d ' \n\r' <"$REMOTE_PAYLOAD_TMP_DIR/VERSION"
-    return 0
+  if [[ -n "$REMOTE_PAYLOAD_TMP_DIR" ]]; then
+    if [[ -f "$REMOTE_PAYLOAD_TMP_DIR/VERSION" ]]; then
+      project_version="$(tr -d ' \n\r' <"$REMOTE_PAYLOAD_TMP_DIR/VERSION")"
+    fi
+  elif [[ -r "$build_info" ]]; then
+    # The booted image and bundled installer use the same live assets,
+    # including on a bare ISO or a Windows stick without a USB manifest.
+    project_version="$(sed -n '/^PROJECT_VERSION=/{s/^PROJECT_VERSION=//;p;q;}' "$build_info")"
   fi
+  case "${project_version,,}" in
+    ""|unknown|unset|none|null) ;;
+    *) printf '%s\n' "$project_version"; return 0 ;;
+  esac
 
   manifest_file="$(resolve_install_manifest_file 2>/dev/null || true)"
   if [[ -n "$manifest_file" ]]; then

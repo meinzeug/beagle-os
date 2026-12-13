@@ -1066,6 +1066,7 @@ def test_real_archive_stage_preserves_existing_boot_slots(tmp_path, monkeypatch,
     monkeypatch.setattr(module, "ensure_slot_layout", lambda *_, **_kw: (tmp_path, "a"))
     monkeypatch.setattr(module, "load_json", lambda *args: status)
     monkeypatch.setattr(module, "STAGED_MANIFEST_FILE", tmp_path / "manifest")
+    monkeypatch.setattr(module, "PREVIOUS_MANIFEST_FILE", tmp_path / "previous")
     monkeypatch.setattr(module, "current_version", lambda *args: "1")
     monkeypatch.setattr(module, "running_slot", lambda: "b" if outcome == "different_boot" else "a")
     monkeypatch.setattr(module, "path_is_ram_backed", lambda _: False)
@@ -1209,17 +1210,20 @@ def test_failed_slot_switch_restores_previous_selection(tmp_path, monkeypatch, o
 
     module = _load_update_client_module()
     pending = {"installed_slot": "a", "project_version": "1.1"} if operation == "rollback" else {}
-    new_manifest = {"installed_slot": "b", "project_version": "1.2"}
     status = {"state": "staged", "staged_slot": "b", "previous_slot": "b"}
     pointer = tmp_path / "live/current"
-    pointer.parent.mkdir()
+    folder = pointer.parent / "b"
+    folder.mkdir(parents=True)
+    for name in ("vmlinuz", "initrd.img", "filesystem.squashfs"):
+        (folder / name).write_bytes(name.encode())
+    new_manifest = module.build_manifest(folder, "1.2", "", slot="b", previous_version="1.1")
     module.atomic_symlink("a", pointer)
     if pending:
         module.write_pending_install_manifest(tmp_path, pending)
     monkeypatch.setattr(module, "boot_mode", lambda: "runtime")
     monkeypatch.setattr(module, "ensure_slot_layout", lambda *a, **kw: (tmp_path, "a"))
-    monkeypatch.setattr(module, "slot_has_assets", lambda _: True)
-    monkeypatch.setattr(module, "read_install_manifest", lambda _: new_manifest)
+    monkeypatch.setattr(module, "running_slot", lambda: "a")
+    monkeypatch.setattr(module, "read_install_manifest", lambda _: new_manifest if pending else {"installed_slot": "a"})
     monkeypatch.setattr(module, "STATUS_FILE", tmp_path / "status.json")
     monkeypatch.setattr(module, "STAGED_MANIFEST_FILE", tmp_path / "staged.json")
     module.STATUS_FILE.write_text(json.dumps(status))
@@ -1333,3 +1337,162 @@ def test_retry_budget_and_permanent_transfer_errors(tmp_path, monkeypatch, code,
     assert len(calls) == attempts
     assert calls[-1].exists() == (http != "416")
     assert not calls[-1].with_name("payload.tar.gz").exists()
+
+
+@pytest.fixture
+def ab_medium(tmp_path, monkeypatch):
+    client = _load_update_client_module()
+    root = client.persistent_state_dir(tmp_path) / "update"
+    root.mkdir(parents=True)
+    monkeypatch.setattr(client, "boot_mode", lambda: "runtime")
+    monkeypatch.setattr(client, "ensure_dirs", lambda: None)
+    monkeypatch.setattr(client, "live_medium", lambda: tmp_path)
+    monkeypatch.setattr(client, "ensure_medium_writable", lambda *_: None)
+    monkeypatch.setattr(client, "root_uuid_for_medium", lambda _: "DEAD-BEEF")
+    monkeypatch.setattr(client, "running_slot", lambda: "a")
+    monkeypatch.setattr(client, "running_build_version", lambda: "8.3.20")
+    monkeypatch.setattr(client, "STATUS_FILE", root / "status.json")
+    monkeypatch.setattr(client, "STAGED_MANIFEST_FILE", root / "staged-manifest.json")
+    monkeypatch.setattr(client, "PREVIOUS_MANIFEST_FILE", root / "install-manifest.previous.json")
+    monkeypatch.setattr(client.subprocess, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(client, "INSTALL_CONFIG_DIR", tmp_path / "config")
+    for slot in ("a", "b"):
+        folder = tmp_path / "live" / slot
+        folder.mkdir(parents=True)
+        for name in ("vmlinuz", "initrd.img", "filesystem.squashfs"):
+            (folder / name).write_bytes((name + slot).encode())
+    client.atomic_symlink("a", tmp_path / "live" / "current")
+    return client
+
+
+def test_repair_legacy_windows_rollback_preserves_previous_manifest(ab_medium, tmp_path):
+    c = ab_medium
+    a = c.build_manifest(tmp_path / "live/a", "unknown", "", slot="a", previous_version="")
+    b = c.build_manifest(tmp_path / "live/b", "8.3.21", "", slot="b", previous_version="8.3.20")
+    c.write_install_manifest(tmp_path, b)
+    c.write_install_manifest(tmp_path, a)
+    c.update_status(state="current", current_slot="a", current_version="unknown", previous_slot="a")
+    original = c.PREVIOUS_MANIFEST_FILE.read_bytes()
+    for _ in range(2):
+        result = c.confirm_boot({})
+        assert (result["current_version"], result["current_slot"]) == ("8.3.20", "a")
+        assert (result["previous_version"], result["previous_slot"]) == ("8.3.21", "b")
+        assert c.read_install_manifest(tmp_path)["project_version"] == "8.3.20"
+        assert c.PREVIOUS_MANIFEST_FILE.read_bytes() == original
+    assert c.rollback_update({})["next_slot"] == "b"
+
+
+def test_update_then_confirmed_rollback_swaps_slots_and_versions(ab_medium, tmp_path, monkeypatch):
+    c = ab_medium
+    a = c.build_manifest(tmp_path / "live/a", "8.3.20", "", slot="a", previous_version="")
+    b = c.build_manifest(tmp_path / "live/b", "8.3.21", "", slot="b", previous_version="8.3.20")
+    c.write_install_manifest(tmp_path, a)
+    c.update_status(state="staged", staged_slot="b", staged_version="8.3.21", current_version="8.3.20")
+    c.write_json_atomic(c.STAGED_MANIFEST_FILE, b)
+    assert c.apply_update({})["next_slot"] == "b"
+    with pytest.raises(RuntimeError, match="not booted"):
+        c.confirm_boot({})
+    assert c.read_install_manifest(tmp_path) == a
+    monkeypatch.setattr(c, "running_slot", lambda: "b")
+    result = c.confirm_boot({})
+    assert (result["current_slot"], result["previous_slot"]) == ("b", "a")
+    assert result["current_version"] == "8.3.21"
+    assert c.rollback_update({})["next_slot"] == "a"
+    monkeypatch.setattr(c, "running_slot", lambda: "a")
+    result = c.confirm_boot({})
+    assert (result["current_slot"], result["previous_slot"]) == ("a", "b")
+    assert (result["current_version"], result["previous_version"]) == ("8.3.20", "8.3.21")
+    assert not result["pending_confirm"] and not result["pending_reboot"]
+    assert c.read_install_manifest(tmp_path) == a
+    assert c.load_json(c.PREVIOUS_MANIFEST_FILE, {}) == b
+
+
+@pytest.mark.parametrize("operation", ["apply", "rollback"])
+@pytest.mark.parametrize("damage", ["vmlinuz", "initrd.img", "filesystem.squashfs", "link", "missing_hash", "missing_image"])
+def test_never_select_a_slot_whose_images_changed(ab_medium, tmp_path, operation, damage):
+    c = ab_medium
+    a = c.build_manifest(tmp_path / "live/a", "1.1", "", slot="a", previous_version="")
+    folder = tmp_path / "live/b"
+    b = c.build_manifest(folder, "1.2", "", slot="b", previous_version="1.1")
+    if damage == "missing_hash":
+        del b["initrd_sha256"]
+    elif damage == "missing_image":
+        (folder / "initrd.img").unlink()
+    elif damage == "link":
+        original = folder / "vmlinuz"
+        original.rename(tmp_path / "kernel")
+        original.symlink_to(tmp_path / "kernel")
+    else:
+        (folder / damage).write_bytes(b"unexpected content")
+    c.write_install_manifest(tmp_path, b)
+    c.write_install_manifest(tmp_path, a)
+    c.write_json_atomic(c.STAGED_MANIFEST_FILE, b)
+    status = c.update_status(state="staged" if operation == "apply" else "current", staged_slot="b", previous_slot="b")
+    with pytest.raises(RuntimeError, match="checksum|asset"):
+        getattr(c, operation + "_update")({})
+    assert c.read_install_manifest(tmp_path) == a
+    assert c.read_pending_install_manifest(tmp_path) == {}
+    assert c.linked_slot(tmp_path / "live/current") == "a"
+    assert c.load_json(c.STATUS_FILE, {}) == status
+    assert not (tmp_path / "boot/grub/grub.cfg").exists()
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_first_live_update_keeps_a_rollback_target_after_slot_migration(ab_medium, tmp_path, monkeypatch, cancel):
+    c = ab_medium
+    b = c.build_manifest(tmp_path / "live/b", "8.3.21", "", slot="b", previous_version="8.3.20")
+    c.update_status(state="staged", staged_slot="b", current_version="8.3.20")
+    c.write_json_atomic(c.STAGED_MANIFEST_FILE, b)
+    # First update on a Live stick. The writer has no installed manifest.
+    monkeypatch.setattr(c, "running_slot", lambda: "")
+    assert c.apply_update({})["next_slot"] == "b"
+    a = c.read_install_manifest(tmp_path)
+    assert a["project_version"] == "8.3.20" and a["installed_slot"] == "a"
+    assert a["vmlinuz_sha256"] == c.sha256sum(tmp_path / "live/a/vmlinuz")
+    if not cancel:
+        monkeypatch.setattr(c, "running_slot", lambda: "b")
+        assert c.confirm_boot({})["previous_slot"] == "a"
+    assert c.rollback_update({})["next_slot"] == "a"
+    monkeypatch.setattr(c, "running_slot", lambda: "a")
+    confirmed = c.confirm_boot({})
+    assert confirmed["current_version"] == "8.3.20"
+    assert confirmed["previous_slot"] == ("" if cancel else "b")
+    assert c.read_install_manifest(tmp_path) == a
+
+
+def test_reusing_the_inactive_slot_retires_its_old_rollback_manifest(ab_medium, tmp_path, monkeypatch):
+    c = ab_medium
+    c.write_install_manifest(tmp_path, c.build_manifest(tmp_path / "live/b", "1", "", slot="b", previous_version=""))
+    c.write_install_manifest(tmp_path, c.build_manifest(tmp_path / "live/a", "2", "", slot="a", previous_version="1"))
+    assert c.confirm_boot({})["previous_slot"] == "b"
+
+    def extract(_archive, path):
+        for name in ("vmlinuz", "initrd.img", "filesystem.squashfs"):
+            (path / name).write_bytes(b"new")
+        return {p.name: c.sha256sum(p) for p in path.iterdir()}
+
+    monkeypatch.setattr(c, "download_payload", lambda *args: (None, "3"))
+    monkeypatch.setattr(c, "path_is_ram_backed", lambda _: False)
+    monkeypatch.setattr(c, "unpack_slot_assets", extract)
+    staged = c.stage_update({"latest_version": "3", "available": True}, {})
+    assert staged["previous_slot"] == staged["previous_version"] == ""
+    assert not c.PREVIOUS_MANIFEST_FILE.exists()
+    assert not (c.persistent_state_dir(tmp_path) / "install-manifest.previous.json").exists()
+    with pytest.raises(RuntimeError, match="no rollback"):
+        c.rollback_update({})
+    assert c.apply_update({})["next_slot"] == "b"
+    assert c.rollback_update({})["next_slot"] == "a"
+    assert c.confirm_boot({})["previous_slot"] == ""
+
+
+def test_manual_boot_cannot_confirm_or_overwrite_a_different_selected_slot(ab_medium, tmp_path, monkeypatch):
+    c = ab_medium
+    monkeypatch.setattr(c, "running_slot", lambda: "b")
+    b = c.build_manifest(tmp_path / "live/b", "2", "", slot="b", previous_version="1")
+    c.write_json_atomic(c.STAGED_MANIFEST_FILE, b)
+    status = c.update_status(state="staged", staged_slot="b", current_slot="a")
+    for action in (c.confirm_boot, c.apply_update):
+        with pytest.raises(RuntimeError, match="booted slot"):
+            action({})
+    assert c.load_json(c.STATUS_FILE, {}) == status
+    assert c.linked_slot(tmp_path / "live/current") == "a"
