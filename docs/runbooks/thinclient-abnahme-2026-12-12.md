@@ -435,3 +435,85 @@ nach 6,103 Sekunden fort. Die nachfolgenden Abgleiche behalten ihre
 bisherigen Zeitlimits. Ein weiterer Test behielt bei einer ausgebliebenen
 Antwort die vorhandene Gerätesperre bei und löste sie erst nach einer
 erfolgreichen Antwort mit entsprechender Anweisung.
+
+## Prüfung der unter Windows erzeugten USB-Datenträger auf Hetzner
+
+Die beiden unter Windows mit DiskPart beschriebenen virtuellen Datenträger
+aus [Lauf 49033102163](https://github.com/meinzeug/beagle-os/actions/runs/49033102163)
+wurden nach dem Abmelden der Laufwerke verschlüsselt übertragen. Die
+SHA-256-Werte beider VHDs stimmten nach dem Entschlüsseln mit dem
+Windows-Protokoll überein. Nach der Konvertierung in ein Rohabbild wurden
+Kernel, Initramfs, SquashFS und die EFI-Datei gegen das Ausgangsmedium
+geprüft. QEMU auf der temporären Hetzner-VM präsentierte die Abbilder als
+USB-Massenspeicher. Für diese Durchläufe gab es keine künstliche Auflösung
+des im Testprofil absichtlich ungültigen Manager-Hostnamens.
+
+| Medium | Start | Ziel | Ergebnis in UTC |
+|---|---|---|---|
+| Windows Live | UEFI | Direkt vom Stick | 12. Dezember 23:04:42, Desktop |
+| Windows Live | BIOS | Direkt vom Stick | 12. Dezember 23:17:06, Desktop |
+| Windows Installation ohne Netzwerkkarte | UEFI | Kaltstart mit BIOS, Netzwerk wieder verfügbar | 12. Dezember 23:48:01, Desktop |
+| Windows Installation mit Netzwerk | BIOS | Kaltstart mit UEFI | 13. Dezember 00:01:38, Desktop |
+| Linux Installation aus dem CI-Abbild | BIOS | Kaltstart mit UEFI | 12. Dezember 23:07:18, Desktop |
+
+Der Installer musste die Installation abschließen. Für die Abnahme der
+Zielplatte wurde eine neue QEMU-Instanz ohne USB-Stick und ohne CD gestartet.
+Die beiden wiederholten Windows-Installationen prüften DHCP, Standardroute,
+Xorg, Openbox, NetBridge und den ausführbaren Streaming-Client. Der
+Testmanager für eine echte Gerätebindung war den nachfolgenden
+Durchläufen vorbehalten.
+
+Bei einer früheren Parallelprüfung liefen die beiden Zielplatten unter
+`/tmp` in ein gemeinsames, 1,9 GiB großes tmpfs. QEMU hielt sie mit
+`nospace` an. Beide Gäste konnten nach Freigabe von Platz fortfahren.
+Für die Tabelle zählen die vollständigen Wiederholungen mit neuen
+Zielplatten. Seit `53bfac6` liegen diese unter `/var/tmp`.
+
+## Auf srv1 angebotene Medien mit gebundenem Testgerät
+
+Für den Stand `2145e20` wurden die vier angebotenen Vorlagen und deren
+SHA-256-Einträge über HTTPS geprüft. Die Skripte wurden für ein isoliertes
+Geräteprofil gerendert. Das Profil enthielt die Adresse und den
+TLS-Schlüsselabdruck des Testmanagers. Diese Tests registrierten keine
+zusätzlichen Geräte am produktiven Manager.
+
+| Datei | SHA-256 |
+|---|---|
+| Installer-ISO | `ccc3c1e0224fd8c3db0712715f2e06d861964dfb9e2b4cfe076f9a56f637780a` |
+| USB-Paket | `88a5f31dafd4b0631074d333df9475145df65211ad9f0c62896e460f96101e28` |
+| Prüfsummenliste des Live-Systems | `adfcd1c688a56bf487b5f16c545917ad60cdd0b4fe7fe542516ce4af7d4ae300` |
+
+Die Shell-Skripte schrieben je einen über den Linux-USB-Stack simulierten
+Wechseldatenträger. Die folgenden PowerShell-7-Läufe verwendeten Linux
+mit simulierten Windows-Laufwerksfunktionen. Die separate Windows-Prüfung
+mit DiskPart ist oben beschrieben.
+
+| Werkzeug | Quelle | Erreichtes Ziel | Abnahme in UTC |
+|---|---|---|---|
+| Shell Live | BIOS, Stick | X11 und Openbox direkt von FAT | 12. Dezember 23:34:48 |
+| Shell Installer | UEFI, Stick | Kaltstart mit BIOS von ext4 | 12. Dezember 23:51:00 |
+| PowerShell Live | UEFI, Stick | X11 und Openbox direkt von FAT | 13. Dezember 00:02:17 |
+| PowerShell Installer | BIOS, Stick | Kaltstart mit UEFI von ext4 | 13. Dezember 00:18:54 |
+
+Die Registrierung lieferte HTTP 201. Nach der Bindung an das Testgerät
+antwortete der Manager auf dessen Gerätesynchronisierung mit HTTP 200.
+Der Streaming-Client hatte in allen vier Fällen den SHA-256-Wert
+`a91294f11512782b515a8b0a2127b46b42c80dfe84fcde3479b3d0fbfe0142c6`.
+Die Prüfung des Live-Sticks aus Windows mit den zusätzlichen Anforderungen
+an Standardroute und NetBridge bestand erneut am 13. Dezember um 00:10:45
+unter BIOS und um 00:19:07 UTC unter UEFI.
+
+## Laufende Sitzung beim Aktualisieren schützen
+
+Auf dem physischen Thinclient lief der native Prozess als `beagle-stream`.
+Der bisherige Test prüfte einen Prozessnamen, der länger als das von
+`pgrep -x` ausgewertete Linux-Feld ist, und zusätzlich das Startskript.
+Seit `979483a` erkennt der Updater auch den nativen Prozess und den auf
+15 Bytes gekürzten früheren Namen. Wenn die Prozessabfrage fehlschlägt,
+bleiben das Downloadlimit und die Neustartsperre aktiv.
+
+Die korrigierte Prüfung lief am 12. Dezember um 23:53 UTC direkt gegen
+den aktiven Client. Sie meldete die Sitzung als beschäftigt. Der
+Streaming-Dienst und der NetBridge-Agent blieben aktiv. Auf der physischen
+Maschine lag eine neue Rolling-Version in Slot B bereit. Sie lief während
+dieser Prüfung weiter von Slot A.
