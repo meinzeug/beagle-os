@@ -630,6 +630,8 @@ ${hsts_header}
 
     location ^~ /beagle-api/api/v1/auth/ {
       limit_req zone=beagle_auth burst=120 nodelay;
+      # Match the browser's path when setting, renewing and clearing the refresh cookie.
+      proxy_cookie_path /api/v1/auth /beagle-api/api/v1/auth;
       proxy_pass ${BEAGLE_API_UPSTREAM}/api/v1/auth/;
       proxy_http_version 1.1;
       proxy_set_header Host \$host;
