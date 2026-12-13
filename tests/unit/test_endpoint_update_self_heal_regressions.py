@@ -76,6 +76,110 @@ def _load_update_client_module():
     return module
 
 
+@pytest.mark.parametrize("slot", ["a", "b"])
+@pytest.mark.parametrize("live_usb", [False, True])
+def test_updater_generates_bootable_grub_entries_for_both_firmware_paths(tmp_path, monkeypatch, slot, live_usb):
+    import shutil
+    import subprocess
+
+    module = _load_update_client_module()
+    get_text = module.Path.read_text
+    # The previous updater removed the boot flags. Regenerate from this degraded state.
+    cmdline = "boot=live live-media-path=/live/a pve_thin_client.mode=runtime"
+    if live_usb:
+        cmdline += " pve_thin_client.network_tui=1 pve_thin_client.update_persistence=1"
+    monkeypatch.setattr(module.Path, "read_text", lambda p, **kw: cmdline if str(p) == "/proc/cmdline" else get_text(p, **kw))
+    monkeypatch.setattr(module, "root_uuid_for_medium", lambda medium: "DEAD-BEEF")
+    menu = tmp_path / "boot/grub/grub.cfg"
+    module.write_grub_cfg(tmp_path, "qa-host", slot)
+    text = menu.read_text()
+    kernels = [line.split() for line in text.splitlines() if line.strip().startswith("linux ")]
+    initrds = [line.split()[1] for line in text.splitlines() if line.strip().startswith("initrd ")]
+    assert len(kernels) == len(initrds) == (6 if live_usb else 7)
+    for kernel, initrd, target in zip(kernels, initrds, [slot] * (len(kernels) - 2) + ["a", "b"]):
+        assert kernel[1] == f"/live/{target}/vmlinuz"
+        assert initrd == f"/live/{target}/initrd.img"
+        assert f"live-media-path=/live/{target}" in kernel
+        assert "live-media=/dev/disk/by-uuid/DEAD-BEEF" in kernel
+        assert [x for x in kernel if x.startswith("ip=")] == ["ip=none"]
+        assert {"systemd.ssh_auto=no", "usbcore.autosuspend=-1", "pve_thin_client.mode=runtime"} <= set(kernel)
+        assert ("pve_thin_client.network_tui=1" in kernel) == live_usb
+    assert sum("toram" in kernel for kernel in kernels) == 1
+    assert "toram" not in kernels[0]
+    if live_usb:
+        assert not any(word in text for word in ("insmod ", "search ", "gfxterm"))
+        assert {"rootwait", "usb-storage.delay_use=5", "pve_thin_client.update_persistence=1"} <= set(kernels[0])
+    else:
+        assert text.count("search --no-floppy --fs-uuid --set=root DEAD-BEEF") == len(kernels)
+        assert "pve_thin_client.client_mode=desktop" in kernels[0]
+        assert "pve_thin_client.client_mode=gaming" in kernels[1]
+    if shutil.which("grub-script-check"):
+        subprocess.run(["grub-script-check", str(menu)], check=True)
+    before = menu.stat().st_ino
+    module.write_grub_cfg(tmp_path, "qa-host", slot)
+    assert menu.stat().st_ino == before
+
+
+@pytest.mark.parametrize("gateway", ["", "10.44.0.1"])
+def test_updater_keeps_writer_static_network_without_copying_arbitrary_arguments(monkeypatch, gateway):
+    module = _load_update_client_module()
+    static = f"ip=10.44.0.2::{gateway}:255.255.255.0:qa-host:enp0s3:none"
+    args = f"{static} ip=dhcp pve_thin_client.live_usb=1 pve_thin_client.update_persistence=x;halt toram"
+    monkeypatch.setattr(module.Path, "read_text", lambda *_a, **_kw: args)
+    kept = module.preserved_runtime_kernel_args().split()
+    assert [arg for arg in kept if arg.startswith("ip=")] == [static]
+    assert "pve_thin_client.live_usb=1" in kept
+    assert "toram" not in kept
+    assert "halt" not in " ".join(kept)
+
+
+def test_update_scan_leaves_a_new_live_stick_untouched_until_staging(tmp_path, monkeypatch):
+    module = _load_update_client_module()
+    live = tmp_path / "live"
+    live.mkdir()
+    for name in ("vmlinuz", "initrd.img", "filesystem.squashfs"):
+        (live / name).write_bytes(b"live")
+    monkeypatch.setattr(module, "live_medium", lambda: tmp_path)
+    monkeypatch.setattr(module, "ensure_medium_writable", lambda *_: pytest.fail("unexpected write"))
+    assert module.ensure_slot_layout({}) == (tmp_path, "a")
+    assert not (live / "a").exists()
+    assert not (live / "current").exists()
+    monkeypatch.setattr(module, "ensure_medium_writable", lambda *_: None)
+    monkeypatch.setattr(module, "log", lambda *_: None)
+    monkeypatch.setattr(module, "root_uuid_for_medium", lambda *_: "AABB-CCDD")
+    assert module.ensure_slot_layout({}, writable=True) == (tmp_path, "a")
+    assert module.linked_slot(live / "current") == "a"
+    assert (live / "a/filesystem.squashfs").read_bytes() == b"live"
+    assert "ip=none" in (tmp_path / "boot/grub/grub.cfg").read_text()
+
+
+@pytest.mark.parametrize("previous", ["original", "legacy", "healthy"])
+def test_confirm_boot_repairs_only_degraded_slot_menu(tmp_path, monkeypatch, previous):
+    module = _load_update_client_module()
+    menu = tmp_path / "boot/grub/grub.cfg"
+    menu.parent.mkdir(parents=True)
+    slot = "current" if previous == "original" else "a"
+    flags = "" if previous == "legacy" else "ip=none systemd.ssh_auto=no"
+    original = f"linux /live/{slot}/vmlinuz live-media-path=/live/{slot} {flags}\n"
+    menu.write_text(original)
+    monkeypatch.setattr(module, "boot_mode", lambda: "runtime")
+    monkeypatch.setattr(module, "ensure_slot_layout", lambda config: (tmp_path, "a"))
+    monkeypatch.setattr(module, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(module, "STAGED_MANIFEST_FILE", tmp_path / "staged.json")
+    monkeypatch.setattr(module, "read_pending_install_manifest", lambda _: {})
+    monkeypatch.setattr(module, "running_slot", lambda: "a" if slot == "a" else "")
+    monkeypatch.setattr(module, "read_install_manifest", lambda _: {"project_version": "1.0"})
+    monkeypatch.setattr(module, "update_status", lambda **kw: kw)
+    monkeypatch.setattr(module, "ensure_medium_writable", lambda *_: None)
+    monkeypatch.setattr(module, "root_uuid_for_medium", lambda medium: "AA55-02CD")
+    assert module.confirm_boot({})["state"] == "current"
+    if previous == "legacy":
+        assert "systemd.ssh_auto=no" in menu.read_text()
+        assert "ip=none" in menu.read_text()
+    else:
+        assert menu.read_text() == original
+
+
 def _load_guest_updater_module():
     loader = importlib.machinery.SourceFileLoader("beagle_guest_updater_test", str(GUEST_UPDATER))
     spec = importlib.util.spec_from_loader(loader.name, loader)

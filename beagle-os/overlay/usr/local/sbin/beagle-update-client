@@ -466,85 +466,88 @@ def root_uuid_for_medium(medium: Path) -> str:
 
 
 def write_grub_cfg(medium: Path, hostname: str, current_slot: str = "a") -> None:
-    """Write grub.cfg to medium, booting directly from *current_slot*.
-
-    Grub entries reference the slot directory directly (e.g. /live/a/) so that
-    no symlink is needed — important for VFAT live-USB media where symlinks are
-    not supported.
-    """
+    """Select a concrete slot on ext4 and FAT, including manual recovery entries."""
     root_uuid = root_uuid_for_medium(medium)
-    grub_cfg = medium / "boot" / "grub" / "grub.cfg"
-    extra_args = preserved_runtime_kernel_args()
-    grub_cfg.parent.mkdir(parents=True, exist_ok=True)
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", root_uuid):
+        raise RuntimeError("invalid filesystem UUID for boot menu")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", hostname):
+        raise RuntimeError("invalid thin-client hostname for boot menu")
     slot = current_slot if current_slot in {"a", "b"} else "a"
-    inactive = "b" if slot == "a" else "a"
-    content = f"""insmod part_gpt
-insmod ext2
-insmod jpeg
-insmod gfxterm
-terminal_output gfxterm
-if [ -f /boot/grub/background.jpg ]; then
-  background_image /boot/grub/background.jpg
+    extra_args = preserved_runtime_kernel_args()
+    live_usb = "pve_thin_client.network_tui=1" in extra_args.split() or "pve_thin_client.live_usb=1" in extra_args.split()
+    # PowerShell ships a self-contained GRUB with no external module tree.
+    # Both USB writers load grub.cfg from the selected boot partition. Use
+    # that partition directly, without search, gfxterm or ext2 on FAT.
+    header = "" if live_usb else """if [ "$grub_platform" = "pc" ]; then
+  insmod biosdisk
 fi
-set color_normal=white/black
-set color_highlight=cyan/black
+insmod part_gpt
+insmod part_msdos
+insmod ext2
+"""
+    search = "" if live_usb else f"  search --no-floppy --fs-uuid --set=root {root_uuid}\n"
+    content = header + """terminal_output console
 set default=0
 set timeout=4
-
-menuentry 'Beagle OS Live' {{
-  search --no-floppy --fs-uuid --set=root {root_uuid}
-    linux /live/{slot}/vmlinuz boot=live components username=thinclient hostname={hostname} live-media=/dev/disk/by-uuid/{root_uuid} live-media-path=/live/{slot} live-media-timeout=10 ignore_uuid quiet splash loglevel=3 systemd.show_status=0 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.ignore-serial-consoles pve_thin_client.mode=runtime{extra_args}
-  initrd /live/{slot}/initrd.img
-}}
-
-menuentry 'Beagle OS Live (safe mode)' {{
-  search --no-floppy --fs-uuid --set=root {root_uuid}
-    linux /live/{slot}/vmlinuz boot=live components username=thinclient hostname={hostname} live-media=/dev/disk/by-uuid/{root_uuid} live-media-path=/live/{slot} live-media-timeout=10 ignore_uuid loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime{extra_args} nomodeset irqpoll pci=nomsi noapic
-  initrd /live/{slot}/initrd.img
-}}
-
-menuentry 'Beagle OS Live (legacy IRQ mode)' {{
-    search --no-floppy --fs-uuid --set=root {root_uuid}
-    linux /live/{slot}/vmlinuz boot=live components username=thinclient hostname={hostname} live-media=/dev/disk/by-uuid/{root_uuid} live-media-path=/live/{slot} live-media-timeout=10 ignore_uuid loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime{extra_args} nomodeset irqpoll noapic nolapic
-    initrd /live/{slot}/initrd.img
-}}
-
-menuentry 'Beagle OS Live (Slot A fallback)' {{
-  search --no-floppy --fs-uuid --set=root {root_uuid}
-    linux /live/a/vmlinuz boot=live components username=thinclient hostname={hostname} live-media=/dev/disk/by-uuid/{root_uuid} live-media-path=/live/a live-media-timeout=10 ignore_uuid loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime{extra_args} nomodeset irqpoll pci=nomsi noapic
-  initrd /live/a/initrd.img
-}}
-
-menuentry 'Beagle OS Live (Slot B fallback)' {{
-  search --no-floppy --fs-uuid --set=root {root_uuid}
-    linux /live/b/vmlinuz boot=live components username=thinclient hostname={hostname} live-media=/dev/disk/by-uuid/{root_uuid} live-media-path=/live/b live-media-timeout=10 ignore_uuid loglevel=7 systemd.show_status=1 systemd.gpt_auto=0 vt.global_cursor_default=0 console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime{extra_args} nomodeset irqpoll pci=nomsi noapic
-  initrd /live/b/initrd.img
+set gfxpayload=text
+"""
+    name = "Beagle OS Live" if live_usb else "Beagle OS Desktop"
+    desktop = "" if live_usb else " pve_thin_client.client_mode=desktop"
+    visible = "loglevel=5 vt.global_cursor_default=1 consoleblank=0"
+    safe = "loglevel=7 vt.global_cursor_default=0 nomodeset irqpoll pci=nomsi noapic"
+    legacy = "loglevel=7 vt.global_cursor_default=0 nomodeset irqpoll noapic nolapic"
+    if live_usb:
+        usb_compat = " amd_iommu=off idle=poll module_blacklist=sdhci,sdhci_pci,sdhci_acpi rd.driver.blacklist=sdhci,sdhci_pci,sdhci_acpi"
+        safe += usb_compat
+        legacy += usb_compat
+    entries = [(name, slot, visible, desktop)]
+    if not live_usb:
+        entries.append(("Beagle OS Gaming", slot, visible, " pve_thin_client.client_mode=gaming"))
+    entries.extend([
+        (name + " (safe mode)", slot, safe, desktop),
+        (name + " (legacy IRQ mode)", slot, legacy, desktop),
+        (name + " (copy to RAM compatibility mode)", slot, safe + " toram", desktop),
+        ("Beagle OS (Slot A fallback)", "a", safe, desktop),
+        ("Beagle OS (Slot B fallback)", "b", safe, desktop),
+    ])
+    for title, target, flags, mode in entries:
+        content += f"""
+menuentry '{title}' {{
+{search}  linux /live/{target}/vmlinuz boot=live components username=thinclient hostname={hostname} live-media=/dev/disk/by-uuid/{root_uuid} live-media-path=/live/{target} live-media-timeout=30 ignore_uuid systemd.show_status=1 systemd.gpt_auto=0 systemd.ssh_auto=no console=tty0 console=ttyS0,115200n8 plymouth.enable=0 pve_thin_client.mode=runtime{extra_args}{mode} {flags}
+  initrd /live/{target}/initrd.img
 }}
 """
+    grub_cfg = medium / "boot" / "grub" / "grub.cfg"
+    if grub_cfg.is_file() and grub_cfg.read_bytes() == content.encode("utf-8"):
+        return
+    grub_cfg.parent.mkdir(parents=True, exist_ok=True)
     temporary = grub_cfg.with_name("grub.cfg.new")
     temporary.write_text(content, encoding="utf-8")
     temporary.replace(grub_cfg)
 
 
 def preserved_runtime_kernel_args() -> str:
-    """Preserve non-default runtime boot flags when rewriting GRUB after updates."""
+    """Keep local-media defaults and the USB writer's static IPv4 preset."""
     try:
-        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
+        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8").split()
     except OSError:
-        cmdline = ""
-    keep_exact = {
-        "pve_thin_client.network_tui=1",
-    }
-    keep_prefixes = (
-        "pve_thin_client.live_usb=",
-        "pve_thin_client.update_persistence=",
-    )
-    preserved: list[str] = []
-    for token in cmdline.split():
-        if token in keep_exact or any(token.startswith(prefix) for prefix in keep_prefixes):
+        cmdline = []
+    # Old updater menus lost ip=none, causing boot-time network waits.
+    # Only accept a static argument in the format emitted by the writers.
+    ipv4 = r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}"
+    static = rf"ip={ipv4}::(?:{ipv4})?:{ipv4}:[a-zA-Z0-9.-]+:[a-zA-Z0-9_.:-]+:none"
+    network = next((arg for arg in cmdline if re.fullmatch(static, arg)), "ip=none")
+    preserved = [network, "usbcore.autosuspend=-1", "idle=nomwait", "processor.max_cstate=1"]
+    for token in cmdline:
+        if token == "pve_thin_client.network_tui=1" or (
+            token.startswith(("pve_thin_client.live_usb=", "pve_thin_client.update_persistence="))
+            and re.fullmatch(r"[a-zA-Z0-9_.-]+=[a-zA-Z0-9_.-]+", token)
+        ):
             if token not in preserved:
                 preserved.append(token)
-    return (" " + " ".join(preserved)) if preserved else ""
+    if "pve_thin_client.network_tui=1" in preserved or "pve_thin_client.live_usb=1" in preserved:
+        preserved.extend(["rootdelay=15", "rootwait", "usb-storage.delay_use=5", "mmc_core.use_spi_crc=N"])
+    return " " + " ".join(preserved)
 
 
 def ensure_slot_layout(config: dict[str, str], *, writable: bool = False) -> tuple[Path, str]:
@@ -559,10 +562,14 @@ def ensure_slot_layout(config: dict[str, str], *, writable: bool = False) -> tup
 
     current_link = live_dir / "current"
     current_slot = linked_slot(current_link)
-    needs_write = writable or not slot_a.is_dir() or not slot_b.is_dir() or migrate_legacy or current_slot not in {"a", "b"}
-
-    if needs_write:
+    # A fresh Live stick is already bootable. Merely checking for updates
+    # must not duplicate its entire filesystem or replace the writer's menu.
+    if not writable and migrate_legacy and not current_slot and not slot_has_assets(slot_b):
+        return medium, "a"
+    needs_layout = not slot_a.is_dir() or not slot_b.is_dir() or migrate_legacy or current_slot not in {"a", "b"}
+    if needs_layout or writable:
         ensure_medium_writable(medium)
+    if needs_layout:
         slot_a.mkdir(parents=True, exist_ok=True)
         slot_b.mkdir(parents=True, exist_ok=True)
         if migrate_legacy:
@@ -1406,7 +1413,7 @@ def apply_update(config: dict[str, str], *, reboot: bool = False) -> dict:
 def confirm_boot(config: dict[str, str]) -> dict:
     if boot_mode() != "runtime":
         return update_status(state="skipped", last_error="")
-    medium, current_slot = ensure_slot_layout(config, writable=True)
+    medium, current_slot = ensure_slot_layout(config)
     pending_manifest = read_pending_install_manifest(medium)
     if not pending_manifest:
         status = load_json(STATUS_FILE, {})
@@ -1415,7 +1422,16 @@ def confirm_boot(config: dict[str, str]) -> dict:
     boot_slot = running_slot()
     if pending_manifest and (not boot_slot or boot_slot != pending_manifest.get("installed_slot") or boot_slot != current_slot):
         raise RuntimeError("pending update was not booted; retaining the previous manifest")
+    # Upgrade legacy updater menus once. Leave the installer's original
+    # /live/current menu and the flat USB layout intact on ordinary boots.
+    grub_cfg = medium / "boot" / "grub" / "grub.cfg"
+    if boot_slot and boot_slot == current_slot and grub_cfg.is_file():
+        menu = grub_cfg.read_text(encoding="utf-8", errors="replace")
+        if f"live-media-path=/live/{boot_slot} " in menu and "systemd.ssh_auto=no" not in menu:
+            ensure_medium_writable(medium)
+            write_grub_cfg(medium, config.get("PVE_THIN_CLIENT_HOSTNAME", "beagle-os"), current_slot)
     if pending_manifest:
+        ensure_medium_writable(medium)
         write_install_manifest(medium, pending_manifest)
         clear_pending_install_manifest(medium)
     if STAGED_MANIFEST_FILE.exists():
