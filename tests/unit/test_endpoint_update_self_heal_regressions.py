@@ -1135,8 +1135,6 @@ def test_throttled_update_resumes_only_the_same_verified_revision(tmp_path, monk
     feed = {"latest_version": version, "payload_sha256": sha, "payload_url": url,
             "payload_filename": filename, "payload_size": len(revision)}
     config = {"PVE_THIN_CLIENT_BEAGLE_MANAGER_URL": "https://srv1/beagle-api"}
-    with pytest.raises(RuntimeError, match="timed out"):
-        module.download_payload(feed, config)
     path, _ = module.download_payload(feed, config)
     assert events == [b"", revision[:4], revision[:9]]
     assert path.read_bytes() == revision
@@ -1243,3 +1241,95 @@ def test_failed_slot_switch_restores_previous_selection(tmp_path, monkeypatch, o
     assert module.linked_slot(pointer) == "a"
     assert module.read_pending_install_manifest(tmp_path) == pending
     assert module.load_json(module.STATUS_FILE, {}) == status
+
+
+def test_real_curl_resumes_timed_out_download_from_disk(tmp_path, monkeypatch):
+    """curl's internal --retry rewinds output to the offset at process start."""
+    import hashlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    module = _load_update_client_module()
+    data = bytes(range(256)) * 1024
+    first = len(data) // 2
+    requests = []
+    release = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            header = self.headers.get("Range")
+            requests.append(header)
+            offset = first if header == f"bytes={first}-" else 0
+            self.send_response(206 if offset else 200)
+            if offset:
+                self.send_header("Content-Range", f"bytes {offset}-{len(data) - 1}/{len(data)}")
+            self.send_header("Content-Length", str(len(data) - offset))
+            self.end_headers()
+            if len(requests) == 1:
+                self.wfile.write(data[:first])
+                self.wfile.flush()
+                release.wait(10)
+                return
+            release.set()
+            self.wfile.write(data[offset:])
+
+        def log_message(self, *_args):
+            pass
+
+    real_run = module.subprocess.run
+    name = "pve-thin-client-usb-payload-latest.tar.gz"
+    url = f"https://srv1/beagle-downloads/{name}"
+    feed = {"latest_version": "8.3.20", "payload_sha256": hashlib.sha256(data).hexdigest(),
+            "payload_url": url, "payload_filename": name, "payload_size": len(data)}
+    monkeypatch.setattr(module, "CACHE_ROOT", tmp_path)
+    monkeypatch.setattr(module, "is_idle_for_reboot", lambda: True)
+    monkeypatch.setattr(module, "guard_volatile_download", lambda _: 0)
+    monkeypatch.setattr(module, "PAYLOAD_DOWNLOAD_MAX_TIME_SECONDS", 1)
+    monkeypatch.setattr(module, "log", lambda *_: None)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        def loopback(args, **kw):
+            assert args[-1] == url
+            local = f"http://127.0.0.1:{server.server_port}/{name}"
+            return real_run([*args[:-1], "--noproxy", "*", local], **kw)
+
+        monkeypatch.setattr(module.subprocess, "run", loopback)
+        monkeypatch.setattr(module.time, "sleep", lambda _: None)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+        try:
+            path, _ = module.download_payload(feed, {"PVE_THIN_CLIENT_BEAGLE_MANAGER_URL": "https://srv1/beagle-api"})
+        finally:
+            release.set()
+            server.shutdown()
+            thread.join(5)
+    assert path.read_bytes() == data
+    assert requests == [None, f"bytes={first}-"]
+
+
+@pytest.mark.parametrize("code,http,attempts", [(28, "000", 5), (22, "503", 5), (22, "403", 1), (22, "416", 1), (60, "000", 1)])
+def test_retry_budget_and_permanent_transfer_errors(tmp_path, monkeypatch, code, http, attempts):
+    module = _load_update_client_module()
+    filename = "pve-thin-client-usb-payload-latest.tar.gz"
+    feed = {"latest_version": "8.3.20", "payload_sha256": "a" * 64, "payload_filename": filename,
+            "payload_size": 1024, "payload_url": f"https://srv1/beagle-downloads/{filename}"}
+    calls = []
+
+    def interrupted(args, **kw):
+        assert "--retry" not in args
+        path = Path(args[args.index("-o") + 1])
+        calls.append(path)
+        path.write_bytes(b"partial")
+        raise module.subprocess.CalledProcessError(code, args, output=http)
+
+    monkeypatch.setattr(module, "CACHE_ROOT", tmp_path)
+    monkeypatch.setattr(module, "is_idle_for_reboot", lambda: True)
+    monkeypatch.setattr(module, "guard_volatile_download", lambda _: 0)
+    monkeypatch.setattr(module.subprocess, "run", interrupted)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    monkeypatch.setattr(module, "log", lambda *_: None)
+    error = module.UpdateDeferred if http == "416" else RuntimeError if code == 28 else module.subprocess.CalledProcessError
+    with pytest.raises(error):
+        module.download_payload(feed, {"PVE_THIN_CLIENT_BEAGLE_MANAGER_URL": "https://srv1/beagle-api"})
+    assert len(calls) == attempts
+    assert calls[-1].exists() == (http != "416")
+    assert not calls[-1].with_name("payload.tar.gz").exists()

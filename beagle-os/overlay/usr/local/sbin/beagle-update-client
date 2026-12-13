@@ -970,25 +970,38 @@ def download_payload(feed: dict, config: dict[str, str]) -> tuple[Path, str]:
     )
     if limit_kib:
         args.extend(["--limit-rate", f"{limit_kib}k"])
-    args.extend(["-L", "--max-redirs", "0", "--retry", "4", "--retry-delay", "3", "--continue-at", "-"])
+    # A curl-internal retry truncates the file back to its original length.
+    # Start a new curl process per attempt so -C - reads the latest disk offset.
+    args.extend(["-L", "--max-redirs", "0", "--continue-at", "-", "--write-out", "%{http_code}"])
     if max_filesize > 0:
         args.extend(["--max-filesize", str(max_filesize)])
     if PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT > 0 and PAYLOAD_DOWNLOAD_LOW_SPEED_TIME > 0:
         args.extend(["--speed-limit", str(PAYLOAD_DOWNLOAD_LOW_SPEED_LIMIT), "--speed-time", str(PAYLOAD_DOWNLOAD_LOW_SPEED_TIME)])
     args.extend(["-o", str(partial), payload_url])
     try:
-        for attempt in range(3):
+        for attempt in range(5):
             try:
-                subprocess.run(args, check=True)
+                subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True)
                 break
             except subprocess.CalledProcessError as transfer_error:
-                # curl's default retry list excludes partial transfers and TLS read EOFs.
-                if transfer_error.returncode not in {18, 52, 55, 56} or attempt == 2:
+                code = transfer_error.returncode
+                http_code = str(transfer_error.stdout or "").strip()
+                transient = code in {5, 6, 7, 16, 18, 28, 52, 55, 56, 92} or (
+                    code == 22 and http_code in {"408", "429", "500", "502", "503", "504"}
+                )
+                if not transient:
                     raise
-                log("update connection interrupted; resuming the same payload")
+                # A late TLS/HTTP error may follow the final byte. Always
+                # verify the digest below, even for an apparently full file.
+                received = partial.stat().st_size if partial.is_file() else 0
+                if payload_size and received == payload_size:
+                    break
+                if attempt == 4:
+                    raise
+                log(f"update transfer interrupted (curl {code}), retrying at byte {received}")
                 time.sleep(3)
     except subprocess.CalledProcessError as exc:
-        if exc.returncode in {33, 36}:
+        if exc.returncode in {33, 36} or (exc.returncode == 22 and str(exc.stdout).strip() == "416"):
             partial.unlink(missing_ok=True)
             raise UpdateDeferred("host could not resume the update transfer; retrying on the next scan") from exc
         if exc.returncode == 63:
