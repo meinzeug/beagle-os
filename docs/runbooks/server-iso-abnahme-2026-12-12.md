@@ -393,3 +393,39 @@ eine feste VM-Nummer bestimmen, welche Maschine der Test löschen darf.
    HTTP 200. Beide Werkzeuge zeigten nur noch den ersten. Bislang entfernte
    der Provider lediglich die Libvirt-Metadaten. Nach dem Löschen der VM
    um 23:56 UTC blieben weder Testplatten noch Snapshot-XML zurück.
+
+## Wiederholung auf leerer Platte am 13. Dezember
+
+Der Lauf [49042991100](https://github.com/meinzeug/beagle-os/actions/runs/49042991100)
+lieferte für `8dd4ec4` die Server-ISO mit 761 137 152 Bytes und SHA-256
+`5a5bcbe5d1641a8a11037a2b53c3a85711009031bd069263cd0c88c6420160ae`.
+Die unveränderte ISO startete auf einer neuen virtuellen UEFI-Maschine
+mit vier CPUs, 9 GiB RAM und einer leeren, dynamisch belegten Platte
+von 112 GiB. Ein getrenntes, schreibgeschütztes Seed-Medium lieferte die
+Testkonfiguration. Der Test verwendete verschachteltes KVM und
+`cache=unsafe` auf der wegwerfbaren Testplatte. Er belegt keinen Schutz
+gegen Stromausfall.
+
+| Zeit in UTC | Beobachtung |
+|---|---|
+| 00:17:57 | Installer akzeptiert den Seed nach Prüfung der Gerätekennung |
+| 00:28:11 | Neustart allein von der installierten Platte |
+| 00:29:10 | Erste Anmeldung und Onboarding in Chrome erfolgreich |
+| 00:29 bis 00:36 | Chrome fordert das Ubuntu-Medium mit HTTP 202 an. Genau ein Erstellungsaufruf für VM 299 liefert HTTP 201. Die VM läuft mit 4 GiB und zwei CPUs. |
+| 01:00:33 | Cloud-init beginnt die letzte Phase im Gast. Auf der Konsole startet der Dienst für die Ubuntu-Ersteinrichtung. |
+
+Während der Host die 3 405 469 696 Bytes große Ubuntu-ISO kopierte und
+bearbeitete, brach der Browser mehrere Statusabfragen ab. Nginx
+protokollierte HTTP 499. Nach der Kopie folgte um 00:35:47 UTC HTTP 200.
+Das Dashboard nahm die Abfrage desselben Auftrags wieder auf.
+
+Ein separater Test auf dem frischen Host verglich den alten und den
+korrigierten Job-Handler mit je einer privaten Statusdatei. Eine echte
+exklusive Dateisperre verzögerte das Speichern. Der alte Handler gab
+die Antwort erst nach Freigabe der Sperre nach zwei Sekunden zurück.
+Mit `8c2e6ab` konnte der Eigentümer den Fortschritt schon während der
+Sperre lesen. Ein anderer Testnutzer erhielt in beiden Varianten HTTP 403.
+Der abgeschlossene Auftrag blieb nach dem Neuladen erhalten. Der Versuch
+prüft die Sperre im Handler, die Laufzeit des gesamten HTTPS-Aufrufs
+unter hoher Plattenlast bleibt davon abhängig, welche anderen Dienste
+ebenfalls auf die Platte warten.

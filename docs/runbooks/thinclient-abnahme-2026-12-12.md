@@ -517,3 +517,67 @@ den aktiven Client. Sie meldete die Sitzung als beschäftigt. Der
 Streaming-Dienst und der NetBridge-Agent blieben aktiv. Auf der physischen
 Maschine lag eine neue Rolling-Version in Slot B bereit. Sie lief während
 dieser Prüfung weiter von Slot A.
+
+## Kaltstart und zweiter Start am 13. Dezember
+
+Ein weiteres Exemplar der auf srv1 angebotenen ISO aus `2145e20` startete
+von einem virtuellen USB-Datenträger mit einem separaten Profil für die
+Test-VM 296. Der Installer lief ohne Netzwerkkarte, bestätigte um 00:29 UTC
+den Abschluss und schrieb 1 448 493 056 Bytes auf die Zielplatte. Die
+strenge Prüfung des Offline-Starts meldete eine Wartezeit auf das Netzwerk.
+Daher gilt dieser Lauf nur für die Installation und den anschließenden
+Kaltstart. Ohne Installationsmedium oder Profilstick erreichte die Platte
+unter UEFI um 00:43:37 UTC den Desktop mit Openbox, X11, DHCP und dem
+geprüften Streaming-Client.
+
+Beim zweiten Start einer Kopie der mit PowerShell installierten Platte
+fehlten `ip=none` und `systemd.ssh_auto=no` in allen fünf vom Updater
+neu erzeugten GRUB-Einträgen. Der erste Start hatte beide Optionen noch
+enthalten. Der Updater behält seit `ebef0f6` die passenden Netzwerkeinstellungen,
+die Kompatibilitätsmodi und die Wahl zwischen Desktop und Gaming auf
+installierten Systemen bei. Bei FAT-Medien benötigt das Menü nur die
+Module, die im eigenständigen Windows-Bootloader enthalten sind.
+
+### Test auf FAT32 und ext4
+
+`sudo bash scripts/test-thin-client-update-media.sh` erzeugt auf einem
+isolierten Linux-Testhost zwei neue Dateisysteme in temporären Abbilddateien.
+Der Test nimmt kein Laufwerk als Parameter entgegen. Benötigt werden
+Loop-Geräte, Mount-Namespaces, Python 3, dosfstools, e2fsprogs, util-linux
+und grub-script-check.
+
+Am 13. Dezember um 00:45 UTC wechselte die Auswahl auf Hetzner unter
+FAT32 und ext4 jeweils von A nach B und zurück nach A. Beide Bootmenüs
+bestanden die GRUB-Syntaxprüfung. Nach erneutem schreibgeschütztem Einhängen
+stimmten Menü und Startauswahl überein. Das FAT-Dateisystem hatte beim
+Fehlertest null freie Blöcke. Der Schreibversuch lieferte `ENOSPC` und
+die vorherige Auswahl blieb lesbar. Die Testdateien für diesen
+Dateisystemtest sind klein. Die großen Kernel- und Systemdateien werden
+in den separaten Startprüfungen verwendet.
+
+### Wiederaufnahme und Cache
+
+Die Übertragung eines 1 111 741 573 Bytes großen Updatepakets an die
+Testplatte brach nach 900 Sekunden ab. Der Server hatte rund 781 MB
+gesendet. Die interne Wiederholung von curl begann bei Byte null. Der
+Test mit einem lokalen HTTP-Server reproduzierte das mit 131 072 bereits
+empfangenen Bytes. Seit `c8c118c` liest jeder Wiederholungsversuch den
+aktuellen Dateistand neu. Die erwartete SHA-256-Summe bindet die Teildatei
+an genau einen Build.
+
+Eine neue Kopie des Updaters lief auf der isolierten Testplatte unter
+`/run`. Beim Wechsel auf diese Kopie waren 220 299 264 Bytes gespeichert.
+Der HTTPS-Testserver protokollierte die erste Fortsetzung genau an dieser
+Position. Nach einem weiteren, absichtlich auf 480 Sekunden verkürzten
+Zeitlimit folgte am 13. Dezember um 01:00:02 UTC der nächste Abruf bei
+Byte 699 383 808. Eine laufende Kundensitzung war an diesem Test nicht
+beteiligt.
+
+Seit `5367b0a` trennt der Shell-Schreiber einen unterbrochenen Abruf von
+einer älteren, gleichnamigen Datei im Cache. Ein Test mit echtem curl und
+einem HTTP-Server schließt die erste Antwort nach der Hälfte der Datei.
+Die zweite Anfrage setzt genau dort an. Ein absichtlich veraltetes ISO
+gleicher Länge, unvollständige und doppelte Prüfsummen, eine zusätzliche
+Signaturzeile sowie ein ISO mit fehlerhaftem innerem Manifest prüfen
+die Fehlerpfade. Die vorhandenen Startdateien bleiben bei einer
+fehlgeschlagenen Prüfung erhalten.
