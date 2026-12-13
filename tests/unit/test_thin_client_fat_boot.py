@@ -53,3 +53,18 @@ def test_check_both_boot_sectors_and_efi_readback(tmp_path, monkeypatch, damage)
             verify(image, tmp_path, menu)
         if damage not in {"loader", "menu"}:
             assert not reads
+
+
+@pytest.mark.parametrize("firmware,medium,force,have_kvm,expected", [
+    ("uefi", "winusb", True, True, "tcg"),
+    ("uefi", "usb", True, True, "tcg"),
+    ("uefi", "dvd", True, True, "kvm"),
+    ("bios", "usb", True, True, "kvm"),
+    ("bios", "winusb", True, True, "kvm"),
+    ("uefi", "winusb", False, True, "kvm"),
+    ("uefi", "usb", False, False, "tcg"),
+])
+def test_efi_replay_acceleration_has_no_effect_on_bios_or_dvd(monkeypatch, firmware, medium, force, have_kvm, expected):
+    probe = runpy.run_path(str(SCRIPT))
+    monkeypatch.setattr(probe["os"], "access", lambda *args: have_kvm)
+    assert probe["acceleration"](firmware, medium, force) == expected

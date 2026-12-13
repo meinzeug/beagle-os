@@ -150,7 +150,16 @@ def save_boot_screen(monitor: Path, destination: Path) -> None:
     print(f"Boot console saved to {destination}", file=sys.stderr)
 
 
-def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int, diagnostics: Path | None = None) -> None:
+def acceleration(firmware: str, medium: str, uefi_usb_tcg: bool) -> str:
+    # Hosted nested KVM with QEMU 10.2 and OVMF intermittently stalls during
+    # USB discovery, even when replaying the same verified FAT32 image.
+    if uefi_usb_tcg and firmware == "uefi" and medium in {"usb", "winusb"}:
+        return "tcg"
+    return "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg"
+
+
+def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int, diagnostics: Path | None = None,
+         *, uefi_usb_tcg: bool = False) -> None:
     windows = medium == "winusb"
     name = f"{firmware}/{medium}"
     args = ["qemu-system-x86_64", "-m", "384" if windows else "1536", "-smp", "2",
@@ -159,10 +168,8 @@ def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int, diag
     monitor = work / f"{firmware}-{medium}.sock"
     if diagnostics:
         args.extend(["-qmp", f"unix:{str(monitor).replace(',', ',,')},server=on,wait=off"])
-    if os.access("/dev/kvm", os.R_OK | os.W_OK):
-        args.extend(["-accel", "kvm", "-cpu", "host"])
-    else:
-        args.extend(["-accel", "tcg", "-cpu", "max"])
+    accelerator = acceleration(firmware, medium, uefi_usb_tcg)
+    args.extend(["-accel", accelerator, "-cpu", "host" if accelerator == "kvm" else "max"])
     if firmware == "uefi":
         ovmf = Path("/usr/share/OVMF")
         variables = work / "vars.fd"
@@ -175,7 +182,7 @@ def boot(image: Path, firmware: str, medium: str, work: Path, timeout: int, diag
         args.extend(["-boot", "order=d"])
     else:
         args.extend(["-device", "qemu-xhci", "-device", "usb-storage,drive=stick,removable=on,bootindex=1"])
-    print(f"Booting {name}", flush=True)
+    print(f"Booting {name} ({accelerator})", flush=True)
     expected = b"BEAGLE_FAT_OK " + (b"pc " if firmware == "bios" else b"efi ") if windows else READY
     deadline = time.monotonic() + timeout
     output = b""
@@ -224,6 +231,8 @@ def main() -> None:
     parser.add_argument("iso", type=Path)
     parser.add_argument("--timeout", type=int, default=540, help="seconds allowed per boot")
     parser.add_argument("--medium", choices=["all", "dvd", "usb", "winusb"], default="all")
+    parser.add_argument("--uefi-usb-tcg", action="store_true",
+                        help="use software emulation for UEFI USB probes on nested CI runners")
     parser.add_argument("--diagnostics-dir", type=Path, help="save the console and any failed synthetic FAT image")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
@@ -235,7 +244,8 @@ def main() -> None:
         for medium in media:
             image = windows_boot_disk(iso, work) if medium == "winusb" else iso
             for firmware in ("bios", "uefi"):
-                boot(image, firmware, medium, work, args.timeout, args.diagnostics_dir)
+                boot(image, firmware, medium, work, args.timeout, args.diagnostics_dir,
+                     uefi_usb_tcg=args.uefi_usb_tcg)
 
 
 if __name__ == "__main__":

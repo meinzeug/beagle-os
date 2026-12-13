@@ -454,9 +454,9 @@ jobs:
           grep -F 'multi-user.target.wants/beagle-netbridge-agent.service -> /etc/systemd/system/beagle-netbridge-agent.service' "$RUNNER_TEMP/thin-client-files"
           if [[ -c /dev/kvm && ! -w /dev/kvm ]]; then
             sudo usermod --append --groups kvm "$(id -un)"
-            sg kvm -c 'python3 scripts/test-thin-client-iso-boot.py dist/thin-client/beagle-os-installer-amd64.iso --diagnostics-dir "$RUNNER_TEMP/boot-console"'
+            sg kvm -c 'python3 scripts/test-thin-client-iso-boot.py dist/thin-client/beagle-os-installer-amd64.iso --uefi-usb-tcg --diagnostics-dir "$RUNNER_TEMP/boot-console"'
           else
-            python3 scripts/test-thin-client-iso-boot.py dist/thin-client/beagle-os-installer-amd64.iso --diagnostics-dir "$RUNNER_TEMP/boot-console"
+            python3 scripts/test-thin-client-iso-boot.py dist/thin-client/beagle-os-installer-amd64.iso --uefi-usb-tcg --diagnostics-dir "$RUNNER_TEMP/boot-console"
           fi
 
       - name: Save the generic installer console on boot failure
