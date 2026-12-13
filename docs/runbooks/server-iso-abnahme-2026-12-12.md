@@ -561,3 +561,61 @@ Der Paketwechsel, der neue Manager-Schlüssel für den Dienst und die
 angepasste KRunner-Frist wurden nach dem ersten Start im Labor angewandt.
 Eine weitere unveränderte Erstinstallation prüft, ob die Auslieferung
 dieser drei Änderungen zusammen funktioniert.
+
+### Frischer Host mit dem Hauptzweig am 13. Dezember
+
+Der [Build von `30d619d`](https://github.com/meinzeug/beagle-os/actions/runs/49077193204)
+lieferte die Server-ISO der Version 8.3.20 mit 764 143 616 Bytes und
+SHA-256 `e398d3cc6268932a950692da37584c36f86794e5cd03b8cc254ac65bba62a819`.
+Das unveränderte Image startete um 06:51:15 UTC per UEFI in einem
+isolierten KVM-Gast mit einer leeren 112-GiB-Platte. Das separate
+Seed-Medium enthielt die Antworten für die unbeaufsichtigte Installation.
+
+Über 1 750 Sekunden summierte Wartezeit für Schreibbarrieren in der
+verschachtelten Testplatte führten zu einem Wechsel auf eine
+temporäre qcow2-Schicht mit `cache.no-flush=on`. Nach dem automatischen
+Neustart um 07:27:47 UTC wurden die geschlossene Platte und ihre
+Metadaten geprüft und synchronisiert. Um 07:28:13 UTC startete der
+Testhost nur mit der installierten Platte und den UEFI-Variablen.
+Für die Last durch die nächste Installation erhielt diese virtuelle
+Platte ab 07:33:53 UTC eine weitere temporäre Schicht. Die Einstellungen
+von VM 100 und des physischen Hosts blieben unverändert. Damit ist der
+reguläre Kaltstart geprüft. Eine Aussage zum Verhalten bei Stromausfall
+lässt dieser Aufbau nicht zu.
+
+Der Host meldete `30d619d` und verfügte über `/dev/kvm`. Chrome
+schloss die Ersteinrichtung ab und erhielt HTTP 200 für Anmeldung,
+Inventar, Gesundheit und Virtualisierung. Das Inventar war leer.
+Um 07:30:52 UTC folgte auf eine zweite erfolgreiche Anmeldung unter
+hoher Last ein Timeout der Profilabfrage. Das Anmeldefenster blieb
+geöffnet. Bis dahin gab es keinen Auftrag zum Anlegen einer VM.
+Beim nächsten Versuch lud der Host die Ubuntu-ISO und beantwortete
+den einzigen Erstellungsauftrag für VM 302 um 07:38:39 UTC mit HTTP
+201. Der Browser überstand dabei vorübergehende Zeitüberschreitungen
+beim Abrufen des Medienjobs. Um 07:56:32 UTC bestätigte Libvirt die
+laufende VM ohne beide Installationsmedien. Die API wechselte zu
+`firstboot`.
+
+**Prüfungen im Browser**
+
+- `97f7488` liefert die effektiven Berechtigungen bei der Anmeldung.
+  Der Chrome-Test hält die Inventarantwort zurück. Nach gültiger
+  Anmeldung schließt sich der Dialog sofort. Ein ungeprüfter Token
+  erhält keinen Zugriff. Ein verspätetes 401 einer alten Sitzung
+  beendet die neue Sitzung nicht. Eine nach dem Abmelden eintreffende
+  VM-Liste öffnet das Dashboard nicht erneut.
+- Mit der neuen Oberfläche im Browser und dem unveränderten Server
+  wurde die erste Antwort auf `/auth/me` im Test durch HTTP 504 ersetzt.
+  Die Anmeldung blieb aktiv. Nach Neuladen lieferten Benutzerprofil,
+  Inventar und Systemstatus jeweils 200. Die Abmeldung lieferte 200.
+- Die [ursprüngliche Übersicht](evidence/r1-clean-install/2026-12-13/dashboard-302.png)
+  zählte VM 302, ließ ihren Installationszustand aber in der Zusammenfassung
+  aus. Die [korrigierte Übersicht](evidence/r1-clean-install/2026-12-13/installation-302.png)
+  zeigte während der Ersteinrichtung „1 wird installiert“.
+- Die Erneuerung ausschließlich per Cookie lieferte über `/api/v1/auth`
+  HTTP 200, über `/beagle-api/api/v1/auth` dagegen 400. Ein temporärer
+  lokaler Nginx mit beiden Originalblöcken aus `05a539d` leitete den
+  Test zum selben Host weiter. Mit den getrennten Cookie-Pfaden
+  bestanden Anmeldung, Erneuerung und Abmeldung je zweimal mit 200.
+  Playwright prüfte `Secure`, `HttpOnly`, `SameSite=Strict` und das
+  Löschen nach Abmeldung.
