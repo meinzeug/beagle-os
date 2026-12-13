@@ -261,3 +261,50 @@ wait_for_stream_server_ready 192.0.2.1 50000 90
     env = dict(os.environ, RUNTIME_SCRIPT_DIR=str(PROFILE_SCRIPT.parent),
                BEAGLE_STREAM_PROFILE_OVERRIDE_ENV="/dev/null")
     subprocess.run(["bash", "-ec", script], env=env, check=True)
+
+
+def test_retry_budget_requires_a_minute_of_healthy_video_after_each_failure(tmp_path: Path) -> None:
+    script = r"""
+set -eu
+source "$RUNTIME_SCRIPT_DIR/beagle_stream_client_runtime_exec.sh"
+log="$TEST_DIR/stream.log"
+: >"$log"
+exec {fd}<"$log"
+poor_since=-1
+video_since=-1
+restart_reason=""
+echo '00:00:03 - SDL Info (0): Video stream is 1280x720x30 (format 0x1)' >> "$log"
+beagle_stream_read_status "$fd" 3
+[[ $video_since == -1 ]]
+if beagle_stream_retry_window_recovered 120; then exit 10; fi
+echo '00:02:00 - SDL Info (0): Received first video packet after 14 ms' >> "$log"
+beagle_stream_read_status "$fd" 120
+[[ $video_since == 120 ]]
+if beagle_stream_retry_window_recovered 179; then exit 11; fi
+beagle_stream_retry_window_recovered 180
+
+echo 'Connection status update: 1' >> "$log"
+beagle_stream_read_status "$fd" 190
+if beagle_stream_retry_window_recovered 270; then exit 12; fi
+echo 'Connection status update: 0' >> "$log"
+beagle_stream_read_status "$fd" 270
+echo 'Connection status update: 0' >> "$log"
+beagle_stream_read_status "$fd" 280
+if beagle_stream_retry_window_recovered 329; then exit 13; fi
+beagle_stream_retry_window_recovered 330
+echo 'Connection terminated' >> "$log"
+beagle_stream_read_status "$fd" 331
+if beagle_stream_retry_window_recovered 332; then exit 14; fi
+
+# A new attempt can't inherit the previous stream's success, including
+# when the first two network status messages arrive before any video.
+video_since=-1
+restart_reason=""
+printf 'Connection status update: 1\nConnection status update: 0\n' >> "$log"
+beagle_stream_read_status "$fd" 335
+if beagle_stream_retry_window_recovered 495; then exit 15; fi
+"""
+    subprocess.run(
+        ["bash", "-ec", script], check=True, timeout=5,
+        env={**os.environ, "RUNTIME_SCRIPT_DIR": str(PROFILE_SCRIPT.parent), "TEST_DIR": str(tmp_path)},
+    )

@@ -1119,7 +1119,7 @@ main() {
   local stream_exit=0 stream_attempt=1 max_attempts retry_delay stream_pid stream_start_line stream_forced_restart stream_unpaired_detected
   local requested_generation=""
   local congestion_cap=0 cap_until=0 stream_attempt_bitrate="" next_cap
-  local stream_log_fd poor_since restart_reason
+  local stream_log_fd poor_since video_since restart_reason
   local app_lookup_port_fallback_used=0
   local stream_cert_repair_attempted=0
   local stream_unpaired_repair_attempted=0
@@ -1154,6 +1154,7 @@ main() {
     stream_start_line="$(wc -l <"$BEAGLE_STREAM_CLIENT_STREAM_LOG" 2>/dev/null || printf '0')"
     stream_forced_restart=0
     poor_since=-1
+    video_since=-1
     restart_reason=""
     exec {stream_log_fd}<"$BEAGLE_STREAM_CLIENT_STREAM_LOG"
     python3 -c 'import os; os.lseek(0, 0, os.SEEK_END)' <&"$stream_log_fd"
@@ -1161,6 +1162,10 @@ main() {
     stream_pid=$!
     while kill -0 "$stream_pid" >/dev/null 2>&1; do
       beagle_stream_read_status "$stream_log_fd" "$SECONDS"
+      if (( stream_attempt > 1 )) && beagle_stream_retry_window_recovered "$SECONDS"; then
+        beagle_log_event "beagle-stream-client.recovered" "attempt=${stream_attempt}/${max_attempts} stable_seconds=$((SECONDS - video_since))"
+        stream_attempt=1
+      fi
       if [[ -r "$stream_reconnect_file" ]] && IFS= read -r requested_generation < "$stream_reconnect_file" &&
           [[ -n "$requested_generation" && "$requested_generation" != "$reconnect_seen" ]]; then
         reconnect_seen="$requested_generation"

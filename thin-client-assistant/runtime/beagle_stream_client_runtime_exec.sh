@@ -25,7 +25,7 @@ beagle_stream_client_app() {
 source "$SCRIPT_DIR/beagle_stream_client_enrollment.sh"
 
 # Track status transitions emitted by the native receiver. The calling launcher
-# owns poor_since and restart_reason for one attempt and keeps the file open at
+# owns video_since, poor_since and restart_reason for one attempt and keeps the file open at
 # its current offset so a long session never reprocesses its old log.
 beagle_stream_read_status() {
   local fd="$1" now="$2" line
@@ -35,11 +35,23 @@ beagle_stream_read_status() {
       *"qt critical: failed to connect to "*) restart_reason="stream-host-unreachable" ;;
       *"server certificate mismatch"*|*'"applist" request failed'*|*"failed to find application"*|*"failed to load application"*|*"not been paired"*|*"open moonlight to pair"*|*"unauthorized"*|*"not paired"*) restart_reason="applist-or-pairing" ;;
       *"failed to initialize video capture/encoding"*|*"host returned error:"*"error 503"*) restart_reason="server-capture-unavailable" ;;
+      *"received first video packet after "*" ms"*) video_since="$now" ;;
       *"connection status update: 1"*) (( poor_since >= 0 )) || poor_since="$now" ;;
-      *"connection status update: 0"*) poor_since=-1 ;;
+      *"connection status update: 0"*)
+        if (( poor_since >= 0 && ${video_since:--1} >= 0 )); then video_since="$now"; fi
+        poor_since=-1
+        ;;
     esac
   done
   return 0
+}
+
+# A running process or negotiated video format alone is not a successful
+# session. Give a recovered desktop a fresh budget only after a minute of
+# received video without a loss warning or a pending restart.
+beagle_stream_retry_window_recovered() {
+  local now="$1"
+  [[ -z "$restart_reason" ]] && (( video_since >= 0 && poor_since < 0 && now - video_since >= 60 ))
 }
 
 # After a forced restart (ENet/control-channel disconnect), poll the Sunshine HTTP
