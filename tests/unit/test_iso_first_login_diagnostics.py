@@ -11,17 +11,21 @@ let handler;
 const origin = 'https://127.0.0.1:12345';
 const api = '/beagle-api/api/v1';
 let signedOut = false;
+let cookieReadsAfterLogout = 0;
 function response(path, method, status = 200) {
   return {
     url: () => origin + api + path + '?token=private-query',
     request: () => ({ method: () => method }),
     status: () => status, ok: () => status < 300,
-    json: async () => ({ user: { username: 'operator', permissions: ['test'] }, revoked: true }),
+    json: async () => {
+      if (process.env.TEST_FAIL === 'logout-body' && path === '/auth/logout') return new Promise(() => {});
+      return ({ user: { username: 'operator', permissions: ['test'] }, revoked: true });
+    },
   };
 }
 const page = {
   setDefaultTimeout() {},
-  on(_event, callback) { handler = callback; },
+  on(event, callback) { if (event === 'response') handler = callback; },
   async goto(_url, options) {
     if (options.waitUntil !== 'domcontentloaded') throw new Error('unexpected navigation wait');
     return { ok: () => true };
@@ -61,7 +65,7 @@ const page = {
   },
   async waitForFunction() {},
   async screenshot() {},
-  context: () => ({ cookies: async () => signedOut ? [] : [{
+  context: () => ({ cookies: async () => signedOut && ++cookieReadsAfterLogout >= 2 && process.env.TEST_FAIL !== "cookie-stuck" ? [] : [{
     name: 'beagle_refresh_token', path: api + '/auth', httpOnly: true, secure: true, sameSite: 'Strict',
   }] }),
 };
@@ -78,7 +82,10 @@ class FirstLoginDiagnostics(unittest.TestCase):
         scripts = self.root / "scripts"
         scripts.mkdir()
         self.script = scripts / "test-server-first-login.mjs"
-        shutil.copy(ROOT / "scripts" / self.script.name, self.script)
+        source = (ROOT / "scripts" / self.script.name).read_text()
+        # Preserve every operation but shrink hard deadlines for mock-hang tests.
+        self.script.write_text(source.replace("const logoutTimeout = 25000;", "const logoutTimeout = 250;")
+                               .replace("Date.now() + 5000", "Date.now() + 250"))
         module = self.root / "website/node_modules/playwright"
         module.mkdir(parents=True)
         (self.root / "website/package.json").write_text("{}")
@@ -106,7 +113,9 @@ class FirstLoginDiagnostics(unittest.TestCase):
         result = self.run_browser()
         assert result.returncode == 0, result.stderr
         for stage in ("open-dashboard", "submit-onboarding", "submit-login-and-load-api",
-                      "verify-empty-inventory", "verify-refresh-cookie", "logout-and-verify-revocation"):
+                      "verify-empty-inventory", "verify-refresh-cookie", "click-logout-and-await-post-headers",
+                      "verify-logout-response-body", "verify-login-screen-after-logout",
+                      "verify-refresh-cookie-removal", "close-browser"):
             assert "Chrome first-login: " + stage in result.stdout
         assert "signed out" in result.stdout
 
@@ -119,3 +128,16 @@ class FirstLoginDiagnostics(unittest.TestCase):
                 assert "private-" not in result.stdout + result.stderr
                 if failure == "login":
                     assert "/auth/login=503" in result.stderr
+
+    def test_response_headers_do_not_count_as_revocation_when_body_hangs(self):
+        result = self.run_browser("logout-body")
+        assert result.returncode == 1
+        assert "timeout at verify-logout-response-body" in result.stderr
+        assert "/auth/logout=200" in result.stderr
+        assert "signed out" not in result.stdout
+
+    def test_persistent_refresh_cookie_still_fails_after_a_bounded_wait(self):
+        result = self.run_browser("cookie-stuck")
+        assert result.returncode == 1
+        assert "failed at verify-refresh-cookie-removal" in result.stderr
+        assert "signed out" not in result.stdout
