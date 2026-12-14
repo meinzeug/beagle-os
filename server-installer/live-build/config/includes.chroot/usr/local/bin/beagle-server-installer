@@ -868,6 +868,64 @@ install_host_provider_packages() {
     "apt-get install -y locales sudo curl ca-certificates gnupg wget ifupdown2 $dhcp_packages openssh-server fail2ban unattended-upgrades apt-listchanges nftables git python3 rsync certbot python3-certbot-nginx nginx websockify smartmontools linux-image-amd64 grub-pc grub-efi-amd64-bin efibootmgr dosfstools mdadm libvirt-daemon-system qemu-system-x86 qemu-utils"
 }
 
+has_unassigned_gtx1080() {
+  local root="$1" path vendor model pci_class
+  for path in "$root"/bus/pci/devices/*; do
+    [[ -r "$path/vendor" && -r "$path/device" && -r "$path/class" ]] || continue
+    read -r vendor <"$path/vendor"
+    read -r model <"$path/device"
+    read -r pci_class <"$path/class"
+    [[ "$vendor" == 0x10de && "$model" == 0x1b80 && "$pci_class" == 0x03* ]] || continue
+    if [[ "$(basename "$(readlink "$path/driver" || true)")" != vfio-pci ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+pascal_firmware_present() {
+  local root="$1" blob
+  for blob in acr/ucode_load.bin gr/fecs_bl.bin sec2/sig-1.bin sec2/sig.bin nvdec/scrubber.bin; do
+    [[ -s "$root/usr/lib/firmware/nvidia/gp104/$blob" ]] || return 1
+  done
+}
+
+install_detected_pascal_firmware() (
+  # This optional path never binds a driver or writes outside the installed OS.
+  local sys_root="$1" scope in_target apt_options
+  has_unassigned_gtx1080 "$sys_root" || return 0
+  pascal_firmware_present "$TARGET_MOUNT" && return 0
+  if [[ "$DEBIAN_RELEASE" != trixie || ! -s "$TARGET_MOUNT/usr/share/keyrings/debian-archive-keyring.gpg" ]]; then
+    step "GTX 1080 firmware skipped: Debian Trixie archive trust unavailable."
+    return 0
+  fi
+  scope="$(mktemp -d "$TARGET_MOUNT/tmp/beagle-gp104.XXXXXXXX")"
+  # The parent installer owns mount cleanup. Scope only this subprocess's APT work.
+  trap - ERR
+  trap 'rm -rf -- "$scope"' EXIT
+  chmod 0755 "$scope"
+  install -d -m 0755 "$scope/lists" "$scope/archives"
+  in_target="${scope#"$TARGET_MOUNT"}"
+  cat >"$scope/sources.list" <<'EOF'
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://security.debian.org/debian-security trixie-security non-free-firmware
+EOF
+  apt_options="-o Dir::Etc::sourcelist=$in_target/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=$in_target/lists -o Dir::Cache::archives=$in_target/archives -o Acquire::Retries=0 -o Acquire::https::Timeout=12"
+  if ! chroot_run "timeout 90 apt-get $apt_options update --error-on=any" >>"$LOG_FILE" 2>&1 ||
+     ! chroot_run "timeout 90 apt-get $apt_options --no-install-recommends install -y --download-only firmware-nvidia-graphics" >>"$LOG_FILE" 2>&1; then
+    step "GTX 1080 firmware skipped: signed Debian package could not be downloaded. Continuing base installation."
+    return 0
+  fi
+  step "Installing GTX 1080 firmware from the signed Debian archive..."
+  chroot_run "apt-get $apt_options --no-install-recommends install -y --no-download firmware-nvidia-graphics" >>"$LOG_FILE" 2>&1
+  if ! pascal_firmware_present "$TARGET_MOUNT"; then
+    echo "Debian firmware installation did not provide the required GTX 1080 files." >&2
+    return 1
+  fi
+  chroot_run "update-initramfs -u" >>"$LOG_FILE" 2>&1
+)
+
 configure_target_raid() {
   if [[ "${INSTALL_RAID_LEVEL:-0}" == "0" ]]; then
     return 0
@@ -1322,6 +1380,7 @@ main() {
   mount_chroot_fs
   step "Installing packages (apt) - this takes several minutes..."
   install_target_packages
+  install_detected_pascal_firmware /sys
   step "Configuring RAID in target system..."
   configure_target_raid
   step "Hardening system..."
