@@ -567,19 +567,19 @@ class UbuntuBeagleProvisioningService:
     def ubuntu_beagle_autoinstall_boot_iso_filename(self, iso_filename: str) -> str:
         source = str(iso_filename or "").strip() or "ubuntu-live-server-amd64.iso"
         if source.lower().endswith(".iso"):
-            return f"{source[:-4]}-beagle-autoinstall.iso"
-        return f"{source}-beagle-autoinstall.iso"
+            return f"{source[:-4]}-beagle-autoinstall-v2.iso"
+        return f"{source}-beagle-autoinstall-v2.iso"
 
     @staticmethod
     def patch_autoinstall_grub_cfg(content: str) -> str:
         patched = str(content or "")
         patched = patched.replace(
             "linux\t/casper/vmlinuz  ---",
-            "linux\t/casper/vmlinuz autoinstall ---",
+            "linux\t/casper/vmlinuz autoinstall noprompt ---",
         )
         patched = patched.replace(
             "linux\t/casper/hwe-vmlinuz  ---",
-            "linux\t/casper/hwe-vmlinuz autoinstall ---",
+            "linux\t/casper/hwe-vmlinuz autoinstall noprompt ---",
         )
         return patched
 
@@ -1037,21 +1037,20 @@ class UbuntuBeagleProvisioningService:
         self._make_libvirt_readable(seed_path)
         return seed_path
 
-    def finalize_ubuntu_beagle_install(self, state: dict[str, Any], *, restart: bool = True) -> dict[str, Any]:
+    def finalize_ubuntu_beagle_install(self, state: dict[str, Any], *, restart: bool = True, require_cleanup: bool = False) -> dict[str, Any]:
         vmid = int(state["vmid"])
         vm = self._find_vm(vmid)
         config = self._get_vm_config(vm.node, vm.vmid) if vm is not None else {}
+        boot_disk = next((name for name in ("scsi0", "virtio0", "sata0", "ide0") if name in config), "")
+        if require_cleanup and (vm is None or not boot_disk):
+            raise RuntimeError("Missing VM or target disk in installer handoff")
         stale_options = [option for option in ("args", "ide2", "ide3") if option in config]
         for option in stale_options:
             try:
                 self._provider.delete_vm_options(vmid, [option], timeout=None)
             except subprocess.CalledProcessError:
-                pass
-        boot_disk = ""
-        for candidate in ("scsi0", "virtio0", "sata0", "ide0"):
-            if candidate in config:
-                boot_disk = candidate
-                break
+                if require_cleanup:
+                    raise
         if not boot_disk:
             boot_disk = "scsi0"
         desired_boot = f"order={boot_disk}"
@@ -1085,16 +1084,49 @@ class UbuntuBeagleProvisioningService:
         )
 
     def prepare_ubuntu_beagle_firstboot(self, state: dict[str, Any]) -> dict[str, Any]:
-        cleanup = self.finalize_ubuntu_beagle_install(state, restart=True)
+        # This callback is a Subiquity late-command. ACK without touching the
+        # running installer: otherwise its own final poweroff can never finish.
         state["updated_at"] = self._utcnow()
         state["status"] = "installing"
-        state["phase"] = "firstboot"
-        state["message"] = (
-            "Ubuntu-Basisinstallation ist abgeschlossen. Der Host hat den Gast neu gestartet; "
-            "First-Boot-Provisioning laeuft."
+        state["phase"] = "awaiting-installer-shutdown"
+        state["message"] = "Ubuntu schließt die Installation ab. Der Host wartet auf das reguläre Ausschalten."
+        return {"vmid": int(state["vmid"]), "cleanup": "pending", "restart": "awaiting-shutdown"}
+
+    def continue_ubuntu_beagle_firstboot(
+        self, state: dict[str, Any], *, persist: Callable[[dict[str, Any]], Any]
+    ) -> bool:
+        if state.get("status") != "installing" or state.get("phase") != "awaiting-installer-shutdown":
+            return False
+        vmid = int(state["vmid"])
+        vm = self._find_vm(vmid, refresh=True)
+        if vm is None or vm.node != state.get("node"):
+            return False
+        shutdown = getattr(self._provider, "installer_shutdown_confirmed", None)
+        disk_boot = getattr(self._provider, "installer_disk_boot_running", None)
+        ready = (state.get("cleanup") or {}).get("cleanup") == "disk-boot-ready"
+        if ready and disk_boot is not None and disk_boot(vmid):
+            # Recover when the control plane stopped after issuing start but
+            # before saving firstboot. Check actual live XML, not cached state.
+            pass
+        elif shutdown is None or not shutdown(vmid):
+            return False
+        else:
+            if not ready:
+                cleanup = self.finalize_ubuntu_beagle_install(state, restart=False, require_cleanup=True)
+                state["cleanup"] = {**cleanup, "cleanup": "disk-boot-ready", "restart": "awaiting-start"}
+                persist(state)
+            # Never stop or forcibly restart a guest, even if an administrator
+            # starts the domain concurrently.
+            if not shutdown(vmid):
+                return False
+            self._provider.start_vm(vmid, timeout=None)
+        self._invalidate_vm_cache(vmid, vm.node)
+        state.update(
+            status="installing", phase="firstboot", updated_at=self._utcnow(),
+            cleanup={"vmid": vmid, "cleanup": "ok", "restart": "after-installer-shutdown"},
+            message="Ubuntu ist von der installierten Platte gestartet. Die Ersteinrichtung läuft.",
         )
-        state["cleanup"] = cleanup
-        return cleanup
+        return True
 
     def create_ubuntu_beagle_vm(self, payload: dict[str, Any]) -> dict[str, Any]:
         guest_access = payload.get("guest_access", "managed")

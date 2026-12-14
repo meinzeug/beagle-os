@@ -126,6 +126,8 @@ class PublicUbuntuInstallSurfaceService:
             self._clear_failure(state)
             state.update(status="installing", stage=stage, message=_FIRSTBOOT_STAGES[stage])
         elif action == "complete":
+            if phase == "awaiting-installer-shutdown":
+                return self._json_response(HTTPStatus.CONFLICT, {"ok": False, "error": "installer shutdown pending"})
             restart = str((query.get("restart") or ["1"])[0]).strip().lower() not in {"0", "false", "no", "off"}
             try:
                 state["cleanup"] = self._finalize_ubuntu_beagle_install(state, restart=restart)
@@ -144,7 +146,7 @@ class PublicUbuntuInstallSurfaceService:
             )
         elif action == "prepare-firstboot":
             # Never restart an active firstboot, including a retry after an error.
-            if phase == "firstboot" and status in {"installing", "failed"}:
+            if phase in {"awaiting-installer-shutdown", "firstboot"} and status in {"installing", "failed"}:
                 return self._acknowledge(state, include_cleanup=True)
             try:
                 state["cleanup"] = self._prepare_ubuntu_beagle_firstboot(state)
@@ -154,7 +156,7 @@ class PublicUbuntuInstallSurfaceService:
         else:
             failed_phase = str(payload.get("phase") or "firstboot").strip().lower()
             # A delayed installer error must not roll back an active firstboot.
-            if failed_phase == "autoinstall" and (status != "installing" or phase != "autoinstall"):
+            if failed_phase == "autoinstall" and (status != "installing" or phase not in {"autoinstall", "awaiting-installer-shutdown"}):
                 return self._json_response(HTTPStatus.OK, self._envelope(ok=True, ignored=True))
             if failed_phase not in {"autoinstall", "firstboot"}:
                 return self._json_response(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "unknown installation phase"})

@@ -51,7 +51,6 @@ cleanup() {
   umount "$EFI_MOUNT" >/dev/null 2>&1 || true
   umount "$TARGET_MOUNT" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 
 setup_logging() {
   mkdir -p "$STATE_DIR" "$LOG_DIR"
@@ -72,10 +71,13 @@ on_error() {
     exit "$rc"
   fi
   printf '\nInstallation failed.\n\nSee %s for details.\n\nPress ENTER to open a shell.' "$LOG_FILE"
-  read -r _
+  read -r _ || true
+  # exec would otherwise skip EXIT cleanup and leave the lock in the shell.
+  trap - ERR EXIT
+  cleanup
+  exec {INSTALL_LOCK_FD}>&-
   exec /bin/bash -l
 }
-trap 'on_error $? "$LINENO"' ERR
 
 step() {
   local msg="$*"
@@ -984,6 +986,35 @@ SYSCTLEOF
 #!/usr/sbin/nft -f
 
 table inet beagle_guard {
+  # Separate per-source budgets by port and address family to isolate Web UI traffic.
+  set web4_80_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web4_443_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_80_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_443_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
   chain input {
     type filter hook input priority -20; policy drop;
     ct state invalid drop
@@ -993,7 +1024,10 @@ table inet beagle_guard {
     ip6 nexthdr icmpv6 accept
     # SSH (hardened), Beagle Web UI and API/download ingress
     tcp dport 22 ct state new limit rate 30/minute burst 30 packets accept
-    tcp dport { 80, 443 } ct state new limit rate 300/minute burst 300 packets accept
+    tcp dport 80 ct state new update @web4_80_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web4_443_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 80 ct state new update @web6_80_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web6_443_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
     iifname { "virbr10", "virbr0" } udp dport { 53, 67 } accept
     iifname { "virbr10", "virbr0" } tcp dport 53 accept
     iifname { "virbr10", "virbr0" } tcp dport { 9088, 9089 } accept
@@ -1100,8 +1134,26 @@ load_gui_state() {
   INSTALL_CLUSTER_JOIN_TARGET="${BEAGLE_GUI_CLUSTER_JOIN_TARGET:-}"
 }
 
+prepare_install_session() {
+  mkdir -p -- "$STATE_DIR"
+  # Hold the open, never unlinked lock through all installer and cleanup work.
+  exec {INSTALL_LOCK_FD}>"$STATE_DIR/install.lock"
+  if ! flock -n "$INSTALL_LOCK_FD"; then
+    echo "Beagle Server installation is already running on another console." >&2
+    exit 75
+  fi
+  if [[ -e "$DONE_FILE" ]]; then
+    echo "Beagle Server installation is already complete; reboot before starting again." >&2
+    exit 0
+  fi
+  # A rejected process must not log to or unmount the active installer's paths.
+  trap cleanup EXIT
+  trap 'on_error $? "$LINENO"' ERR
+}
+
 main() {
   require_root
+  prepare_install_session
   bootstrap_live_locale
   setup_logging
   enable_live_debug_ssh
@@ -1281,4 +1333,6 @@ main() {
   finish_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

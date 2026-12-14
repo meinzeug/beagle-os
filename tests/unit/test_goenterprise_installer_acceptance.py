@@ -100,7 +100,10 @@ def test_server_installer_enables_beagle_firewall_on_fresh_install():
 
     assert "table inet beagle_guard" in firewall_block
     assert "policy drop" in firewall_block
-    assert 'tcp dport { 80, 443 }' in firewall_block
+    for family, source in ((4, "ip"), (6, "ip6")):
+        for port in (80, 443):
+            rule = f"tcp dport {port} ct state new update @web{family}_{port}_rate {{ {source} saddr"
+            assert rule in firewall_block
     assert 'chroot_run "systemctl enable nftables"' in firewall_block
 
 
