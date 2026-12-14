@@ -21,6 +21,25 @@ const step = next => {
   console.log('Chrome first-login: ' + stage);
 };
 
+const logoutTimeout = 25000;
+async function within(operation, milliseconds = logoutTimeout) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error('browser acceptance deadline');
+          error.name = 'TimeoutError';
+          reject(error);
+        }, milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 try {
   step('launch');
   browser = await chromium.launch({
@@ -30,6 +49,15 @@ try {
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(45000);
+  const isLogoutRequest = request => {
+    const url = new URL(request.url());
+    return url.origin === origin && url.pathname === apiPrefix + '/auth/logout' && request.method() === 'POST';
+  };
+  for (const event of ['request', 'requestfinished', 'requestfailed']) {
+    page.on(event, request => {
+      if (isLogoutRequest(request)) console.log('Chrome first-login logout network: ' + event);
+    });
+  }
   page.on('response', response => {
     const url = new URL(response.url());
     const path = url.pathname.slice(apiPrefix.length);
@@ -79,14 +107,29 @@ try {
     step('save-inventory-screenshot');
     await page.screenshot({ path: screenshot, timeout: 30000 });
   }
-  step('logout-and-verify-revocation');
-  await page.locator('#avatar-toggle').click();
-  const [logout] = await Promise.all([successful('/auth/logout', 'POST'), page.locator('#clear-token-menu').click()]);
-  await page.locator('#auth-modal').waitFor({ state: 'visible' });
-  if (!(await logout.json()).revoked || (await refreshCookies()).length) {
-    throw new Error('Sign-out did not revoke the session and remove its cookie');
+  step('open-account-menu');
+  await within(() => page.locator('#avatar-toggle').click({ timeout: logoutTimeout }));
+  step('verify-account-menu-is-open');
+  await within(() => page.locator('#clear-token-menu').waitFor({ state: 'visible', timeout: logoutTimeout }));
+  step('click-logout-and-await-post-headers');
+  const [logout] = await within(() => Promise.all([
+    successful('/auth/logout', 'POST'), page.locator('#clear-token-menu').click({ timeout: logoutTimeout }),
+  ]));
+  step('verify-logout-response-body');
+  if (!(await within(() => logout.json())).revoked) {
+    throw new Error('Sign-out did not revoke the session');
   }
-  console.log('Chrome completed onboarding, verified the empty inventory and signed out.');
+  step('verify-login-screen-after-logout');
+  await within(() => page.locator('#auth-modal').waitFor({ state: 'visible', timeout: logoutTimeout }));
+  step('verify-refresh-cookie-removal');
+  // Read the real context cookie jar; don't silently delete cookies on behalf
+  // of the application. A delayed cookie store update is allowed to settle.
+  const deadline = Date.now() + 5000;
+  while ((await within(refreshCookies, 3000)).length) {
+    if (Date.now() >= deadline) throw new Error('Sign-out did not remove its refresh cookie');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+
 } catch (error) {
   // Never echo Playwright errors: action logs can contain filled credentials.
   const outcome = error?.name === 'TimeoutError' ? 'timeout' : 'failed';
@@ -94,5 +137,15 @@ try {
   console.error('Chrome first-login ' + outcome + ' at ' + stage + '; known API statuses: ' + responses);
   process.exitCode = 1;
 } finally {
-  await browser?.close();
+  if (browser) {
+    step('close-browser');
+    try {
+      await within(() => browser.close(), 10000);
+    } catch {
+      console.error('Chrome first-login failed at close-browser');
+      process.exit(1);
+    }
+  }
 }
+
+if (!process.exitCode) console.log('Chrome completed onboarding, verified the empty inventory and signed out.');
