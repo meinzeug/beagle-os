@@ -28,7 +28,6 @@ syslinux-utils
 firmware-linux-free
 firmware-linux
 firmware-misc-nonfree
-firmware-nvidia-graphics
 firmware-realtek
 firmware-iwlwifi
 firmware-atheros
