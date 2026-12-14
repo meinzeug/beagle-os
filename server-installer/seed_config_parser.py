@@ -38,6 +38,7 @@ class SeedConfig:
     locale: str = "en_US.UTF-8"
     timezone: str = "UTC"
     admin_password_hash: str = ""   # bcrypt hash; empty = random generated at install
+    gpu_acceleration: str = "off"
     # Raw config for forward-compatibility
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -70,6 +71,8 @@ class SeedConfigParser:
         """Return list of validation errors (empty = valid)."""
         errors = []
 
+        if config.gpu_acceleration not in {"off", "nvidia-pascal"}:
+            errors.append("gpu_acceleration must be off or nvidia-pascal (opts into Debian non-free)")
         if not self.HOSTNAME_PATTERN.match(config.hostname):
             errors.append(f"hostname invalid: {config.hostname!r}")
 
@@ -225,7 +228,7 @@ class SeedConfigParser:
         )
         extra = {k: v for k, v in d.items() if k not in (
             "hostname", "disk", "raid", "network", "cluster",
-            "locale", "timezone", "admin_username", "admin_password", "admin_password_hash",
+            "locale", "timezone", "admin_username", "admin_password", "admin_password_hash", "gpu_acceleration",
         )}
         return SeedConfig(
             hostname=str(d.get("hostname", "")),
@@ -239,5 +242,6 @@ class SeedConfigParser:
             locale=str(d.get("locale", "en_US.UTF-8")),
             timezone=str(d.get("timezone", "UTC")),
             admin_password_hash=str(d.get("admin_password_hash", "")),
+            gpu_acceleration=str(d.get("gpu_acceleration", "off")),
             extra=extra,
         )

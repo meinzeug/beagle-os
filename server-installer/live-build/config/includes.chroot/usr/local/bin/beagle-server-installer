@@ -21,6 +21,7 @@ INSTALL_NETWORK_MODE="dhcp"
 INSTALL_NETWORK_IP=""
 INSTALL_NETWORK_GATEWAY=""
 INSTALL_NETWORK_DNS=""
+INSTALL_GPU_ACCELERATION="off"
 PRIMARY_IFACE=""
 SEED_CONFIG_FILE="${BEAGLE_SERVER_SEED_PATH:-}"
 SEED_CONFIG_URL="${BEAGLE_SERVER_SEED_URL:-}"
@@ -382,6 +383,7 @@ emit("INSTALL_NETWORK_IP", str(config.network.ip or ""))
 emit("INSTALL_NETWORK_GATEWAY", str(config.network.gateway or ""))
 emit("INSTALL_NETWORK_DNS", ",".join(str(item) for item in (config.network.dns or [])))
 emit("INSTALL_RAID_LEVEL", str(config.raid))
+emit("INSTALL_GPU_ACCELERATION", config.gpu_acceleration)
 emit("INSTALL_RAID_DISKS", ",".join(str(item) for item in ((config.disks or []) or ([config.disk] if config.disk else []))))
 PY
   )" || {
@@ -866,6 +868,96 @@ install_host_provider_packages() {
     "apt-get install -y locales sudo curl ca-certificates gnupg wget ifupdown2 $dhcp_packages openssh-server fail2ban unattended-upgrades apt-listchanges nftables git python3 rsync certbot python3-certbot-nginx nginx websockify smartmontools linux-image-amd64 grub-pc grub-efi-amd64-bin efibootmgr dosfstools mdadm libvirt-daemon-system qemu-system-x86 qemu-utils"
 }
 
+gtx1080_host_supported() {
+  local root="$1" device vendor model pci_class
+  local found=0
+  for device in "$root"/bus/pci/devices/*; do
+    [[ -r "$device/vendor" && -r "$device/device" && -r "$device/class" ]] || continue
+    read -r vendor <"$device/vendor"
+    read -r model <"$device/device"
+    read -r pci_class <"$device/class"
+    [[ "$vendor" == 0x10de && "$pci_class" == 0x03* ]] || continue
+    # Don't change host driver on systems containing untested NVIDIA graphics.
+    [[ "$model" == 0x1b80 ]] || return 1
+    [[ "$(basename "$(readlink "$device/driver" || true)")" != vfio-pci ]] || return 1
+    found=1
+  done
+  (( found == 1 ))
+}
+
+secure_boot_known_off() {
+  local root="$1" value
+  [[ ! -d "$root/firmware/efi" ]] && return 0
+  local -a vars=("$root"/firmware/efi/efivars/SecureBoot-*)
+  [[ ${#vars[@]} -eq 1 && -r "${vars[0]}" ]] || return 1
+  # EFI variables start with four attribute bytes followed by the value.
+  value="$(od -An -t u1 -j4 -N1 "${vars[0]}")" || return 1
+  [[ "$value" =~ ^[[:space:]]*0[[:space:]]*$ ]]
+}
+
+offer_gpu_acceleration() {
+  local seeded="$1" answer
+  if [[ -z "$seeded" && -t 0 ]] && gtx1080_host_supported /sys && secure_boot_known_off /sys; then
+    printf '\nGTX 1080 erkannt. Proprietären NVIDIA-Treiber für Hardwarevideo aus Debian non-free installieren? [j/N] '
+    read -r answer || true
+    case "$answer" in j|J|ja|Ja|y|Y|yes|Yes) INSTALL_GPU_ACCELERATION="nvidia-pascal" ;; esac
+  fi
+}
+
+matching_gpu_driver_version() {
+  local candidate="$1"
+  # Only the Debian 550 branch has been proven on the physical test device.
+  [[ "$candidate" =~ ^([0-9]+:)?550\.[0-9.]+-[0-9A-Za-z.+~]+$ ]]
+}
+
+install_opt_in_gpu_acceleration() {
+  [[ "$INSTALL_GPU_ACCELERATION" == "nvidia-pascal" ]] || return 0
+  if ! gtx1080_host_supported /sys; then
+    step "NVIDIA hardware video skipped: no supported, unassigned GTX 1080 detected."
+    return 0
+  fi
+  if ! secure_boot_known_off /sys; then
+    step "NVIDIA hardware video skipped: Secure Boot active or unknown; DKMS key enrollment required."
+    return 0
+  fi
+  if [[ "$DEBIAN_RELEASE" != trixie || ! -r "$TARGET_MOUNT/usr/share/keyrings/debian-archive-keyring.gpg" ]]; then
+    step "NVIDIA hardware video skipped: Debian Trixie archive trust is unavailable."
+    return 0
+  fi
+
+  local source="$TARGET_MOUNT/etc/apt/sources.list.d/beagle-nvidia-pascal.list"
+  local version packages
+  install -d "$(dirname "$source")"
+  cat >"$source" <<'EOF'
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie non-free
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates non-free
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://security.debian.org/debian-security trixie-security non-free
+EOF
+  if ! chroot_run "apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=20 update --error-on=any" >>"$LOG_FILE" 2>&1; then
+    rm -f -- "$source"
+    step "NVIDIA hardware video skipped: verified Debian package repositories are unreachable."
+    return 0
+  fi
+  version="$(chroot_run "LC_ALL=C apt-cache policy nvidia-driver | awk '/Candidate:/{print \$2;exit}'")"
+  if ! matching_gpu_driver_version "$version"; then
+    rm -f -- "$source"
+    step "NVIDIA hardware video skipped: verified GTX 1080 driver branch 550 is not available."
+    return 0
+  fi
+  packages="linux-headers-amd64 dkms nvidia-driver=$version nvidia-kernel-dkms=$version libnvcuvid1=$version libnvidia-encode1=$version firmware-nvidia-graphics"
+  if ! chroot_run "apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=20 install -y --download-only $packages" >>"$LOG_FILE" 2>&1; then
+    rm -f -- "$source"
+    step "NVIDIA hardware video skipped: matching driver, firmware, headers or codec packages could not be downloaded."
+    return 0
+  fi
+  step "Installing Debian NVIDIA hardware video support for the detected GTX 1080..."
+  # Fail visibly after the optional transaction starts: don't silently boot an
+  # incompletely built kernel module or claim an accelerated installation.
+  chroot_run "apt-get install -y --no-download $packages" >>"$LOG_FILE" 2>&1
+  chroot_run "set -eu; k=\$(ls -1 /lib/modules | sort -V | tail -n 1); test -n \"\$k\"; test -d \"/lib/modules/\$k/build\"; modinfo -k \"\$k\" nvidia >/dev/null || modinfo -k \"\$k\" nvidia-current >/dev/null; update-initramfs -u -k \"\$k\"" >>"$LOG_FILE" 2>&1
+  step "NVIDIA driver and codec libraries installed. Hardware video is verified only after boot and test."
+}
+
 configure_target_raid() {
   if [[ "${INSTALL_RAID_LEVEL:-0}" == "0" ]]; then
     return 0
@@ -1187,6 +1279,7 @@ main() {
   fi
 
   require_supported_server_target
+  offer_gpu_acceleration "$seed_file"
   log "install mode: $(install_mode_kind)"
   log "host provider: $(host_provider_kind)"
   log "hostname: $INSTALL_HOSTNAME"
@@ -1270,6 +1363,7 @@ main() {
   mount_chroot_fs
   step "Installing packages (apt) - this takes several minutes..."
   install_target_packages
+  install_opt_in_gpu_acceleration
   step "Configuring RAID in target system..."
   configure_target_raid
   step "Hardening system..."
