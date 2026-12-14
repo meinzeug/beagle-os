@@ -10,6 +10,9 @@ import http from 'node:http';
 import { once } from 'node:events';
 
 const timeoutMs = Number(process.env.TEST_TIMEOUT);
+if (typeof globalThis.navigator === "undefined") {
+  globalThis.navigator = { language: "en", languages: ["en"] };
+}
 globalThis.window = {
   setTimeout(callback, delay) { return setTimeout(callback, Math.min(timeoutMs, delay)); },
   clearTimeout,
