@@ -161,6 +161,13 @@ from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
 
+# QEMU is not a GPU test; verify the installed OS owns the firmware regardless of hardware.
+firmware = Path('/usr/lib/firmware/nvidia/gp104')
+for blob in ('acr/ucode_load.bin', 'gr/fecs_bl.bin', 'sec2/sig-1.bin',
+             'sec2/sig.bin', 'nvdec/scrubber.bin'):
+    path = firmware / blob
+    assert path.is_file() and path.stat().st_size, f'Missing installed GPU firmware: {path}'
+
 def virsh(*args):
     return subprocess.check_output(['virsh', '--connect', 'qemu:///system', *args], text=True)
 
@@ -193,9 +200,10 @@ assert b'masquerade' in subprocess.check_output(['nft', 'list', 'table', 'ip', '
     network = subprocess.run([*ssh[:-1], network_check], input=password + "\n", capture_output=True,
                              text=True, env=env, timeout=45)
     if network.returncode:
-        raise RuntimeError(f"First-boot guest network, pool, callback or WireGuard check failed ({network.returncode})")
+        raise RuntimeError(f"First-boot guest network, pool, callback, WireGuard or GPU firmware check failed ({network.returncode})")
     print("First-boot guest network, local storage pool and callback gateway verified", flush=True)
     print("WireGuard verified in the running API, kernel and firewall", flush=True)
+    print("Pascal GP104 firmware verified on the installed guest", flush=True)
     if not full_check:
         return
     for attempt in range(1, 4):

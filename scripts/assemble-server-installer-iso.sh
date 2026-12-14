@@ -27,6 +27,14 @@ initrd="initrd.img-${kernel#vmlinuz-}"
 for file in "$kernel" "$initrd" filesystem.squashfs; do
   [[ -s "$tree/live/$file" ]] || { echo "Missing live asset $file" >&2; exit 1; }
 done
+# Require the unmodified Debian firmware and its redistribution notice in the live SquashFS.
+for path in usr/lib/firmware/nvidia/gp104/{acr/ucode_load.bin,gr/fecs_bl.bin,sec2/sig-1.bin,sec2/sig.bin,nvdec/scrubber.bin} \
+  usr/share/doc/firmware-nvidia-graphics/copyright; do
+  if ! bytes=$(unsquashfs -cat "$tree/live/filesystem.squashfs" "$path" | wc -c) || (( bytes == 0 )); then
+    echo "Missing or empty live GPU firmware asset: $path" >&2
+    exit 1
+  fi
+done
 # Regular file aliases also work for firmware/ISO readers without Rock Ridge.
 ln -fT "$tree/live/$kernel" "$tree/live/vmlinuz"
 ln -fT "$tree/live/$initrd" "$tree/live/initrd"
