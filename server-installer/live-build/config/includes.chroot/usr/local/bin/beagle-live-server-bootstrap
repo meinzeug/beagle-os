@@ -82,6 +82,35 @@ configure_live_firewall() {
 #!/usr/sbin/nft -f
 
 table inet beagle_guard {
+  # Separate per-source budgets by port and address family to isolate Web UI traffic.
+  set web4_80_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web4_443_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_80_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_443_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
   chain input {
     type filter hook input priority -20;
     policy drop;
@@ -94,7 +123,10 @@ table inet beagle_guard {
     ip6 nexthdr icmpv6 accept
 
     tcp dport 22 ct state new limit rate 30/minute burst 30 packets accept
-    tcp dport { 80, 443 } ct state new limit rate 300/minute burst 300 packets accept
+    tcp dport 80 ct state new update @web4_80_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web4_443_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 80 ct state new update @web6_80_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web6_443_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
     iifname { "virbr10", "virbr0" } udp dport { 53, 67 } accept
     iifname { "virbr10", "virbr0" } tcp dport 53 accept
     iifname { "virbr10", "virbr0" } tcp dport { 9088, 9089 } accept
