@@ -126,7 +126,7 @@ export function isSafeExternalUrl(url) {
   }
 }
 
-export function fetchWithTimeout(url, options, timeoutMs) {
+export function fetchWithTimeout(url, options, timeoutMs, consumeResponse) {
   const timeout = Number(timeoutMs || FETCH_TIMEOUT_MS);
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   let timer = null;
@@ -137,7 +137,11 @@ export function fetchWithTimeout(url, options, timeoutMs) {
       controller.abort();
     }, Math.max(1, timeout));
   }
-  return fetch(url, finalOptions).finally(() => {
+  const response = fetch(url, finalOptions);
+  // Some actions must consume the body before treating the request as complete.
+  // If supplied, the consumer shares the original network deadline.
+  const operation = consumeResponse ? response.then(consumeResponse) : response;
+  return operation.finally(() => {
     if (timer) {
       window.clearTimeout(timer);
     }
