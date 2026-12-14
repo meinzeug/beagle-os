@@ -35,7 +35,7 @@ class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
             self.assertIn("2048 MiB", service.installation_media_progress()[1])
             source.replace(directory / "ubuntu.iso")
             self.assertEqual(service.installation_media_progress()[0], 55)
-            with (directory / "ubuntu-beagle-autoinstall.iso.part").open("wb") as stream:
+            with (directory / "ubuntu-beagle-autoinstall-v2.iso.part").open("wb") as stream:
                 stream.truncate(1024 * 1024 ** 2)
                 self.assertIn("50 %", service.installation_media_progress()[1])
                 stream.truncate(2049 * 1024 ** 2)
@@ -105,7 +105,7 @@ class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
 
         filename = service.ubuntu_beagle_autoinstall_boot_iso_filename("ubuntu-24.04.4-live-server-amd64.iso")
 
-        self.assertEqual(filename, "ubuntu-24.04.4-live-server-amd64-beagle-autoinstall.iso")
+        self.assertEqual(filename, "ubuntu-24.04.4-live-server-amd64-beagle-autoinstall-v2.iso")
 
     def test_patch_autoinstall_grub_cfg_adds_kernel_flag_to_default_entries(self) -> None:
         original = (
@@ -121,8 +121,8 @@ class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
 
         patched = UbuntuBeagleProvisioningService.patch_autoinstall_grub_cfg(original)
 
-        self.assertIn("\tlinux\t/casper/vmlinuz autoinstall ---", patched)
-        self.assertIn("\tlinux\t/casper/hwe-vmlinuz autoinstall ---", patched)
+        self.assertIn("\tlinux\t/casper/vmlinuz autoinstall noprompt ---", patched)
+        self.assertIn("\tlinux\t/casper/hwe-vmlinuz autoinstall noprompt ---", patched)
         self.assertNotIn("\tlinux\t/casper/vmlinuz  ---", patched)
 
     def test_create_ubuntu_beagle_boot_iso_replays_boot_image_and_maps_grub_cfg(self) -> None:
@@ -154,13 +154,13 @@ class UbuntuBeagleAutoinstallIsoTests(unittest.TestCase):
 
             result = service.ensure_ubuntu_beagle_autoinstall_boot_iso(base_iso, "ubuntu.iso")
 
-            self.assertEqual(result["boot_iso_filename"], "ubuntu-beagle-autoinstall.iso")
-            self.assertEqual(Path(result["boot_iso_path"]).name, "ubuntu-beagle-autoinstall.iso")
-            self.assertTrue(any(cmd[:5] == ["xorriso", "-dev", str(local_iso_dir / "ubuntu-beagle-autoinstall.iso.part"), "-boot_image", "any"] for cmd in commands))
+            self.assertEqual(result["boot_iso_filename"], "ubuntu-beagle-autoinstall-v2.iso")
+            self.assertEqual(Path(result["boot_iso_path"]).name, "ubuntu-beagle-autoinstall-v2.iso")
+            self.assertTrue(any(cmd[:5] == ["xorriso", "-dev", str(local_iso_dir / "ubuntu-beagle-autoinstall-v2.iso.part"), "-boot_image", "any"] for cmd in commands))
             remaster_cmd = next(cmd for cmd in commands if cmd[:2] == ["xorriso", "-dev"])
             self.assertIn("replay", remaster_cmd)
             self.assertIn("/boot/grub/grub.cfg", remaster_cmd)
-            self.assertTrue((local_iso_dir / "ubuntu-beagle-autoinstall.iso").exists())
+            self.assertTrue((local_iso_dir / "ubuntu-beagle-autoinstall-v2.iso").exists())
 
     def test_create_ubuntu_beagle_boot_iso_handles_read_only_extracted_grub_cfg(self) -> None:
         service = UbuntuBeagleProvisioningService.__new__(UbuntuBeagleProvisioningService)

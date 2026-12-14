@@ -21,6 +21,7 @@ less
 locales
 parted
 sudo
+util-linux
 wget
 xz-utils
 genisoimage

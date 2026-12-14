@@ -496,6 +496,34 @@ class BeagleHostProvider:
             "type": "qemu",
         }
 
+    @_local_vm_operation
+    def installer_shutdown_confirmed(self, vmid: int) -> bool:
+        """Only distinguish a guest poweroff from a crash, pause or force stop."""
+        if self._find_local_vm(vmid) is None or not self._libvirt_enabled():
+            return False
+        try:
+            state = self._run_virsh("domstate", "--reason", self._libvirt_domain_name(vmid))
+        except RuntimeError:
+            return False
+        return state.strip().lower() == "shut off (shutdown)"
+
+    @_local_vm_operation
+    def installer_disk_boot_running(self, vmid: int) -> bool:
+        """A previous reconciliation can have booted before persisting success."""
+        if self._find_local_vm(vmid) is None or not self._libvirt_enabled():
+            return False
+        try:
+            name = self._libvirt_domain_name(vmid)
+            if self._run_virsh("domstate", name).strip().lower() != "running":
+                return False
+            root = ET.fromstring(self._run_virsh("dumpxml", name))
+        except (RuntimeError, ET.ParseError):
+            return False
+        disks = root.findall("./devices/disk")
+        return any(disk.get("device") == "disk" for disk in disks) and not any(
+            disk.get("device") == "cdrom" for disk in disks
+        )
+
     def _libvirt_domain_running(self, vmid: int) -> bool | None:
         """Return True if domain is running, False if stopped/shut-off, None if domain doesn't exist."""
         try:
