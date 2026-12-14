@@ -21,6 +21,7 @@ from service_registry import (  # private helpers used in main()
     _start_recording_retention_thread,
     _start_backup_scheduler_thread,
     _start_fleet_remediation_thread,
+    _start_ubuntu_installer_shutdown_thread,
     initialize_job_worker_handlers,
 )
 import service_registry as _svc_registry  # needed to update module-level secrets in main()
@@ -53,6 +54,7 @@ def main() -> int:
     _start_backup_scheduler_thread()
     _start_fleet_remediation_thread()
     server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
+    installer_stop_event, installer_thread = _start_ubuntu_installer_shutdown_thread()
     print(
         json.dumps(
             {
@@ -72,6 +74,8 @@ def main() -> int:
         pass
     finally:
         server.server_close()
+        installer_stop_event.set()
+        installer_thread.join(timeout=5)
         if _svc_registry.RECORDING_RETENTION_STOP_EVENT is not None:
             _svc_registry.RECORDING_RETENTION_STOP_EVENT.set()
         if _svc_registry.RECORDING_RETENTION_THREAD is not None:
