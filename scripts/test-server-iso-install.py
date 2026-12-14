@@ -121,9 +121,15 @@ def dashboard(port, proc, deadline, password, browser_screenshot=None):
         raise RuntimeError("Unexpected onboarding state on first boot")
     creds = {"username": "operator", "password": password}
     if browser_screenshot:
-        subprocess.run(["node", str(Path(__file__).with_name("test-server-first-login.mjs"))],
-                       input=json.dumps({"port": port, "certificate": cert, **creds,
-                                         "screenshot": str(browser_screenshot)}), text=True, check=True, timeout=160)
+        # Playwright bounds individual stages and writes progress directly to CI.
+        # Leave headroom between those checks and the subprocess watchdog.
+        try:
+            subprocess.run(["node", str(Path(__file__).with_name("test-server-first-login.mjs"))],
+                           input=json.dumps({"port": port, "certificate": cert, **creds,
+                                             "screenshot": str(browser_screenshot)}),
+                           text=True, check=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            raise TimeoutError("Chrome first-login watchdog expired; see the last Chrome stage above") from None
     else:
         request("POST", prefix + "/auth/onboarding/complete", {**creds, "password_confirm": password})
     session = json.loads(request("POST", prefix + "/auth/login", creds))
