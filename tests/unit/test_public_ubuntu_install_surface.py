@@ -301,3 +301,27 @@ def test_http_handler_forwards_stages_and_never_treats_invalid_json_as_a_failure
     assert send("progress", b'{"stage":"indexes"}')[0] == 200
     assert send("complete?restart=0", b"")[0] == 200
     assert service._load_ubuntu_beagle_state("tok")["status"] == "completed"
+
+
+def test_installer_shutdown_ack_is_idempotent_and_cannot_trigger_early_complete():
+    finalize_calls, prepare_calls = [], []
+    service = _service(
+        state={"vmid": 100, "status": "installing", "phase": "autoinstall"},
+        finalize_calls=finalize_calls, prepare_calls=prepare_calls,
+    )
+
+    def preack(payload):
+        prepare_calls.append(payload["phase"])
+        payload["phase"] = "awaiting-installer-shutdown"
+        return {"vmid": 100, "cleanup": "pending", "restart": "awaiting-shutdown"}
+
+    service._prepare_ubuntu_beagle_firstboot = preack
+    path = "/api/v1/public/ubuntu-install/tok/"
+    for _ in range(2):
+        result = service.route_post(path + "prepare-firstboot", query={})
+        assert result["status"].value == 200
+        assert result["payload"]["ubuntu_beagle_install"]["phase"] == "awaiting-installer-shutdown"
+        assert result["payload"]["cleanup"]["cleanup"] == "pending"
+    assert prepare_calls == ["autoinstall"]
+    assert service.route_post(path + "complete", query={})["status"].value == 409
+    assert not finalize_calls

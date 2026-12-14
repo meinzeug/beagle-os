@@ -2279,6 +2279,44 @@ def _start_backup_scheduler_thread() -> None:
     BACKUP_SCHEDULER_THREAD = thread
 
 
+def _reconcile_ubuntu_installer_shutdowns() -> None:
+    seen: set[int] = set()
+    for candidate in ubuntu_beagle_state_service().list_all():
+        vmid = int(candidate.get("vmid") or 0)
+        if vmid in seen:
+            continue
+        seen.add(vmid)
+        token = str(candidate.get("token") or "")
+        if vmid <= 0 or not token or candidate.get("phase") != "awaiting-installer-shutdown":
+            continue
+        try:
+            with public_ubuntu_install_surface_service().callback_lock(token), vm_lifecycle_lock(ensure_data_dir()):
+                state = load_ubuntu_beagle_state(token)
+                if state and ubuntu_beagle_provisioning_service().continue_ubuntu_beagle_firstboot(
+                    state, persist=lambda pending: save_ubuntu_beagle_state(token, pending)
+                ):
+                    save_ubuntu_beagle_state(token, state)
+        except Exception as exc:
+            structured_logger().error("ubuntu.installer_shutdown_reconcile_failed", vmid=vmid,
+                                      error=type(exc).__name__)
+
+
+def _start_ubuntu_installer_shutdown_thread() -> tuple[threading.Event, threading.Thread]:
+    stop_event = threading.Event()
+
+    def worker() -> None:
+        while not stop_event.is_set():
+            try:
+                _reconcile_ubuntu_installer_shutdowns()
+            except Exception as exc:
+                structured_logger().error("ubuntu.installer_shutdown_worker_failed", error=type(exc).__name__)
+            stop_event.wait(5)
+
+    thread = threading.Thread(target=worker, name="ubuntu-installer-shutdown", daemon=True)
+    thread.start()
+    return stop_event, thread
+
+
 def _start_fleet_remediation_thread() -> None:
     global FLEET_REMEDIATION_THREAD, FLEET_REMEDIATION_STOP_EVENT
     if FLEET_REMEDIATION_THREAD is not None and FLEET_REMEDIATION_THREAD.is_alive():
