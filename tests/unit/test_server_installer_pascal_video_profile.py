@@ -11,7 +11,7 @@ from seed_config_parser import SeedConfigParser
 
 INSTALLER = ROOT / "server-installer/live-build/config/includes.chroot/usr/local/bin/beagle-server-installer"
 SOURCE = INSTALLER.read_text()
-FUNCTIONS = SOURCE[SOURCE.index("gtx1080_host_supported() {"):SOURCE.index("configure_target_raid() {")]
+FUNCTIONS = SOURCE[SOURCE.index("has_unassigned_gtx1080() {"):SOURCE.index("configure_target_raid() {")]
 SEED = "hostname: beagle-test\ndisk: /dev/vda\nraid: 0\nadmin_password: Example-Test-122\n"
 
 
@@ -71,41 +71,58 @@ class PascalVideoProfileTests(unittest.TestCase):
         root = self.temporary()
         key = root / "usr/share/keyrings/debian-archive-keyring.gpg"
         key.parent.mkdir(parents=True)
-        key.touch()
+        key.write_bytes(b"test key")
+        (root / "tmp").mkdir()
         fixture = r'''
 step() { printf '%s\n' "$*"; }
 gtx1080_host_supported() { [[ "$KNOWN" == yes ]]; }
 secure_boot_known_off() { [[ "$SECURE_ALLOWED" == yes ]]; }
+pascal_firmware_present() { [[ "$FIRMWARE_AVAILABLE" == yes ]]; }
 chroot_run() {
   printf '%s\n' "$1" >>"$CALLS"
   case "$1" in
     *apt-cache*) printf '%s\n' "$CANDIDATE" ;;
     *--download-only*) [[ "$ONLINE" == yes ]] ;;
+    *" update "*) cat "$TARGET_MOUNT"/tmp/beagle-pascal-video.*/sources.list > "$SOURCES_EVIDENCE" ;;
   esac
 }
-install_opt_in_gpu_acceleration
+install_opt_in_gpu_acceleration /mock-sys
 '''
         options = {
             "INSTALL_GPU_ACCELERATION": "nvidia-pascal", "KNOWN": "yes", "SECURE_ALLOWED": "yes",
             "DEBIAN_RELEASE": "trixie", "CANDIDATE": "550.163.01-2", "ONLINE": "yes",
             "TARGET_MOUNT": str(root), "CALLS": str(root / "calls"), "LOG_FILE": str(root / "log"),
+            "FIRMWARE_AVAILABLE": "yes", "SOURCES_EVIDENCE": str(root / "temporary-apt-sources"),
         }
-        source = root / "etc/apt/sources.list.d/beagle-nvidia-pascal.list"
+        evidence = root / "temporary-apt-sources"
         for changes in ({"INSTALL_GPU_ACCELERATION": "off"}, {"KNOWN": "no"}, {"SECURE_ALLOWED": "no"},
-                        {"CANDIDATE": "590.1-1"}, {"ONLINE": "no"}, {}):
+                        {"FIRMWARE_AVAILABLE": "no"}, {"CANDIDATE": "590.1-1"}, {"ONLINE": "no"}, {}):
             with self.subTest(changes=changes):
                 (root / "calls").unlink(missing_ok=True)
-                source.unlink(missing_ok=True)
+                evidence.unlink(missing_ok=True)
                 result = self.run_shell(fixture, **{**options, **changes})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 calls = (root / "calls").read_text() if (root / "calls").exists() else ""
+                self.assertFalse((root / "etc/apt").exists())
+                self.assertEqual(list((root / "tmp").iterdir()), [])
+                self.assertNotIn("firmware-nvidia-graphics", calls)
                 if changes:
                     self.assertNotIn("--no-download", calls)
-                    self.assertFalse(source.exists())
+                    if changes == {"FIRMWARE_AVAILABLE": "no"}:
+                        self.assertEqual(calls, "")
+                        self.assertIn("standard signed firmware step", result.stdout)
                 else:
-                    self.assertIn("signed-by=/usr/share/keyrings/debian-archive-keyring.gpg", source.read_text())
+                    self.assertIn("signed-by=/usr/share/keyrings/debian-archive-keyring.gpg", evidence.read_text())
+                    self.assertIn("Dir::Etc::sourceparts=-", calls)
                     self.assertIn("--download-only", calls)
+                    self.assertIn("--no-install-recommends", calls)
                     self.assertIn("--no-download", calls)
                     self.assertIn("linux-headers-amd64 dkms nvidia-driver=550.163.01-2", calls)
                     self.assertIn("libnvcuvid1=550.163.01-2 libnvidia-encode1=550.163.01-2", calls)
+                    self.assertIn("nvidia-current", calls)
                     self.assertIn("update-initramfs", calls)
+
+    def test_target_firmware_precedes_opt_in_and_is_not_repeated(self):
+        firmware = SOURCE.index("  install_detected_pascal_firmware /sys\n")
+        acceleration = SOURCE.index("  install_opt_in_gpu_acceleration /sys\n")
+        self.assertLess(firmware, acceleration)

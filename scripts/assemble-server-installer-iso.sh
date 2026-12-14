@@ -27,6 +27,12 @@ initrd="initrd.img-${kernel#vmlinuz-}"
 for file in "$kernel" "$initrd" filesystem.squashfs; do
   [[ -s "$tree/live/$file" ]] || { echo "Missing live asset $file" >&2; exit 1; }
 done
+# Target fetches GP104 itself; never redistribute its files or .deb in the ISO.
+unsquashfs -ls "$tree/live/filesystem.squashfs" >"$stage/live-file-list"
+if grep -Eq '/nvidia/gp104(/|$)|/firmware-nvidia-graphics(_[^/]*[.]deb|/|$)' "$stage/live-file-list"; then
+  echo "The live filesystem must not redistribute NVIDIA GP104 firmware or its Debian package." >&2
+  exit 1
+fi
 # Regular file aliases also work for firmware/ISO readers without Rock Ridge.
 ln -fT "$tree/live/$kernel" "$tree/live/vmlinuz"
 ln -fT "$tree/live/$initrd" "$tree/live/initrd"

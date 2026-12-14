@@ -52,7 +52,6 @@ cleanup() {
   umount "$EFI_MOUNT" >/dev/null 2>&1 || true
   umount "$TARGET_MOUNT" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 
 setup_logging() {
   mkdir -p "$STATE_DIR" "$LOG_DIR"
@@ -73,10 +72,13 @@ on_error() {
     exit "$rc"
   fi
   printf '\nInstallation failed.\n\nSee %s for details.\n\nPress ENTER to open a shell.' "$LOG_FILE"
-  read -r _
+  read -r _ || true
+  # exec would otherwise skip EXIT cleanup and leave the lock in the shell.
+  trap - ERR EXIT
+  cleanup
+  exec {INSTALL_LOCK_FD}>&-
   exec /bin/bash -l
 }
-trap 'on_error $? "$LINENO"' ERR
 
 step() {
   local msg="$*"
@@ -868,9 +870,66 @@ install_host_provider_packages() {
     "apt-get install -y locales sudo curl ca-certificates gnupg wget ifupdown2 $dhcp_packages openssh-server fail2ban unattended-upgrades apt-listchanges nftables git python3 rsync certbot python3-certbot-nginx nginx websockify smartmontools linux-image-amd64 grub-pc grub-efi-amd64-bin efibootmgr dosfstools mdadm libvirt-daemon-system qemu-system-x86 qemu-utils"
 }
 
+has_unassigned_gtx1080() {
+  local root="$1" path vendor model pci_class
+  for path in "$root"/bus/pci/devices/*; do
+    [[ -r "$path/vendor" && -r "$path/device" && -r "$path/class" ]] || continue
+    read -r vendor <"$path/vendor"
+    read -r model <"$path/device"
+    read -r pci_class <"$path/class"
+    [[ "$vendor" == 0x10de && "$model" == 0x1b80 && "$pci_class" == 0x03* ]] || continue
+    if [[ "$(basename "$(readlink "$path/driver" || true)")" != vfio-pci ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+pascal_firmware_present() {
+  local root="$1" blob
+  for blob in acr/ucode_load.bin gr/fecs_bl.bin sec2/sig-1.bin sec2/sig.bin nvdec/scrubber.bin; do
+    [[ -s "$root/usr/lib/firmware/nvidia/gp104/$blob" ]] || return 1
+  done
+}
+
+install_detected_pascal_firmware() (
+  # This optional path never binds a driver or writes outside the installed OS.
+  local sys_root="$1" scope in_target apt_options
+  has_unassigned_gtx1080 "$sys_root" || return 0
+  pascal_firmware_present "$TARGET_MOUNT" && return 0
+  if [[ "$DEBIAN_RELEASE" != trixie || ! -s "$TARGET_MOUNT/usr/share/keyrings/debian-archive-keyring.gpg" ]]; then
+    step "GTX 1080 firmware skipped: Debian Trixie archive trust unavailable."
+    return 0
+  fi
+  scope="$(mktemp -d "$TARGET_MOUNT/tmp/beagle-gp104.XXXXXXXX")"
+  # The parent installer owns mount cleanup. Scope only this subprocess's APT work.
+  trap - ERR
+  trap 'rm -rf -- "$scope"' EXIT
+  chmod 0755 "$scope"
+  install -d -m 0755 "$scope/lists" "$scope/archives"
+  in_target="${scope#"$TARGET_MOUNT"}"
+  cat >"$scope/sources.list" <<'EOF'
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://security.debian.org/debian-security trixie-security non-free-firmware
+EOF
+  apt_options="-o Dir::Etc::sourcelist=$in_target/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=$in_target/lists -o Dir::Cache::archives=$in_target/archives -o Acquire::Retries=0 -o Acquire::https::Timeout=12"
+  if ! chroot_run "timeout 90 apt-get $apt_options update --error-on=any" >>"$LOG_FILE" 2>&1 ||
+     ! chroot_run "timeout 90 apt-get $apt_options --no-install-recommends install -y --download-only firmware-nvidia-graphics" >>"$LOG_FILE" 2>&1; then
+    step "GTX 1080 firmware skipped: signed Debian package could not be downloaded. Continuing base installation."
+    return 0
+  fi
+  step "Installing GTX 1080 firmware from the signed Debian archive..."
+  chroot_run "apt-get $apt_options --no-install-recommends install -y --no-download firmware-nvidia-graphics" >>"$LOG_FILE" 2>&1
+  if ! pascal_firmware_present "$TARGET_MOUNT"; then
+    echo "Debian firmware installation did not provide the required GTX 1080 files." >&2
+    return 1
+  fi
+  chroot_run "update-initramfs -u" >>"$LOG_FILE" 2>&1
+)
 gtx1080_host_supported() {
   local root="$1" device vendor model pci_class
-  local found=0
+  has_unassigned_gtx1080 "$root" || return 1
   for device in "$root"/bus/pci/devices/*; do
     [[ -r "$device/vendor" && -r "$device/device" && -r "$device/class" ]] || continue
     read -r vendor <"$device/vendor"
@@ -880,9 +939,7 @@ gtx1080_host_supported() {
     # Don't change host driver on systems containing untested NVIDIA graphics.
     [[ "$model" == 0x1b80 ]] || return 1
     [[ "$(basename "$(readlink "$device/driver" || true)")" != vfio-pci ]] || return 1
-    found=1
   done
-  (( found == 1 ))
 }
 
 secure_boot_known_off() {
@@ -910,53 +967,61 @@ matching_gpu_driver_version() {
   [[ "$candidate" =~ ^([0-9]+:)?550\.[0-9.]+-[0-9A-Za-z.+~]+$ ]]
 }
 
-install_opt_in_gpu_acceleration() {
+install_opt_in_gpu_acceleration() (
+  local sys_root="$1" scope in_target apt_options
   [[ "$INSTALL_GPU_ACCELERATION" == "nvidia-pascal" ]] || return 0
-  if ! gtx1080_host_supported /sys; then
+  if ! gtx1080_host_supported "$sys_root"; then
     step "NVIDIA hardware video skipped: no supported, unassigned GTX 1080 detected."
     return 0
   fi
-  if ! secure_boot_known_off /sys; then
+  if ! secure_boot_known_off "$sys_root"; then
     step "NVIDIA hardware video skipped: Secure Boot active or unknown; DKMS key enrollment required."
     return 0
   fi
-  if [[ "$DEBIAN_RELEASE" != trixie || ! -r "$TARGET_MOUNT/usr/share/keyrings/debian-archive-keyring.gpg" ]]; then
+  if ! pascal_firmware_present "$TARGET_MOUNT"; then
+    step "NVIDIA hardware video skipped: the standard signed firmware step did not provide all GTX 1080 files."
+    return 0
+  fi
+  if [[ "$DEBIAN_RELEASE" != trixie || ! -s "$TARGET_MOUNT/usr/share/keyrings/debian-archive-keyring.gpg" ]]; then
     step "NVIDIA hardware video skipped: Debian Trixie archive trust is unavailable."
     return 0
   fi
 
-  local source="$TARGET_MOUNT/etc/apt/sources.list.d/beagle-nvidia-pascal.list"
   local version packages
-  install -d "$(dirname "$source")"
-  cat >"$source" <<'EOF'
-deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie non-free
-deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates non-free
-deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://security.debian.org/debian-security trixie-security non-free
+  scope="$(mktemp -d "$TARGET_MOUNT/tmp/beagle-pascal-video.XXXXXXXX")"
+  trap - ERR
+  trap 'rm -rf -- "$scope"' EXIT
+  chmod 0755 "$scope"
+  install -d -m 0755 "$scope/lists" "$scope/archives"
+  in_target="${scope#"$TARGET_MOUNT"}"
+  cat >"$scope/sources.list" <<'EOF'
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie main contrib non-free non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie-updates main contrib non-free non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://security.debian.org/debian-security trixie-security main contrib non-free non-free-firmware
 EOF
-  if ! chroot_run "apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=20 update --error-on=any" >>"$LOG_FILE" 2>&1; then
-    rm -f -- "$source"
+  apt_options="-o Dir::Etc::sourcelist=$in_target/sources.list -o Dir::Etc::sourceparts=- -o Dir::State::lists=$in_target/lists -o Dir::Cache::archives=$in_target/archives -o Acquire::Retries=0 -o Acquire::https::Timeout=12"
+  if ! chroot_run "timeout 90 apt-get $apt_options update --error-on=any" >>"$LOG_FILE" 2>&1; then
     step "NVIDIA hardware video skipped: verified Debian package repositories are unreachable."
     return 0
   fi
-  version="$(chroot_run "LC_ALL=C apt-cache policy nvidia-driver | awk '/Candidate:/{print \$2;exit}'")"
+  version="$(chroot_run "LC_ALL=C apt-cache $apt_options policy nvidia-driver | awk '/Candidate:/{print \$2;exit}'")"
   if ! matching_gpu_driver_version "$version"; then
-    rm -f -- "$source"
     step "NVIDIA hardware video skipped: verified GTX 1080 driver branch 550 is not available."
     return 0
   fi
-  packages="linux-headers-amd64 dkms nvidia-driver=$version nvidia-kernel-dkms=$version libnvcuvid1=$version libnvidia-encode1=$version firmware-nvidia-graphics"
-  if ! chroot_run "apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=20 install -y --download-only $packages" >>"$LOG_FILE" 2>&1; then
-    rm -f -- "$source"
-    step "NVIDIA hardware video skipped: matching driver, firmware, headers or codec packages could not be downloaded."
+  # Firmware is a separate normal target step. Do not fetch it a second time.
+  packages="linux-headers-amd64 dkms nvidia-driver=$version nvidia-kernel-dkms=$version libnvcuvid1=$version libnvidia-encode1=$version"
+  if ! chroot_run "timeout 180 apt-get $apt_options --no-install-recommends install -y --download-only $packages" >>"$LOG_FILE" 2>&1; then
+    step "NVIDIA hardware video skipped: matching driver, headers or codec packages could not be downloaded."
     return 0
   fi
   step "Installing Debian NVIDIA hardware video support for the detected GTX 1080..."
   # Fail visibly after the optional transaction starts: don't silently boot an
   # incompletely built kernel module or claim an accelerated installation.
-  chroot_run "apt-get install -y --no-download $packages" >>"$LOG_FILE" 2>&1
+  chroot_run "apt-get $apt_options --no-install-recommends install -y --no-download $packages" >>"$LOG_FILE" 2>&1
   chroot_run "set -eu; k=\$(ls -1 /lib/modules | sort -V | tail -n 1); test -n \"\$k\"; test -d \"/lib/modules/\$k/build\"; modinfo -k \"\$k\" nvidia >/dev/null || modinfo -k \"\$k\" nvidia-current >/dev/null; update-initramfs -u -k \"\$k\"" >>"$LOG_FILE" 2>&1
   step "NVIDIA driver and codec libraries installed. Hardware video is verified only after boot and test."
-}
+)
 
 configure_target_raid() {
   if [[ "${INSTALL_RAID_LEVEL:-0}" == "0" ]]; then
@@ -1076,6 +1141,35 @@ SYSCTLEOF
 #!/usr/sbin/nft -f
 
 table inet beagle_guard {
+  # Separate per-source budgets by port and address family to isolate Web UI traffic.
+  set web4_80_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web4_443_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_80_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_443_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
   chain input {
     type filter hook input priority -20; policy drop;
     ct state invalid drop
@@ -1085,7 +1179,10 @@ table inet beagle_guard {
     ip6 nexthdr icmpv6 accept
     # SSH (hardened), Beagle Web UI and API/download ingress
     tcp dport 22 ct state new limit rate 30/minute burst 30 packets accept
-    tcp dport { 80, 443 } ct state new limit rate 300/minute burst 300 packets accept
+    tcp dport 80 ct state new update @web4_80_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web4_443_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 80 ct state new update @web6_80_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web6_443_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
     iifname { "virbr10", "virbr0" } udp dport { 53, 67 } accept
     iifname { "virbr10", "virbr0" } tcp dport 53 accept
     iifname { "virbr10", "virbr0" } tcp dport { 9088, 9089 } accept
@@ -1192,8 +1289,26 @@ load_gui_state() {
   INSTALL_CLUSTER_JOIN_TARGET="${BEAGLE_GUI_CLUSTER_JOIN_TARGET:-}"
 }
 
+prepare_install_session() {
+  mkdir -p -- "$STATE_DIR"
+  # Hold the open, never unlinked lock through all installer and cleanup work.
+  exec {INSTALL_LOCK_FD}>"$STATE_DIR/install.lock"
+  if ! flock -n "$INSTALL_LOCK_FD"; then
+    echo "Beagle Server installation is already running on another console." >&2
+    exit 75
+  fi
+  if [[ -e "$DONE_FILE" ]]; then
+    echo "Beagle Server installation is already complete; reboot before starting again." >&2
+    exit 0
+  fi
+  # A rejected process must not log to or unmount the active installer's paths.
+  trap cleanup EXIT
+  trap 'on_error $? "$LINENO"' ERR
+}
+
 main() {
   require_root
+  prepare_install_session
   bootstrap_live_locale
   setup_logging
   enable_live_debug_ssh
@@ -1363,7 +1478,8 @@ main() {
   mount_chroot_fs
   step "Installing packages (apt) - this takes several minutes..."
   install_target_packages
-  install_opt_in_gpu_acceleration
+  install_detected_pascal_firmware /sys
+  install_opt_in_gpu_acceleration /sys
   step "Configuring RAID in target system..."
   configure_target_raid
   step "Hardening system..."
@@ -1375,4 +1491,6 @@ main() {
   finish_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

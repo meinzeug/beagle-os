@@ -218,6 +218,35 @@ write_nft_rules() {
   {
     cat <<EOF
 table inet $TABLE_NAME {
+  # Separate per-source budgets by port and address family to isolate Web UI traffic.
+  set web4_80_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web4_443_rate {
+    type ipv4_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_80_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
+  set web6_443_rate {
+    type ipv6_addr;
+    flags dynamic,timeout;
+    timeout 2m;
+    size 65536;
+  }
+
 EOF
     if [[ -n "$public_stream_addr" && "$public_stream_addr" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
       cat <<EOF
@@ -242,7 +271,10 @@ EOF
     ip6 nexthdr icmpv6 accept
 
     tcp dport 22 ct state new limit rate 30/minute burst 30 packets accept
-    tcp dport { 80, 443 } ct state new limit rate 300/minute burst 300 packets accept
+    tcp dport 80 ct state new update @web4_80_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web4_443_rate { ip saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 80 ct state new update @web6_80_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
+    tcp dport 443 ct state new update @web6_443_rate { ip6 saddr limit rate 300/minute burst 300 packets } accept
 EOF
     if [[ "$wg_enabled" -eq 1 ]]; then
       printf '    udp dport %s ct state new limit rate 300/minute burst 300 packets accept\n' "$wg_port"

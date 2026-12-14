@@ -199,7 +199,7 @@ export function logoutSession() {
     credentials: 'same-origin',
     headers,
     body: JSON.stringify({ refresh_token: state.refreshToken || '' })
-  }).then(() => null).catch(() => null);
+  }, undefined, response => response.text()).then(() => null).catch(() => null);
 }
 
 export function refreshAccessToken() {

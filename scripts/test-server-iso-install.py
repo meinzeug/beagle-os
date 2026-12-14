@@ -51,6 +51,14 @@ def installer_diagnostics(proc, password):
             print(line.replace(password, "[redacted]")[:240], flush=True)
 
 
+SERIAL_INSTALL_COMMAND = (
+    b"systemctl mask --runtime --now getty@tty1.service && "
+    b"mount -o ro,nosuid,nodev /dev/disk/by-label/BEAGLESEED /media && "
+    b"test -r /media/beagle-seed.yaml && systemd-run --unit=beagle-iso-acceptance "
+    b"/usr/local/bin/beagle-server-installer || echo INSTALL_FAIL_$((10+7))\n"
+)
+
+
 def install(proc, deadline, password):
     started = False
     last_poll = 0
@@ -64,9 +72,9 @@ def install(proc, deadline, password):
             data = os.read(proc.stdout.fileno(), 8192)
             tail = (tail + data)[-12000:]
         if not started and b"root@beagle-server-installer:" in tail:
-            proc.stdin.write(b"mount -o ro,nosuid,nodev /dev/disk/by-label/BEAGLESEED /media && "
-                             b"test -r /media/beagle-seed.yaml && systemd-run --unit=beagle-iso-acceptance "
-                             b"/usr/local/bin/beagle-server-installer || echo INSTALL_FAIL_$((10+7))\n")
+            # The stock graphical tty1 also runs the installer automatically.
+            # Stop its getty before exposing the seed, then launch only this unit.
+            proc.stdin.write(SERIAL_INSTALL_COMMAND)
             proc.stdin.flush()
             started = True
             last_poll = time.monotonic()
@@ -121,9 +129,15 @@ def dashboard(port, proc, deadline, password, browser_screenshot=None):
         raise RuntimeError("Unexpected onboarding state on first boot")
     creds = {"username": "operator", "password": password}
     if browser_screenshot:
-        subprocess.run(["node", str(Path(__file__).with_name("test-server-first-login.mjs"))],
-                       input=json.dumps({"port": port, "certificate": cert, **creds,
-                                         "screenshot": str(browser_screenshot)}), text=True, check=True, timeout=160)
+        # Playwright bounds individual stages and writes progress directly to CI.
+        # Leave headroom between those checks and the subprocess watchdog.
+        try:
+            subprocess.run(["node", str(Path(__file__).with_name("test-server-first-login.mjs"))],
+                           input=json.dumps({"port": port, "certificate": cert, **creds,
+                                             "screenshot": str(browser_screenshot)}),
+                           text=True, check=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            raise TimeoutError("Chrome first-login watchdog expired; see the last Chrome stage above") from None
     else:
         request("POST", prefix + "/auth/onboarding/complete", {**creds, "password_confirm": password})
     session = json.loads(request("POST", prefix + "/auth/login", creds))
