@@ -1,4 +1,5 @@
 """Regression coverage for USB/IP reconciliation and guest configuration."""
+import json
 import os
 import signal
 import subprocess
@@ -14,6 +15,62 @@ ACTIONS = ROOT / 'thin-client-assistant/runtime/beagle_usb_runtime_actions.sh'
 
 
 class UsbStabilityTests(unittest.TestCase):
+    def test_microphone_inventory_and_bind_agree_with_usb_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            devices = {
+                '1-2.1.2': ('01', '01', '01', '03'),  # SC420 and its HID buttons
+                '1-3': ('01', '0e'),  # webcam
+                '1-4': ('03',),  # keyboard
+                '1-5': ('01',),  # playback only
+                '1-6': ('01', '07'),  # also exports a printer
+            }
+            for busid, classes in devices.items():
+                (root / busid).mkdir()
+                (root / busid / 'bDeviceClass').write_text('00')
+                for index, code in enumerate(classes):
+                    interface = root / f'{busid}:1.{index}'
+                    interface.mkdir()
+                    (interface / 'bInterfaceClass').write_text(code)
+                if '01' in classes:
+                    pcm = 'pcmC3D0p' if busid == '1-5' else 'pcmC3D0c'
+                    (root / f'{busid}:1.0/sound/card3' / pcm).mkdir(parents=True)
+            for script in (RUNTIME, RUNTIME.parent / 'beagle_usb_runtime_payloads.sh'):
+                (root / script.name).write_text(script.read_text().replace('/sys/bus/usb/devices', tmp))
+            usbip = root / 'usbip'
+            usbip.write_text('#!/bin/sh\n' + ''.join(f'echo " - busid {busid} (3212:1a03)"\n' for busid in devices))
+            usbip.chmod(0o755)
+            script = r'''
+source "$1/beagle_usb_runtime_payloads.sh"
+BEAGLE_USB_RUNTIME_USBIPD_SH="$1/beagle_usb_runtime_usbipd.sh"
+source "$2"
+usbip_bin() { echo "$TEST_DIR/usbip"; }
+require_enabled() { :; }
+ensure_usbipd() { :; }
+is_bound_to_usbip_host() { return 1; }
+autobind_hotplug_device() { echo unexpected-bind; }
+usb_list_json() { list_local_usb_json; }
+bind_usb_device 1-2.1.2 && exit 10
+bind_usb_device 1-4 && exit 11
+_is_eligible_for_autobind 1-6 || exit 12
+PVE_THIN_CLIENT_BEAGLE_AUDIO_INPUT_BRIDGE_ENABLED=0
+_is_eligible_for_autobind 1-2.1.2 || exit 13
+list_local_usb_json
+'''
+            result = subprocess.run(
+                ['bash', '-euc', script, 'test', tmp, str(ACTIONS)], check=True,
+                env=dict(os.environ, RUNTIME_SCRIPT_DIR=str(RUNTIME.parent), TEST_DIR=tmp,
+                         PVE_THIN_CLIENT_BEAGLE_AUDIO_INPUT_BRIDGE_ENABLED='1'),
+                timeout=10, capture_output=True, text=True,
+            )
+            mic, keyboard, disabled = map(json.loads, result.stdout.splitlines())
+            self.assertEqual(mic, keyboard)
+            self.assertEqual([d['busid'] for d in mic['devices'] if d.get('reserved_for') == 'microphone_bridge'],
+                             ['1-2.1.2'])
+            self.assertFalse(any('reserved_for' in d for d in disabled['devices']))
+            self.assertIn('Beagle Thin Client Microphone', result.stderr)
+            self.assertIn('refusing to bind local input/reserved USB device: 1-4', result.stderr)
+
     def test_mux_can_restart_while_tunnel_starts(self):
         script = r'''source "$1"
 systemctl() { [[ "$*" == "show -p LoadState --value beagle-usbip-mux.service" ]] && echo "$LOAD"; }

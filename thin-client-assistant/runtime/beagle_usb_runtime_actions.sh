@@ -147,7 +147,11 @@ bind_usb_device() {
   # so only evaluate the local-device policy before the first bind.
   if ! is_bound_to_usbip_host "$busid"; then
     _is_eligible_for_autobind "$busid" || {
-      echo "refusing to bind local input/reserved USB device: $busid" >&2
+      if [[ $? == 2 ]]; then
+        echo "Mikrofon $busid nutzt den Audiotunnel. In der VM „Beagle Thin Client Microphone“ als Eingang wählen." >&2
+      else
+        echo "refusing to bind local input/reserved USB device: $busid" >&2
+      fi
       usb_list_json
       return 1
     }

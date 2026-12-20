@@ -55,6 +55,11 @@ __FIRSTBOOT_SCRIPT__
         permissions: '0644'
         encoding: b64
         content: __USB_ATTACH_UNIT_B64__
+      - path: /usr/local/bin/beagle-tc-mic-bridge
+        owner: root:root
+        permissions: '0755'
+        encoding: b64
+        content: __MIC_BRIDGE_SCRIPT_B64__
       - path: /usr/local/bin/beagle-camera-receive
         owner: root:root
         permissions: '0755'

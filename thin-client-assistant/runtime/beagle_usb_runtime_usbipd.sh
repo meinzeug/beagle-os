@@ -96,12 +96,12 @@ ensure_usbipd() {
   fi
 }
 
-# Determine whether a USB busid should be auto-bound for VM forwarding.
-# Returns 0 (eligible) or 1 (skip: hub, HID/input-only, Bluetooth).
+# Only 0 allows USB/IP. Distinguish a local microphone (2) from other
+# reservations (1) so the inventory and a manual bind use the same policy.
 _is_eligible_for_autobind() {
   local busid="$1"
   local devpath="/sys/bus/usb/devices/$busid"
-  local class iface_class_file iface_class has_useful has_interface
+  local class iface_class_file iface_class has_useful has_interface local_audio=0
 
   [[ -f "$devpath/bDeviceClass" ]] || return 1
   # When the Android userspace backend is installed, let it own ADB devices;
@@ -128,7 +128,12 @@ _is_eligible_for_autobind() {
         has_interface=1
         iface_class="$(tr '[:upper:]' '[:lower:]' < "$iface_class_file" 2>/dev/null | tr -d '[:space:]')"
         case "$iface_class" in
-          01) audio_input_bridge_enabled && continue ;;  # USB audio stays local unless the device also has another useful interface.
+          01)
+            if audio_input_bridge_enabled; then
+              local_audio=1
+              continue
+            fi
+            ;;
           0e) return 1 ;;  # Webcams stay local so beagle-camera-stream can expose them to the VM reliably.
           03) continue ;;  # Ignore HID sub-interfaces on composite devices.
           e0) return 1 ;;  # Bluetooth controllers must stay local.
@@ -143,7 +148,12 @@ _is_eligible_for_autobind() {
         [[ "$class" == "ef" ]] && _usb_device_identity_has_camera_hint "$busid" && return 1
         return 1
       fi
-      [[ "$has_useful" == "1" ]] || return 1
+      if (( ! has_useful )); then
+        if (( local_audio )) && compgen -G "${devpath}:*/sound/card*/pcmC*D*c" >/dev/null; then
+          return 2
+        fi
+        return 1
+      fi
       ;;
   esac
   return 0

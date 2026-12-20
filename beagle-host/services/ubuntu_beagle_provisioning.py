@@ -984,6 +984,7 @@ class UbuntuBeagleProvisioningService:
                 "__USB_ATTACH_UNIT_B64__": base64.b64encode((lib_dir / "beagle-usb-attach.service").read_bytes()).decode("ascii"),
                 "__USB_ATTACH_HOST__": self._usb_tunnel_attach_host,
                 "__USB_ATTACH_PORT__": str(usb_port),
+                "__MIC_BRIDGE_SCRIPT_B64__": base64.b64encode((lib_dir / "beagle-tc-mic-bridge").read_bytes()).decode("ascii"),
                 "__CAMERA_RECEIVE_SCRIPT_B64__": base64.b64encode((lib_dir / "beagle-camera-receive").read_bytes()).decode("ascii"),
                 "__CAMERA_RECEIVE_UNIT_B64__": base64.b64encode((lib_dir / "beagle-camera-receive.service").read_bytes()).decode("ascii"),
                 "__CAMERA_STREAM_PORT__": str(camera_port),
