@@ -288,3 +288,7 @@ Thinclient-Artefakt bauen und ohne Hotpatch booten.
 VM101 wurde auf `srv1` trotz abgebrochener Browseranfrage gelöscht. Die Korrektur wurde mit VM198 und einer verzögerten Erfolgsantwort geprüft. [R1-Nachweis](../docs/refactor/05-progress.md#2026-12-12--vm-id-nach-dem-löschen-wiederverwenden)
 
 Die Stable-Prüfung aller sechs öffentlichen Artefakt-URLs für 8.3.19 bestand. Die korrigierte Kanaltrennung bestand lokal mit echtem rsync. Der letzte reale Alpha-Lauf veröffentlichte das GitHub-Release, sein Mirror-Job schlug fehl. [Release-Backlog](backlog.md)
+
+## 2026-12-20
+
+NetBridge weist das SC420 dem Audiotunnel zu. Nach Verlust des virtuellen Eingangs stellte die VM den Eingang im Live-Test nach 7,1 Sekunden wieder her. Der Thinclient bestätigte das SC420 als Quelle und der VM-Standardeingang lieferte acht Sekunden lang Signal. Für ältere VMs steht der einmalige Reparaturmodus bereit. [Mikrofon-Runbook](../docs/runbooks/thinclient-microphone-recovery.md)

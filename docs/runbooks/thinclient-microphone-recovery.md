@@ -3,6 +3,32 @@
 A USB microphone stays attached to the thinclient. Its PCM stream reaches the
 VM as `beagle_tc_microphone`; it need not appear in the VM's `lsusb` output.
 
+## USB reservation and missing VM input
+
+With the audio bridge enabled, NetBridge labels local USB capture devices
+`Mikrofon · Audiotunnel`. Select **Beagle Thin Client Microphone** in the VM.
+The SC420 exposes audio interfaces and HID controls. Binding the whole device
+to USB/IP would take the capture input away from the thinclient.
+
+A restart of `pipewire-pulse` can remove the dynamically loaded
+`module-pipe-source` while the bridge service still runs. The bridge checks
+the source on each poll, waits for the audio server to return and recreates
+a missing input. An idle or suspended input is normal between recordings.
+Both new VM seeds and guest reconfiguration use `scripts/lib/beagle-tc-mic-bridge`.
+
+On a VM running an older bridge with the default FIFO, the desktop user can
+restore the missing input from an updated checkout while the service runs.
+
+```bash
+systemctl is-active beagle-tc-mic-bridge.service
+test -p /run/beagle/tc-mic.raw && scripts/lib/beagle-tc-mic-bridge --ensure-source
+pactl get-default-source
+```
+
+The one-shot command leaves an existing input alone and returns 75 if the
+audio server is unavailable. Use the same `BEAGLE_TC_MIC_*` environment as
+the service for custom source names, formats or FIFO paths.
+
 ## Normal provisioning
 
 VM-specific installer presets carry the USB tunnel host, user, USB/audio/camera

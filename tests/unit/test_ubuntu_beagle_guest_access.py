@@ -80,6 +80,18 @@ def test_reconfiguration_cannot_change_existing_guest_policy():
         service.update_ubuntu_beagle_vm(123, {"guest_access": "vm-admin"})
 
 
+def test_seed_installs_canonical_microphone_bridge_for_assigned_port(tmp_path):
+    ports = {'usb_tunnel_port': 44001, 'usb_tunnel_audio_input_port': 44101}
+    install = render_seed(tmp_path, 'customer', '$6$synthetic', tunnel_ports=ports)
+    files = {f['path']: f for f in install['user-data']['write_files']}
+    bridge = files['/usr/local/bin/beagle-tc-mic-bridge']
+    assert bridge['permissions'] == '0755'
+    assert base64.b64decode(bridge['content']) == (ROOT / 'scripts/lib/beagle-tc-mic-bridge').read_bytes()
+    firstboot = files['/usr/local/sbin/beagle-ubuntu-firstboot.sh']['content']
+    assert 'local mic_bridge_port="44101"' in firstboot
+    assert 'Environment=BEAGLE_TC_MIC_BRIDGE_HOST=192.168.123.1' in firstboot
+
+
 @pytest.mark.parametrize('ports,expected', [
     (None, 53321),
     ({'usb_tunnel_port': 44001, 'usb_tunnel_audio_input_port': 44101, 'usb_tunnel_camera_port': 39442}, 39442),

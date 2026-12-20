@@ -98,6 +98,18 @@ def service_label(key: str) -> str:
     return labels.get(key, key.replace("_", " ").title())
 
 
+def uses_microphone_bridge(device: dict) -> bool:
+    return device.get("reserved_for") == "microphone_bridge" and not (device.get("bound") or device.get("exported"))
+
+
+def usb_status(device: dict) -> str:
+    if device.get("bound") or device.get("exported"):
+        return "freigegeben"
+    if uses_microphone_bridge(device):
+        return "Mikrofon · Audiotunnel"
+    return "frei"
+
+
 def reboot_target_label(status: dict, fallback: str) -> str:
     if not isinstance(status, dict):
         return fallback
@@ -466,8 +478,11 @@ def run_app(screenshot_path: str = "") -> int:
             self.overview_usb_busid = QtWidgets.QLineEdit()
             self.overview_usb_busid.setPlaceholderText("Bus-ID")
             usb_layout.addWidget(self.overview_usb_busid, 0, 0, 1, 2)
-            usb_layout.addWidget(self._button("Freigeben", lambda: self.overview_usb_action("bind"), True), 1, 0)
-            usb_layout.addWidget(self._button("Lösen", lambda: self.overview_usb_action("unbind")), 1, 1)
+            self.overview_bind = self._button("Freigeben", lambda: self.overview_usb_action("bind"), True)
+            self.overview_unbind = self._button("Lösen", lambda: self.overview_usb_action("unbind"))
+            usb_layout.addWidget(self.overview_bind, 1, 0)
+            usb_layout.addWidget(self.overview_unbind, 1, 1)
+            self.overview_usb_busid.textChanged.connect(self.update_usb_actions)
             manage.addWidget(usb_box, 1)
             layout.addLayout(manage)
 
@@ -676,8 +691,11 @@ def run_app(screenshot_path: str = "") -> int:
             self.usb_busid = QtWidgets.QLineEdit()
             self.usb_busid.setPlaceholderText("Bus-ID, z. B. 1-2")
             actions.addWidget(self.usb_busid, 1)
-            actions.addWidget(self._button("Für VM freigeben", lambda: self.usb_action("bind"), True))
-            actions.addWidget(self._button("Tunnel lösen", lambda: self.usb_action("unbind")))
+            self.usb_bind = self._button("Für VM freigeben", lambda: self.usb_action("bind"), True)
+            self.usb_unbind = self._button("Tunnel lösen", lambda: self.usb_action("unbind"))
+            actions.addWidget(self.usb_bind)
+            actions.addWidget(self.usb_unbind)
+            self.usb_busid.textChanged.connect(self.update_usb_actions)
             layout.addLayout(actions)
 
             self.av_table = self._table(["Typ", "Gerät", "Details"])
@@ -1203,7 +1221,7 @@ def run_app(screenshot_path: str = "") -> int:
             ):
                 try:
                     numeric = int(str(values.get(key, "")).split()[0])
-                except (TypeError, ValueError):
+                except (IndexError, TypeError, ValueError):
                     continue
                 if widget.minimum() <= numeric <= widget.maximum():
                     widget.setValue(numeric)
@@ -1271,12 +1289,13 @@ def run_app(screenshot_path: str = "") -> int:
             self._set_rows(self.usb_table, [
                 [
                     item.get("busid", item.get("id", "")),
-                    "freigegeben" if item.get("bound") or item.get("exported") else "frei",
+                    usb_status(item),
                     item.get("product") or item.get("name") or item.get("description") or f"USB-Port {item.get('busid', '-')}",
                     item.get("description") or item.get("class") or "-",
                 ]
                 for item in devices if isinstance(item, dict)
             ])
+            self.update_usb_actions()
             rows = []
             for item in capture_devices:
                 if isinstance(item, dict):
@@ -1361,6 +1380,22 @@ def run_app(screenshot_path: str = "") -> int:
             index = self.service_combo.findText(label)
             if index >= 0:
                 self.service_combo.setCurrentIndex(index)
+
+        def update_usb_actions(self) -> None:
+            usb = self.thinclient().get("usb")
+            devices = usb.get("devices") if isinstance(usb, dict) else []
+            bridged = {
+                item.get("busid") for item in devices or []
+                if isinstance(item, dict) and uses_microphone_bridge(item)
+            }
+            for field, bind, unbind in (
+                (self.usb_busid, self.usb_bind, self.usb_unbind),
+                (self.overview_usb_busid, self.overview_bind, self.overview_unbind),
+            ):
+                reserved = field.text().strip() in bridged
+                for button in (bind, unbind):
+                    button.setEnabled(not reserved)
+                    button.setToolTip("VM-Eingang „Beagle Thin Client Microphone“ verwenden." if reserved else "")
 
         def sync_usb_busid_from_table(self) -> None:
             row = self.usb_table.currentRow()

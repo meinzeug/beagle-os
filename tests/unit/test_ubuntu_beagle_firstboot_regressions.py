@@ -129,8 +129,8 @@ def test_firstboot_installs_thinclient_microphone_bridge() -> None:
 
     assert 'install_thinclient_microphone_bridge()' in script
     assert '/usr/local/bin/beagle-tc-mic-bridge' in script
-    assert 'source_name="$SOURCE_NAME"' in script
-    assert 'file="$FIFO_PATH"' in script
+    assert 'ExecStart=/usr/local/bin/beagle-tc-mic-bridge' in script
+    assert 'cat > /usr/local/bin/beagle-tc-mic-bridge' not in script
     assert 'local mic_bridge_port="__MIC_BRIDGE_PORT__"' in script
     assert 'Environment=BEAGLE_TC_MIC_BRIDGE_HOST=__USB_ATTACH_HOST__' in script
     assert 'Environment=BEAGLE_TC_MIC_BRIDGE_PORT=${mic_bridge_port}' in script

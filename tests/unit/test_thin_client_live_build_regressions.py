@@ -566,7 +566,8 @@ def test_usbip_autobind_keeps_usb_audio_local_for_mic_bridge() -> None:
     defaults_text = (ROOT / "thin-client-assistant" / "installer" / "env-defaults.json").read_text(encoding="utf-8")
 
     assert 'PVE_THIN_CLIENT_BEAGLE_AUDIO_INPUT_BRIDGE_ENABLED:-1' in usbipd_text
-    assert '01) audio_input_bridge_enabled && continue ;;' in usbipd_text
+    assert 'if audio_input_bridge_enabled; then' in usbipd_text
+    assert 'local_audio=1' in usbipd_text
     assert '0e) return 1 ;;  # Webcams stay local so beagle-camera-stream can expose them to the VM reliably.' in usbipd_text
     assert '_usb_device_has_block_child "$busid" && return 1' in usbipd_text
     assert '_usb_device_has_storage_interface "$busid" && return 1' in usbipd_text

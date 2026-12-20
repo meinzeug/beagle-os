@@ -691,6 +691,8 @@ def run_tray() -> int:
                     if bound:
                         submenu.addAction("Vom VM-Tunnel lösen",
                                           lambda _=False, b=busid: self.action_usb("unbind", b))
+                    elif device.get("reserved_for") == "microphone_bridge":
+                        submenu.addAction("Audiotunnel · Beagle Thin Client Microphone").setEnabled(False)
                     else:
                         submenu.addAction("Für VM freigeben",
                                           lambda _=False, b=busid: self.action_usb("bind", b))
@@ -704,7 +706,7 @@ def run_tray() -> int:
             mic_header = menu.addAction(f"Mikrofone: {len(capture)}")
             mic_header.setEnabled(False)
             for device in capture[:6]:
-                label = device.get("name") or device.get("summary") or device.get("id") or "Audio Capture"
+                label = device.get("id") or device.get("name") or device.get("summary") or "Audio Capture"
                 item = menu.addAction(str(label)[:80])
                 item.setEnabled(False)
             menu.addSeparator()

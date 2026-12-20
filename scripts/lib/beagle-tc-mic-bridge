@@ -21,16 +21,18 @@ log() {
 }
 
 ensure_fifo() {
-  install -d -m 0755 "$(dirname "$FIFO_PATH")"
-  if [[ -e "$FIFO_PATH" && ! -p "$FIFO_PATH" ]]; then
-    rm -f "$FIFO_PATH"
+  if [[ ! -p "$FIFO_PATH" ]]; then
+    install -d -m 0755 "$(dirname "$FIFO_PATH")" || return 1
+    mkfifo -m 0660 "$FIFO_PATH" || return 1
   fi
-  [[ -p "$FIFO_PATH" ]] || mkfifo "$FIFO_PATH"
   chmod 0660 "$FIFO_PATH" 2>/dev/null || true
 }
 
-source_exists() {
-  pactl list short sources 2>/dev/null | awk '{print $2}' | grep -Fxq "$SOURCE_NAME"
+source_state() {
+  # An empty result means the server is available but lost our module.
+  # A failed query must not trigger module changes during a server restart.
+  pactl list short sources 2>/dev/null \
+    | awk -v source="$SOURCE_NAME" '$2 == source {print $NF}'
 }
 
 unload_pipe_source() {
@@ -40,26 +42,23 @@ unload_pipe_source() {
     pactl unload-module "$module_id" >/dev/null 2>&1 || true
   done < <(
     pactl list short modules 2>/dev/null \
-      | awk -v src="source_name=$SOURCE_NAME" '$2 == "module-pipe-source" && index($0, src) {print $1}'
+      | awk -v src="source_name=$SOURCE_NAME" '$2 == "module-pipe-source" {
+          for (i = 3; i <= NF; i++) if ($i == src) {print $1; break}
+        }'
   )
 }
 
 load_pipe_source() {
-  local filler_pid=""
-
-  # module-pipe-source opens the FIFO while loading. Keep a short-lived writer
-  # present so module load cannot block when the network stream is not connected yet.
-  (while true; do printf '\0\0' >"$FIFO_PATH" 2>/dev/null || true; sleep 0.05; done) &
-  filler_pid="$!"
+  # Hold the FIFO open for both ends only while the module opens its reader.
+  # The descriptor closes on failure too, without leaving a background writer.
   pactl load-module module-pipe-source \
     source_name="$SOURCE_NAME" \
     file="$FIFO_PATH" \
     format=s16le \
     rate="$RATE" \
     channels="$CHANNELS" \
-    source_properties="device.description=$SOURCE_DESCRIPTION" >/dev/null
-  kill "$filler_pid" >/dev/null 2>&1 || true
-  wait "$filler_pid" 2>/dev/null || true
+    "source_properties=\"device.description='$SOURCE_DESCRIPTION'\"" \
+    3<>"$FIFO_PATH" >/dev/null
 }
 
 normalize_source() {
@@ -68,9 +67,12 @@ normalize_source() {
   pactl set-source-volume "$SOURCE_NAME" 100% >/dev/null 2>&1 || true
 }
 
-source_is_running() {
-  pactl list short sources 2>/dev/null \
-    | awk -v source="$SOURCE_NAME" '$2 == source && $NF == "RUNNING" {found=1} END {exit !found}'
+restore_source() {
+  ensure_fifo || return 1
+  unload_pipe_source
+  load_pipe_source || return 1
+  normalize_source
+  log "ready host=$BRIDGE_HOST port=$BRIDGE_PORT source=$SOURCE_NAME fifo=$FIFO_PATH rate=$RATE channels=$CHANNELS frame_msec=$FRAME_MSEC prebuffer_msec=$PREBUFFER_MSEC"
 }
 
 stream_once() {
@@ -124,14 +126,14 @@ def emit_stats(prefix: str, fill_frames: int) -> None:
     f"silence={stats['silence_inserted']} dropped={stats['frames_dropped']} reconnects={stats['reconnects']}"
   )
 
-while True:
-  try:
-    fifo_fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
-    break
-  except OSError as exc:
-    if exc.errno != errno.ENXIO:
-      raise
-    time.sleep(0.1)
+try:
+  fifo_fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+except OSError as exc:
+  # The reader can disappear between the RUNNING check and open(). Return
+  # to the outer loop so it can recreate the source before the next capture.
+  if exc.errno in (errno.ENXIO, errno.ENOENT):
+    raise SystemExit(75) from None
+  raise
 
 with os.fdopen(fifo_fd, "wb", buffering=0) as handle:
   try:
@@ -218,15 +220,27 @@ emit_stats("stream_end", 0)
 PY
 }
 
-ensure_fifo
-unload_pipe_source
-load_pipe_source
-normalize_source
-log "ready host=$BRIDGE_HOST port=$BRIDGE_PORT source=$SOURCE_NAME fifo=$FIFO_PATH rate=$RATE channels=$CHANNELS frame_msec=$FRAME_MSEC prebuffer_msec=$PREBUFFER_MSEC"
+if [[ "${1:-}" == "--ensure-source" ]]; then
+  state="$(source_state)" || exit 75
+  [[ -n "$state" ]] || restore_source
+  exit 0
+fi
 
+initializing=1
 failures=0
 while true; do
-  if ! source_is_running; then
+  if ! state="$(source_state)"; then
+    sleep "$RECONNECT_DELAY"
+    continue
+  fi
+  if (( initializing )) || [[ -z "$state" || ! -p "$FIFO_PATH" ]]; then
+    if restore_source; then
+      initializing=0
+    fi
+    sleep "$RECONNECT_DELAY"
+    continue
+  fi
+  if [[ "$state" != "RUNNING" ]]; then
     sleep "$RECONNECT_DELAY"
     continue
   fi

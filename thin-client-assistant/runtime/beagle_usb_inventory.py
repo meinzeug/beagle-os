@@ -7,7 +7,7 @@ import sys
 from beagle_android_usb_export import KERNEL_EXPORTS, SYSFS, exported_busids
 
 
-def inventory(output, android, kernel=KERNEL_EXPORTS, sysfs=SYSFS):
+def inventory(output, android, kernel=KERNEL_EXPORTS, sysfs=SYSFS, *, microphones=()):
     devices = []
     for line in output.splitlines():
         if line.lstrip().startswith('- busid '):
@@ -15,6 +15,8 @@ def inventory(output, android, kernel=KERNEL_EXPORTS, sysfs=SYSFS):
             busid = prefix.split()[-1]
             device = {'busid': busid, 'description': ids.rstrip(')'),
                       'bound': busid in android or (kernel / busid).is_dir()}
+            if not device['bound'] and busid in microphones:
+                device['reserved_for'] = 'microphone_bridge'
             try:
                 device['product'] = (sysfs / busid / 'product').read_text().strip()
             except OSError:
@@ -36,4 +38,4 @@ if __name__ == '__main__':
                                 text=True, check=True, timeout=4).stdout
     except (OSError, subprocess.SubprocessError):
         output = ''
-    print(json.dumps(inventory(output, android)))
+    print(json.dumps(inventory(output, android, microphones=set(sys.argv[2:]))))

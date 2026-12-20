@@ -307,6 +307,18 @@ def test_tray_control_client_and_queue_naming() -> None:
     assert captured[10]["busid"] == "1-2"
 
 
+def test_microphone_bridge_is_reserved_only_for_local_capture_devices() -> None:
+    admin = _load(THINCLIENT_ADMIN, "beagle_admin_audio")
+    mic = {"busid": "1-2.1.2", "reserved_for": "microphone_bridge"}
+    assert admin.uses_microphone_bridge(mic)
+    assert admin.usb_status(mic) == "Mikrofon · Audiotunnel"
+    assert admin.usb_status({"busid": "1-2.1.2"}) == "frei"
+    for field in ("bound", "exported"):
+        exported = {**mic, field: True}
+        assert not admin.uses_microphone_bridge(exported)
+        assert admin.usb_status(exported) == "freigegeben"
+
+
 def test_tray_uses_system_tray_and_manager_actions() -> None:
     script = TRAY.read_text(encoding="utf-8")
     assert "QSystemTrayIcon" in script

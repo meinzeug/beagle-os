@@ -13,7 +13,21 @@ is_tunnel_running() {
 }
 
 list_local_usb_json() {
-  python3 "$SCRIPT_DIR/beagle_usb_inventory.py" "$(usbip_bin)"
+  local card busid
+  local -a microphones=()
+  # Only ALSA devices can be microphones. Avoid running the full policy for
+  # every USB peripheral on each NetBridge refresh.
+  for card in /sys/bus/usb/devices/*:*/sound/card*; do
+    [[ -d "$card" ]] || continue
+    busid="${card#/sys/bus/usb/devices/}"
+    busid="${busid%%:*}"
+    if _is_eligible_for_autobind "$busid"; then
+      continue
+    elif [[ $? == 2 ]]; then
+      microphones+=("$busid")
+    fi
+  done
+  python3 "$SCRIPT_DIR/beagle_usb_inventory.py" "$(usbip_bin)" "${microphones[@]}"
 }
 
 render_usb_list_json() {
