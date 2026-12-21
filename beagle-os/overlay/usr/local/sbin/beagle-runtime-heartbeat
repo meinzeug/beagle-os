@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Recover a full live overlay before the heartbeat needs to write to it.
+flip_guard=/usr/local/lib/pve-thin-client/runtime/xorg_flip_guard.py
+if [[ -s /var/log/Xorg.0.log && -r "$flip_guard" ]]; then
+  timeout -k 1s 5s /usr/bin/python3 -I "$flip_guard" || true
+fi
+
 STATE_DIR="/var/lib/beagle-os"
 STATUS_FILE="$STATE_DIR/runtime-heartbeat.status"
 TRACE_FILE="$STATE_DIR/runtime-trace.log"
@@ -57,7 +63,7 @@ beagle_stream_client_state="$(
 kiosk_state="$(pgrep -x beagle-kiosk >/dev/null 2>&1 && printf 1 || printf 0)"
 openbox_state="$(pgrep -x openbox >/dev/null 2>&1 && printf 1 || printf 0)"
 route_state="$(ip route show default 2>/dev/null | head -n 1 || true)"
-drm_tail="$(journalctl -k -b --no-pager 2>/dev/null | tail -n 20 | tr '\n' ' ' | sed 's/[[:space:]]\\+/ /g' | cut -c1-800)"
+drm_tail="$(timeout -k 1s 3s journalctl -k -b -n 20 --no-pager 2>/dev/null | tail -n 20 | tr '\n' ' ' | sed 's/[[:space:]]\\+/ /g' | cut -c1-800 || true)"
 last_trace="$(tail -n 1 "$TRACE_FILE" 2>/dev/null || true)"
 
 {
