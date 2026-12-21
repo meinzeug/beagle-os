@@ -156,3 +156,4 @@ def test_both_images_guard_before_any_heartbeat_writes():
         )
         invocation = 'timeout -k 1s 5s /usr/bin/python3 -I "$flip_guard" || true'
         assert script.index(invocation) < script.index("install -d")
+        assert "timeout -k 1s 3s journalctl -k -b -n 20" in script
