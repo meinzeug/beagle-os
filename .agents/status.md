@@ -292,3 +292,7 @@ Die Stable-Prüfung aller sechs öffentlichen Artefakt-URLs für 8.3.19 bestand.
 ## 2026-12-20
 
 NetBridge weist das SC420 dem Audiotunnel zu. Nach Verlust des virtuellen Eingangs stellte die VM den Eingang im Live-Test nach 7,1 Sekunden wieder her. Der Thinclient bestätigte das SC420 als Quelle und der VM-Standardeingang lieferte acht Sekunden lang Signal. Für ältere VMs steht der einmalige Reparaturmodus bereit. [Mikrofon-Runbook](../docs/runbooks/thinclient-microphone-recovery.md)
+
+## 2026-12-21
+
+Der Thinclient erkennt wiederholte AMDGPU-Bildwechselfehler im Heartbeat und aktiviert TearFree an aktiven Ausgängen im Automatikmodus. Auf dem IGEL M350C wurden 1,4 GiB frei. Der Stream blieb aktiv. Das lokale Zusatzmodul wurde eingehängt und geprüft, ein Neustart steht aus. [AMDGPU-Runbook](../docs/runbooks/thinclient-amdgpu-recovery.md)

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Recover a full live overlay before the heartbeat needs to write to it.
+flip_guard=/usr/local/lib/pve-thin-client/runtime/xorg_flip_guard.py
+if [[ -s /var/log/Xorg.0.log && -r "$flip_guard" ]]; then
+  timeout -k 1s 5s /usr/bin/python3 -I "$flip_guard" || true
+fi
+
 STATE_DIR="/var/lib/beagle-os"
 STATUS_FILE="$STATE_DIR/runtime-heartbeat.status"
 TRACE_FILE="$STATE_DIR/runtime-trace.log"

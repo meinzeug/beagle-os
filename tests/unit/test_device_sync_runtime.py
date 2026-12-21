@@ -308,7 +308,9 @@ def test_runtime_device_sync_payload_includes_log_bundle(tmp_path: Path) -> None
     )
     _write_stub(
         bindir / "journalctl",
-        "#!/usr/bin/env bash\ncat <<'EOF'\n2026-04-28T06:05:00Z thinclient beagle-runtime-heartbeat: heartbeat ok\n2026-04-28T06:05:01Z thinclient beagle-kiosk: kiosk started\nEOF\n",
+        "#!/usr/bin/env bash\n"
+        "[[ \" $* \" == *' -n 60 '* ]] || exit 1\n"
+        "echo '2026-04-28T06:05:00Z thinclient beagle-runtime-heartbeat: bounded test entry'\n",
     )
 
     state_dir = tmp_path / "state"
@@ -329,13 +331,15 @@ def test_runtime_device_sync_payload_includes_log_bundle(tmp_path: Path) -> None
         f"export BEAGLE_STATE_DIR={state_dir}\n"
         "runtime_device_sync_payload endpoint-001 thin-01 wg-beagle 0 ''\n"
     )
-    result = subprocess.run(["bash", "-lc", cmd], cwd=str(ROOT_DIR), env=env, text=True, capture_output=True, check=True)
+    result = subprocess.run(["bash", "-c", cmd], cwd=str(ROOT_DIR), env=env, text=True, capture_output=True, check=True)
     payload = json.loads(result.stdout)
     logs = payload["logs"]
     assert logs["captured_at"]
     assert any(entry["source"] == "runtime-heartbeat.status" for entry in logs["entries"])
     assert any(entry["source"] == "runtime-trace.log" for entry in logs["entries"])
-    assert any(entry["source"] == "journal:beagle-runtime" for entry in logs["entries"])
+    journal = {entry["source"]: entry["content"] for entry in logs["entries"] if entry["source"].startswith("journal:")}
+    assert set(journal) == {"journal:beagle-runtime", "journal:kernel", "journal:warnings"}
+    assert all("bounded test entry" in content for content in journal.values())
 
 
 def test_pending_setup_retries_after_first_preparation_with_backoff(tmp_path: Path) -> None:

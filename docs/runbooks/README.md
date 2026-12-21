@@ -12,7 +12,7 @@ Produktivbetrieb. Pflicht-Lektuere fuer Operatoren vor Pilotbetrieb (R4).
 | [incident-response.md](incident-response.md) | Reaktion auf Stoerungen und Sicherheitsvorfaelle | Skelett |
 | [pilot.md](pilot.md) | Anleitung fuer Pilotkunden (Onboarding bis Tagesbetrieb) | Skelett |
 | [beaglestream-production-baseline.md](beaglestream-production-baseline.md) | Produktionsbaseline und Stream-Selbstheilung | Validiert |
-
+| [thinclient-amdgpu-recovery.md](thinclient-amdgpu-recovery.md) | AMDGPU-Bildwechselfehler und volles Live-Dateisystem | Validiert |
 | [thinclient-microphone-recovery.md](thinclient-microphone-recovery.md) | USB-Mikrofon, Provisionierung und verifizierte SSH-Reparatur | Validiert |
 
 Status-Legende: **Skelett** = Struktur vorhanden, Befehle/Output fehlen ·

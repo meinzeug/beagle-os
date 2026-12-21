@@ -274,7 +274,8 @@ if journalctl:
   ]
   for source, command, level in journal_specs:
     try:
-      result = subprocess.run(command, check=False, text=True, capture_output=True)
+      # A noisy driver must not make each heartbeat read the entire boot journal.
+      result = subprocess.run([*command, "-n", "60"], check=False, text=True, capture_output=True, timeout=3)
     except Exception:
       continue
     text = (result.stdout or "").strip()
