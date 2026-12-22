@@ -164,7 +164,7 @@ any_source_newer_than() {
     if [[ -f "$source_path" && "$source_path" -nt "$target_path" ]]; then
       return 0
     fi
-    if [[ -d "$source_path" ]] && find "$source_path" -type f -newer "$target_path" -print -quit | grep -q .; then
+    if [[ -d "$source_path" ]] && find "$source_path" -type f -newer "$target_path" -print -quit | grep . >/dev/null; then
       return 0
     fi
   done
@@ -239,6 +239,9 @@ populate_live_rootfs_stage_from_repo() {
   install -D -m 0755 \
     "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/bin/beagle-netbridge-agent" \
     "$rootfs_stage/usr/local/bin/beagle-netbridge-agent" || return 1
+  install -D -m 0755 \
+    "$ROOT_DIR/thin-client-assistant/live-build/config/includes.chroot/usr/local/bin/pve-thin-client-audio-init" \
+    "$rootfs_stage/usr/local/bin/pve-thin-client-audio-init" || return 1
   install -d -m 0755 "$rootfs_stage/etc/systemd/system/multi-user.target.wants" || return 1
   ln -sfn /etc/systemd/system/beagle-netbridge-agent.service \
     "$rootfs_stage/etc/systemd/system/multi-user.target.wants/beagle-netbridge-agent.service" || return 1
@@ -283,6 +286,7 @@ etc/systemd/system/beagle-android-usb-exporter.service
 etc/systemd/system/beagle-android-usb-monitor.service
 etc/systemd/system/beagle-usbip-mux.service
 usr/local/bin/beagle-netbridge-agent
+usr/local/bin/pve-thin-client-audio-init
 etc/systemd/system/multi-user.target.wants/beagle-netbridge-agent.service
 etc/systemd/system/multi-user.target.wants/beagle-adb-local.service
 etc/systemd/system/multi-user.target.wants/beagle-android-usb-exporter.service

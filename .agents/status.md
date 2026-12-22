@@ -296,3 +296,7 @@ NetBridge weist das SC420 dem Audiotunnel zu. Nach Verlust des virtuellen Eingan
 ## 2026-12-21
 
 Der Thinclient erkennt wiederholte AMDGPU-Bildwechselfehler im Heartbeat und aktiviert TearFree an aktiven Ausgängen im Automatikmodus. Auf dem IGEL M350C wurden 1,4 GiB frei. Der Stream blieb aktiv. Das lokale Zusatzmodul wurde eingehängt und geprüft, ein Neustart steht aus. [AMDGPU-Runbook](../docs/runbooks/thinclient-amdgpu-recovery.md)
+
+## 2026-12-22
+
+Der Thinclient wählt die belegte Klinke vor dem internen Lautsprecher und prüft den Pegel nach dem Ausgangswechsel. Für externe Boxen lässt sich die begrenzte Verstärkung pro Gerät aktivieren. Am Testgerät läuft der Stereo-Stream über die Klinke. Der Hörtest ist bestätigt, das Startmodul ist geprüft und der Neustart steht aus. [Lautsprecher einrichten](../thin-client-assistant/README.md#external-speakers-on-the-analog-jack)

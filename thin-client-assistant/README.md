@@ -70,6 +70,33 @@ A profile typically includes:
 - Beagle Stream Client app, codec, decoder, bitrate and FPS
 - Beagle Stream Server credentials or pairing PIN when unattended startup is desired
 
+## External speakers on the analog jack
+
+The audio watcher prefers a connected headphone jack or line output over the
+internal speaker. It waits for the selected port before adjusting volume.
+For onboard speakers, line out and explicitly configured external speakers,
+it raises the unmuted 40% live-image preset to 100% once per port and session.
+A saved 40% setting looks identical to the preset. The watcher preserves other
+levels, channel balance and mute. It leaves USB audio and ordinary headphones
+at their own levels.
+
+On a dedicated live endpoint with powered speakers, plug them in and create
+this empty file as root on the persistent medium.
+
+```sh
+touch /run/live/medium/pve-thin-client/state/external-speakers
+```
+
+The file applies to this device across image updates. BeagleStream alone gets
+8 dB of gain with a stereo peak limiter at −1 dBFS. The physical output stays
+the default. Images without the limiter from `swh-plugins` use direct playback.
+The watcher falls back to direct playback if the filter loses its connection.
+
+The same jack can also accept headphones. An observed unplug disables the
+gain for the rest of the session. Remove the file before switching permanently
+to headphones or booting with them connected. To restore the speaker setting
+after an unplug, boot with the speakers connected and the file present.
+
 ## Operational note
 
 A Beagle endpoint is not meant to behave like a generic workstation.
