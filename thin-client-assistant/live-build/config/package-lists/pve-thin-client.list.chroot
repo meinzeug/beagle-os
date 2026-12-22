@@ -18,6 +18,7 @@ pipewire
 pipewire-pulse
 wireplumber
 pulseaudio-utils
+swh-plugins
 openssh-client
 openssh-server
 usbip

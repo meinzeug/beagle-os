@@ -8,7 +8,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts" / "lib" / "prepare_host_downloads.py"
 SPEC = importlib.util.spec_from_file_location("beagle_prepare_host_downloads", HELPER)
@@ -189,7 +188,7 @@ def test_rolling_payload_includes_live_medium_update_and_agent_units():
     for name in ("beagle-live-medium-prepare", "beagle-live-medium.service",
                  "beagle-netbridge-agent.service", "beagle-ssh-hostkeys-prepare",
                  "beagle-ssh-hostkeys.service", "beagle-update-scan.service",
-                 "beagle-update-confirm.service"):
+                 "beagle-update-confirm.service", "usr/local/bin/pve-thin-client-audio-init"):
         assert name in script
         assert script.count(name) >= 2
 
