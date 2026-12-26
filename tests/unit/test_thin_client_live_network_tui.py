@@ -139,13 +139,17 @@ def test_live_usb_network_menu_auto_selects_single_wired_interface() -> None:
     assert 'Netzwerk wurde automatisch konfiguriert.' in script
 
 
-def test_live_menu_leaves_dns_to_runtime_and_keeps_a_working_lease() -> None:
+def test_live_menu_leaves_dns_to_runtime_and_keeps_a_working_lease(tmp_path: Path) -> None:
     menu = RUNTIME_MENU.read_text()
     assert menu.count('BEAGLE_NETWORK_LINK_ONLY=1 "$APPLY_NETWORK_CONFIG_SH"') == 3
     script = APPLY_NETWORK.read_text()
     functions = script[script.index("network_runtime_ready() {"):script.rindex('main "$@"')]
     test = """
 set -eu
+source "$1"
+RESOLV_CONF="$2"
+PVE_THIN_CLIENT_NETWORK_DNS_SERVERS=192.168.178.1
+echo 'nameserver none' > "$RESOLV_CONF"
 pick_interface() { echo eth0; }
 current_ipv4_address() { echo 10.0.2.15; }
 wait_for_default_route() { return 0; }
@@ -156,12 +160,21 @@ have_networkmanager() { exit 8; }
 """ + functions + """
 PVE_THIN_CLIENT_NETWORK_MODE=dhcp
 BEAGLE_NETWORK_LINK_ONLY=1 main
+grep -qx 'nameserver none' "$RESOLV_CONF"
 if BEAGLE_NETWORK_LINK_ONLY=0 main; then exit 7; fi
+grep -qx 'nameserver 192.168.178.1' "$RESOLV_CONF"
+echo 'nameserver 10.0.2.3' > "$RESOLV_CONF"
+wait_for_dns_targets() { grep -qx 'nameserver 10.0.2.3' "$RESOLV_CONF"; }
+main
 """
-    proc = subprocess.run(["bash", "-ec", test], check=True, capture_output=True, text=True, timeout=5)
+    proc = subprocess.run(
+        ["bash", "-ec", test, "test", RUNTIME_CONFIG, tmp_path / "resolv.conf"],
+        check=True, capture_output=True, text=True, timeout=5,
+    )
     assert proc.stdout.splitlines() == [
         "network.reuse", "network-applied",
         "network.reuse", "lookup", "network.dns-timeout", "network-dns-failed",
+        "network.reuse", "network-applied",
     ]
 
 

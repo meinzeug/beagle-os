@@ -49,6 +49,12 @@ main() {
   iface="$(pick_interface)" || exit 0
   if [[ "${PVE_THIN_CLIENT_NETWORK_MODE:-dhcp}" == "dhcp" ]] && network_runtime_ready "$iface"; then
     beagle_log_event "network.reuse" "iface=${iface} mode=dhcp ipv4=$(current_ipv4_address "$iface" 2>/dev/null || true)"
+    # Live boot with ip=none can leave "nameserver none" despite a valid lease.
+    if [[ "${BEAGLE_NETWORK_LINK_ONLY:-0}" != 1 ]] &&
+       ! awk '$1 == "nameserver" && NF >= 2 && $2 != "none" { found=1 } END { exit !found }' \
+         "$(runtime_resolv_conf_path)" 2>/dev/null; then
+      write_resolv_conf || true
+    fi
     check_network_targets "$iface" || return 1
     write_runtime_debug_report "network-applied" "$iface" || true
     return 0
