@@ -1208,15 +1208,21 @@ if can_manage_libvirt_system; then
   fi
 fi
 
-start_units=("$TIMER_NAME" "$BEAGLE_CONTROL_SERVICE" "$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE" "$BEAGLE_WIREGUARD_RECONCILE_PATH")
+# Publish the installed revision before any updater can inspect this host.
+# A source archive has no .git checkout to fall back to during first boot.
+write_installed_commit_stamp
+start_units=("$BEAGLE_CONTROL_SERVICE" "$BEAGLE_CLUSTER_AUTO_JOIN_SERVICE" "$BEAGLE_WIREGUARD_RECONCILE_PATH")
 if [[ "${BEAGLE_PUBLIC_STREAMS_ENABLED:-0}" =~ ^(1|true|yes|on)$ ]]; then
   start_units+=("$BEAGLE_PUBLIC_STREAM_TIMER" "$BEAGLE_PUBLIC_STREAM_SERVICE")
 fi
-if [[ "$artifact_watchdog_enabled" == "1" ]]; then
-  start_units+=("$WATCHDOG_TIMER_NAME")
-fi
-if [[ "$repo_auto_update_enabled" == "1" ]]; then
-  start_units+=("$REPO_AUTO_UPDATE_TIMER_NAME" "$SYSTEM_UPDATES_TIMER_NAME")
+if [[ "${BEAGLE_DEFER_MAINTENANCE_TIMERS:-0}" != "1" ]]; then
+  start_units+=("$TIMER_NAME")
+  if [[ "$artifact_watchdog_enabled" == "1" ]]; then
+    start_units+=("$WATCHDOG_TIMER_NAME")
+  fi
+  if [[ "$repo_auto_update_enabled" == "1" ]]; then
+    start_units+=("$REPO_AUTO_UPDATE_TIMER_NAME" "$SYSTEM_UPDATES_TIMER_NAME")
+  fi
 fi
 if has_ui_reapply_units; then
   start_units+=("$UI_REAPPLY_PATH")
@@ -1236,7 +1242,5 @@ if [[ -x "$INSTALL_DIR/scripts/apply-beagle-firewall.sh" ]]; then
     BEAGLE_FIREWALL_NO_APPLY=1 "$INSTALL_DIR/scripts/apply-beagle-firewall.sh" --write-only || echo "Warning: Beagle firewall baseline could not be written" >&2
   fi
 fi
-
-write_installed_commit_stamp
 
 echo "Installed host services: $SERVICE_NAME, $TIMER_NAME, $WATCHDOG_SERVICE_NAME, $WATCHDOG_TIMER_NAME, $REPO_AUTO_UPDATE_SERVICE_NAME, $REPO_AUTO_UPDATE_TIMER_NAME, $SYSTEM_UPDATES_SERVICE_NAME, $SYSTEM_UPDATES_TIMER_NAME, $UI_REAPPLY_SERVICE, $UI_REAPPLY_PATH, $BEAGLE_CONTROL_SERVICE, $BEAGLE_CLUSTER_AUTO_JOIN_SERVICE, $BEAGLE_PUBLIC_STREAM_SERVICE, $BEAGLE_PUBLIC_STREAM_TIMER, $BEAGLE_NOVNC_PROXY_SERVICE"

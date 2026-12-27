@@ -80,6 +80,7 @@ EOF
 
 write_host_env_file
 BEAGLE_HOST_PROVIDER="$BEAGLE_HOST_PROVIDER" \
+  BEAGLE_DEFER_MAINTENANCE_TIMERS=1 \
   BEAGLE_LIBVIRT_IMAGES_DIR="$BEAGLE_LIBVIRT_IMAGES_DIR" \
   BEAGLE_AUTH_BOOTSTRAP_USERNAME="$BEAGLE_AUTH_BOOTSTRAP_USERNAME" \
   BEAGLE_AUTH_BOOTSTRAP_PASSWORD="$BEAGLE_AUTH_BOOTSTRAP_PASSWORD" \
@@ -97,5 +98,16 @@ PVE_DCV_PROXY_SERVER_NAME="$SERVER_NAME" \
   PVE_DCV_PROXY_CERT_FILE="${BEAGLE_HOST_TLS_CERT_FILE:-}" \
   PVE_DCV_PROXY_KEY_FILE="${BEAGLE_HOST_TLS_KEY_FILE:-}" \
   "$INSTALL_DIR/scripts/install-beagle-proxy.sh"
+
+# Updates and artifact repair must not race the proxy's package installation.
+# Respect disabled timers and leave them stopped when any install step fails.
+if [[ "${BEAGLE_IN_CHROOT_INSTALL:-0}" != "1" ]]; then
+  for timer in beagle-artifacts-refresh.timer beagle-artifacts-watchdog.timer \
+    beagle-repo-auto-update.timer beagle-system-updates.timer; do
+    if systemctl is-enabled --quiet "$timer"; then
+      systemctl start "$timer"
+    fi
+  done
+fi
 
 echo "Post-install bootstrap complete in $INSTALL_DIR"
