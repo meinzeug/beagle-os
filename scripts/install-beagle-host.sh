@@ -205,7 +205,8 @@ prompt_install_endpoints() {
 }
 
 ensure_dependencies() {
-  if command -v rsync >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+  if command -v rsync >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 &&
+     command -v git >/dev/null 2>&1 && command -v smartctl >/dev/null 2>&1; then
     return 0
   fi
 
