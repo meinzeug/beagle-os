@@ -60,6 +60,7 @@ vdpau-driver-all
 libvdpau1
 libvdpau-va-gl1
 libopengl0
+libharfbuzz0b
 vainfo
 libsdl2-ttf-2.0-0
 whiptail

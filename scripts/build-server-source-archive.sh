@@ -21,4 +21,7 @@ if [[ "$("${repo_git[@]}" rev-parse --show-toplevel 2>/dev/null || true)" == "$r
   "${repo_git[@]}" rev-parse --verify 'HEAD^{commit}' > "$stage/.beagle-source-commit"
   files+=(-C "$stage" .beagle-source-commit)
 fi
-tar -czf "$archive" "${beagle_source_exclusions[@]}" "${files[@]}"
+# Checkouts may have private permissions. Installed services must be able to
+# read these sources regardless of the build user's umask or numeric UID.
+tar --numeric-owner --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' \
+  -czf "$archive" "${beagle_source_exclusions[@]}" "${files[@]}"

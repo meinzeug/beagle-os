@@ -331,6 +331,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   libudev-dev \
   libegl1 \
   libopengl0 \
+  libharfbuzz0b \
   patchelf
 
 prepare_rootfs_stage() {

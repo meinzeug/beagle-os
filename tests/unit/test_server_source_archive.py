@@ -22,6 +22,9 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
     (repo / wallpaper).write_bytes((ROOT / wallpaper).read_bytes()[:64])
     for name in ("README.md", "LICENSE", "CHANGELOG.md", "VERSION", ".gitignore"):
         (repo / name).write_text("baseline\n")
+    executable = repo / "scripts/run.sh"
+    executable.write_text("#!/bin/sh\nexit 0\n")
+    executable.chmod(0o700)
 
     def git(*args):
         return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
@@ -43,6 +46,8 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
             (repo / path).parent.mkdir(parents=True, exist_ok=True)
             (repo / path).touch()
     (repo / "VERSION").write_text("8.3.21\n")
+    (repo / "README.md").chmod(0o600)
+    (repo / "website").chmod(0o700)
     archive = tmp_path / "source.tar.gz"
     subprocess.run([BUILDER, repo, archive], check=True)
     with tarfile.open(archive) as bundle:
@@ -52,6 +57,11 @@ def test_released_source_keeps_revision_after_version_stamping(tmp_path):
         assert bundle.extractfile("VERSION").read() == b"8.3.21\n"
         assert bundle.extractfile(".beagle-source-commit").read().decode().strip() == revision
         assert set(bundle.getnames()).isdisjoint(local_files)
+        assert bundle.getmember("README.md").mode == 0o644
+        assert bundle.getmember("website").mode == 0o755
+        assert bundle.getmember("scripts/run.sh").mode == 0o755
+        assert bundle.getmember(".beagle-source-commit").mode == 0o644
+        assert all(m.uid == 0 and m.gid == 0 for m in bundle.getmembers())
 
     (repo / "scripts" / "local-only.sh").write_text("echo local\n")
     subprocess.run([BUILDER, repo, archive], check=True)

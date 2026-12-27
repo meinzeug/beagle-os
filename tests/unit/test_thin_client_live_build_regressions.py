@@ -752,6 +752,14 @@ def test_live_image_bundles_libopengl_for_beaglestream_client() -> None:
     assert "libopengl0" in package_text
 
 
+def test_beaglestream_harfbuzz_dependency_is_available_during_staging_and_at_runtime() -> None:
+    package_text = PACKAGE_LIST.read_text(encoding="utf-8")
+    build_text = BUILD_THIN_CLIENT.read_text(encoding="utf-8")
+    builder_packages = build_text.split("DEBIAN_FRONTEND=noninteractive apt-get install -y", 1)[1].split("\n\n", 1)[0]
+    assert "libharfbuzz0b" in builder_packages
+    assert "libharfbuzz0b" in package_text.splitlines()
+
+
 def test_live_image_bundles_legacy_laptop_firmware_and_video_drivers() -> None:
     package_text = PACKAGE_LIST.read_text(encoding="utf-8")
     verify_text = VERIFY_HOOK.read_text(encoding="utf-8")
