@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Image filesystem permissions must not inherit a private shell or systemd umask.
+# In particular, unprivileged services must be able to traverse the root directory.
+umask 022
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/lib/disk_guardrails.sh"
@@ -112,8 +115,9 @@ apt_retry() {
   for attempt in $(seq 1 "$APT_RETRY_ATTEMPTS"); do
     if "$@" "${APT_COMMON_OPTIONS[@]}"; then
       return 0
+    else
+      rc=$?
     fi
-    rc=$?
     if [[ "$attempt" -ge "$APT_RETRY_ATTEMPTS" ]]; then
       return "$rc"
     fi
@@ -130,8 +134,9 @@ apt_retry_chroot() {
   for attempt in $(seq 1 "$APT_RETRY_ATTEMPTS"); do
     if run_in_chroot "$@" "${APT_COMMON_OPTIONS[@]}"; then
       return 0
+    else
+      rc=$?
     fi
-    rc=$?
     if [[ "$attempt" -ge "$APT_RETRY_ATTEMPTS" ]]; then
       return "$rc"
     fi
