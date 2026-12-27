@@ -9,6 +9,25 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_source_archive_revision_precedes_previous_install(tmp_path):
+    source = (ROOT / "scripts/install-beagle-host.sh").read_text()
+    function = source.split("source_repo_commit() {", 1)[1].split("\n}\n", 1)[0]
+    archive = tmp_path / "archive"
+    installed = tmp_path / "installed"
+    archive.mkdir()
+    installed.mkdir()
+    revision = "a" * 40
+    (archive / ".beagle-source-commit").write_text(revision + "\n")
+    (installed / ".beagle-installed-commit").write_text("b" * 40 + "\n")
+    result = subprocess.run(
+        ["bash", "-c", "source_repo_commit() {" + function + "\n}\nsource_repo_commit"],
+        env={**os.environ, "ROOT_DIR": str(archive), "INSTALL_DIR": str(installed)},
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == revision
+
+
 @pytest.mark.parametrize("proxy_status", [0, 42])
 def test_postinstall_starts_enabled_maintenance_only_after_proxy(tmp_path, proxy_status):
     scripts = tmp_path / "scripts"
