@@ -376,6 +376,7 @@ apt_retry_chroot apt-get install -y --fix-missing \
   netbase \
   linux-image-amd64 \
   lvm2 \
+  e2fsprogs \
   grub-common \
   grub-pc \
   grub-pc-bin \
