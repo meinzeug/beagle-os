@@ -51,7 +51,16 @@ def render(configs, manager, wg="wg-beagle"):
             continue
         vmid = int(path.stem)
         address = ipaddress.IPv4Address(config["beagle-rental-ip"])
-        if address not in VM_NETWORK or (int(address) & 255) not in range(2, 100):
+        # New rental allocations use the dedicated .2-.99 static band, but
+        # older persisted VM configs may carry a DHCP-pinned address from the
+        # .100-.254 range. Keep those existing guests in the isolation rules
+        # instead of making every future VM provision fail on legacy state.
+        reserved_addresses = {
+            VM_NETWORK.network_address,
+            VM_NETWORK.broadcast_address,
+            ipaddress.IPv4Address(GATEWAY),
+        }
+        if address not in VM_NETWORK or address in reserved_addresses:
             raise ValueError(f"invalid rental reservation for VM {vmid}")
         if address in reservations.values() or vmid in reservations:
             raise ValueError(f"duplicate rental reservation for VM {vmid}")
