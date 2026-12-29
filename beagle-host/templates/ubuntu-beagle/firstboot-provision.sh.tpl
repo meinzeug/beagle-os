@@ -2540,6 +2540,13 @@ is_api_ready() {
     "https://127.0.0.1:${api_port}/api/apps" >/dev/null
 }
 
+restore_stream_server_credentials() {
+  [[ -n "$BEAGLE_STREAM_SERVER_USER" && -n "$BEAGLE_STREAM_SERVER_PASSWORD" ]] || return 1
+  runuser -u "$GUEST_USER" -- env HOME="/home/$GUEST_USER" XDG_CONFIG_HOME="/home/$GUEST_USER/.config" \
+    beagle-stream-server --creds "$BEAGLE_STREAM_SERVER_USER" "$BEAGLE_STREAM_SERVER_PASSWORD"
+  restart_stack
+}
+
 has_rtsp_port_conflict() {
   local listeners server_count sunshine_count total_count
 
@@ -2600,7 +2607,16 @@ if ! x11_session_ready; then
   exit 0
 fi
 
-if is_stream_ready || is_api_ready; then
+if is_api_ready; then
+  reset_readiness_failures
+  exit 0
+fi
+
+# A restored VM can still answer /serverinfo while its Sunshine API password
+# no longer matches the manager's provisioned secret. Treat that as a repairable
+# credential drift so clients can authenticate to /api/apps and resolve apps.
+if is_stream_ready; then
+  restore_stream_server_credentials >/dev/null 2>&1 || true
   reset_readiness_failures
   exit 0
 fi
